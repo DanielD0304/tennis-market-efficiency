@@ -85,7 +85,8 @@ Stands gebaut. „alt" ist `main` vor beiden PRs (912c878), „nur PR 72" der St
 | WTA | beide | 4.757 | 0,5854 | 0,6003 | +0,0148 | [+0,0105, +0,0191] |
 
 - **#76 (Leck)** vergrößert den Gap auf denselben Daten um 0,0007 (ATP) bzw. 0,0005 (WTA). Das ist die erwartete
-  Richtung: Das Leck hatte dem Modell geholfen. Über alle Level ändert sich gbdt kaum (ATP 0,5765 → 0,5767).
+  Richtung: Das Leck hatte dem Modell geholfen. Bei ATP liegt das knapp über der Spannweite der Seeds (0,00054), bei
+  WTA genau darauf (0,00051), dort also nicht vom Zufall zu unterscheiden. Über alle Level ändert sich gbdt kaum (ATP 0,5765 → 0,5767).
 - **#40 (Namen)** bringt 2.164 Matches mehr mit Quote (55.311 → 57.475) und WTA 141 Haupttour-Matches mehr in der
   Stichprobe gegen den Markt. Der Gap steigt um 0,0007 (ATP) bzw. 0,0017 (WTA), weil sich die Stichprobe ändert, nicht
   weil das Modell schlechter wird: Über alle Level bleibt gbdt gleich (WTA 0,5571 → 0,5566).
@@ -102,7 +103,7 @@ gbdt mit Seed 0, 1, 2 auf denselben Fenstern (2025–2026, jährlicher Refit, St
 | Tour | Haupttour mit scharfem Preis | alle Level |
 |---|---|---|
 | ATP (4.985 / 74.931 Matches) | Standardabweichung 0,00027, Spannweite 0,00054 | Standardabweichung 0,00008, Spannweite 0,00014 |
-| WTA | wird nachgetragen | |
+| WTA (4.757 / 54.425 Matches) | Standardabweichung 0,00026, Spannweite 0,00051 | Standardabweichung 0,00015, Spannweite 0,00027 |
 
 Eine Variante, die auf der Haupttour weniger als etwa 0,0005 bis 0,0008 gewinnt, ist vom Zufall des Seeds nicht zu
 unterscheiden. Über alle Level ist die Grenze rund fünfmal kleiner.

@@ -50,7 +50,7 @@ Eine Variante wird nur übernommen, wenn alle Punkte gelten:
 Gilt 1 bis 4 nur für eine Tour, wird die Variante nur dort übernommen. Mehrere kleine Änderungen, die einzeln
 unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als Bündel neu gemessen.
 
-**Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
+**Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
 
 **Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit.
 
