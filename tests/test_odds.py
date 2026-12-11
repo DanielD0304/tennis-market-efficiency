@@ -2,9 +2,8 @@
 Tests für src/odds (ohne Netzwerk).
 
 Die Fixtures in tests/fixtures/odds/ sind echte, gekürzte Antworten von Polymarket (Gamma/CLOB) und
-Kalshi vom 25.10.2026, die ITF-Fixtures (*_itf*) vom 29.10.2026, polymarket_books_itf.json vom 30.10.2026.
-Ausnahme: odds_api_odds_doku_format.json folgt dem dokumentierten Format der Odds API v4, weil in der
-Cloud-Session kein API-Key vorhanden war.
+Kalshi vom 25.10.2026, die ITF-Fixtures (*_itf*) vom 29.10.2026. Die Tests der Live-Abfragen (Collector, Odds API,
+Soft-Books, offene Märkte, Auflösung einzelner Märkte) liegen mit dem Code auf dem Tag betting-frozen (#94).
 """
 import json
 import math
@@ -15,7 +14,7 @@ import pandas as pd
 import pytest
 
 from src.evaluation.predictors import power_fair
-from src.odds import collect, history, kalshi, matching, odds_api, polymarket, report, softbooks
+from src.odds import history, kalshi, matching, polymarket, report
 from src.odds.schema import (Snapshot, append_snapshots, average_price, dump_levels, fill, load_levels, load_snapshots, mid,
                              odds_to_price, price_to_odds, to_decimal, to_frame, utc, validate)
 
@@ -174,28 +173,6 @@ def test_old_parquet_files_without_depth_stay_readable(tmp_path):
 
 # ---------------------------------------------------------------- Polymarket
 
-def test_polymarket_parse_open_events():
-    events = fixture('polymarket_events_open.json')
-    snaps = polymarket.parse_events(events, TS, fixture('polymarket_midpoints.json'))
-    # zwei offene Sieger-Märkte; der Zusatzmarkt 'Completed Match' und das geschlossene Match fallen weg
-    assert len(snaps) == 2
-    s = snaps[0]
-    assert (s.player_a, s.player_b) == ('Leylah Fernandez', 'Himeno Sakatsume')
-    assert s.tour == 'wta' and s.tourney == 'Pan Pacific Open' and s.price_type == 'probability'
-    assert s.price_a == pytest.approx(0.795) and s.odds_a == pytest.approx(1 / 0.795)
-    assert s.best_bid_b == pytest.approx(1 - s.best_ask_a)
-    assert s.start_time_utc == datetime(2026, 10, 27, 2, tzinfo=timezone.utc)
-    assert s.source_url.startswith("https://polymarket.com/event/")
-    for s in snaps:
-        validate(s)
-
-
-def test_polymarket_without_midpoints_uses_gamma_prices():
-    snaps = polymarket.parse_events(fixture('polymarket_events_open.json'), TS)
-    assert snaps[0].price_a == pytest.approx(mid(snaps[0].best_bid_a, snaps[0].best_ask_a))
-    assert snaps[0].price_a + snaps[0].price_b == pytest.approx(1)
-
-
 def test_polymarket_closed_markets():
     markets = fixture('polymarket_markets_closed.json')['markets']
     events = [{**m['events'][0], 'markets': [m]} for m in markets]
@@ -221,174 +198,7 @@ def test_polymarket_skips_futures():
     assert polymarket.match_market(event) is None
 
 
-def test_polymarket_fetch_current_includes_itf_series():
-    """ITF-Matches liegen in der eigenen Serie 'itf', die Serien atp/wta allein finden sie nicht."""
-    itf = fixture('polymarket_events_itf_open.json')
-    asked = []
-
-    class Client:
-        def get_json(self, url, params=None):
-            asked.append(params['series_id'])
-            return itf if params['series_id'] == '11634' else []
-
-        def post_json(self, url, payload):
-            return {}  # ohne CLOB-Mitte: Gamma-Preise
-
-    snaps = {s.player_a: s for s in polymarket.fetch_current(Client(), log=lambda *a: None)}
-    assert '11634' in asked
-    assert len(snaps) == 2  # der Satz-Handicap-Markt hat auch Spieler als Outcomes und fällt trotzdem weg
-    men, women = snaps['Digvijay Pratap Singh'], snaps['Raluca Georgiana Serban']
-    # Herren und Damen in einer Serie: das Geschlecht steht nur in der Liga ('M15 …', 'W50 …')
-    assert (men.tour, men.level, men.tourney, men.player_b) == ('atp', 'itf', 'M15 Fergana', 'Dmitry Bessonov')
-    assert (women.tour, women.level, women.tourney) == ('wta', 'itf', 'W50 Istanbul')
-    assert men.price_a == pytest.approx(0.78) and men.event_id == '6387340'
-    assert men.start_time_utc == datetime(2026, 10, 30, 6, tzinfo=timezone.utc)
-    for s in snaps.values():
-        validate(s)
-
-
-def test_polymarket_order_books_from_clob():
-    """Das CLOB liefert das beste Level zuletzt, order_books verlässt sich nicht auf die Reihenfolge."""
-    class Client:
-        def post_json(self, url, payload):
-            assert url.endswith('/books') and payload == [{'token_id': '1'}, {'token_id': '2'}]
-            return [{'asset_id': '1', 'bids': [{'price': '0.01', 'size': '5'}, {'price': '0.22', 'size': '7.5'}],
-                     'asks': [{'price': '0.99', 'size': '5'}, {'price': '0.24', 'size': '6'}]},
-                    {'asset_id': '2', 'bids': [], 'asks': []}]
-
-    assert polymarket.order_books(Client(), ['1', '2', '1']) == {
-        '1': ([(0.22, 7.5), (0.01, 5.0)], [(0.24, 6.0), (0.99, 5.0)]), '2': ([], [])}
-
-
-def test_polymarket_order_books_on_a_real_thin_itf_book():
-    """Echte /books-Antwort (W15 Sharm El Sheikh): Am besten Ask liegen 0,32 Anteile, 10 USD kosten fast 6 Cent mehr."""
-    data = fixture('polymarket_books_itf.json')
-
-    class Client:
-        def post_json(self, url, payload):
-            return data
-
-    token = data[0]['asset_id']
-    bids, asks = polymarket.order_books(Client(), [token])[token]
-    assert asks[:2] == [(0.55, 0.32), (0.61, 66.76)] and bids[0] == (0.47, 44.59)
-    assert average_price(asks, 10.0) == pytest.approx(10 / (0.32 + (10 - 0.55 * 0.32) / 0.61))
-    assert average_price(asks, 10.0) > 0.60
-
-
-def test_polymarket_fetch_current_takes_bid_ask_from_clob_book():
-    """Gamma-Bid/Ask sind teils veraltet (gesehen: Gamma 0,16, Orderbuch 0,21), es zählt nur das Orderbuch. Ist es nicht
-    erreichbar, hat der Snapshot kein Bid/Ask und damit keinen Kaufpreis, der Preis kommt weiter aus Gamma."""
-    itf = fixture('polymarket_events_itf_open.json')
-
-    class Client:
-        fail = False
-
-        def get_json(self, url, params=None):
-            return itf if params['series_id'] == '11634' else []
-
-        def post_json(self, url, payload):
-            if not url.endswith('/books'):
-                return {}
-            if self.fail:
-                raise RuntimeError('503')
-            return [{'asset_id': p['token_id'], 'bids': [{'price': '0.05', 'size': '9'}, {'price': '0.20', 'size': '5'}],
-                     'asks': [{'price': '0.30', 'size': '7'}, {'price': '0.23', 'size': '5'}]} for p in payload]
-
-    client, messages = Client(), []
-    men = {s.player_a: s for s in polymarket.fetch_current(client, log=messages.append)}['Digvijay Pratap Singh']
-    assert (men.best_bid_a, men.best_ask_a) == (0.20, 0.23) and not messages
-    assert (men.best_bid_b, men.best_ask_b) == (pytest.approx(0.77), pytest.approx(0.80))  # Spiegelbild von Token A
-    assert men.price_a == pytest.approx(0.78)
-    # Tiefe je Kaufseite: A aus den Asks von Token A, B aus dessen gespiegelten Bids, bester Preis zuerst
-    assert load_levels(men.asks_a) == [[0.23, 5.0], [0.30, 7.0]]
-    assert load_levels(men.asks_b) == [[0.80, 5.0], [0.95, 9.0]]
-
-    client.fail = True
-    men = {s.player_a: s for s in polymarket.fetch_current(client, log=messages.append)}['Digvijay Pratap Singh']
-    assert men.best_ask_a is None and men.best_ask_b is None and men.best_bid_a is None
-    assert men.asks_a is None and men.asks_b is None
-    assert men.price_a == pytest.approx(0.78)
-    assert 'Orderbücher' in messages[0]
-
-
-def test_polymarket_snapshot_carries_the_fee_of_its_market():
-    """Die Gebühr gilt je Markt: Gamma nennt sie (fee_rate), abgeschaltet ist 0, ohne Angabe bleibt sie leer."""
-    event = fixture('polymarket_events_itf_open.json')[0]
-    market = next(m for m in event['markets'] if m.get('sportsMarketType') == 'moneyline')
-    for fees, rate in (({'feesEnabled': True, 'feeSchedule': {'rate': 0.05, 'exponent': 1}}, 0.05),
-                       ({'feesEnabled': True, 'feeSchedule': {'rate': 0.03, 'exponent': 1}}, 0.03),
-                       ({'feesEnabled': False, 'feeSchedule': None}, 0.0),
-                       ({'feesEnabled': None, 'feeSchedule': None}, None)):
-        s = polymarket.parse_events([{**event, 'markets': [{**market, **fees}]}], TS)[0]
-        assert s.fee_rate == rate
-
-
-def test_polymarket_warns_when_gamma_reports_another_fee():
-    """Der Backtest kennt die Raten nur nach Datum. Nennt Gamma eine andere, steht das im Log der Runde."""
-    event = fixture('polymarket_events_itf_open.json')[0]
-    market = next(m for m in event['markets'] if m.get('sportsMarketType') == 'moneyline')
-
-    class Client:
-        fees = {}
-
-        def get_json(self, url, params=None):
-            return [{**event, 'markets': [{**market, **self.fees}]}] if params['series_id'] == '11634' else []
-
-        def post_json(self, url, payload):
-            return [] if url.endswith('/books') else {}
-
-    client, messages = Client(), []
-    for fees in ({}, {'feesEnabled': True, 'feeSchedule': {'rate': 0.05, 'exponent': 1}}):
-        client.fees = fees
-        polymarket.fetch_current(client, log=messages.append)
-    assert not messages
-    client.fees = {'feesEnabled': True, 'feeSchedule': {'rate': 0.03}}
-    polymarket.fetch_current(client, log=messages.append)
-    assert 'anderer Taker-Gebühr' in messages[0] and '[0.03]' in messages[0]
-    client.fees = {'feesEnabled': False}
-    polymarket.fetch_current(client, log=messages.append)
-    assert '[0.0]' in messages[1]
-    # die Formel gilt für Exponent 1, ein anderer steht im Log (und nur dann)
-    messages.clear()
-    client.fees = {'feesEnabled': True, 'feeSchedule': {'rate': 0.05, 'exponent': 2}}
-    polymarket.fetch_current(client, log=messages.append)
-    assert len(messages) == 1 and 'Exponent ungleich 1' in messages[0] and '[2.0]' in messages[0]
-
-
-def test_polymarket_empty_book_side_has_no_depth():
-    """Nur eine Seite voll: Ohne Bids gibt es auf B kein Ask und keine Tiefe, A kauft weiter."""
-    event = fixture('polymarket_events_itf_open.json')[0]
-    token_a = polymarket.match_info(event)['token_a']
-    s = polymarket.parse_events([event], TS, None, {token_a: ([], [(0.23, 5.0)])})[0]
-    assert s.best_ask_b is None and s.asks_b is None and s.best_bid_a is None
-    assert load_levels(s.asks_a) == [[0.23, 5.0]]
-    assert polymarket.parse_events([event], TS)[0].asks_a is None  # ohne books: kein Orderbuch, keine Tiefe
-
-
 # -------------------------------------------------------------------- Kalshi
-
-def test_kalshi_parse_open_event():
-    event = fixture('kalshi_events_open.json')['events'][0]
-    milestone = fixture('kalshi_milestones.json')['milestones'][0]
-    s = kalshi.parse_event(event, TS, milestone)
-    assert (s.player_a, s.player_b) == ('Matteo Berrettini', 'Tomas Martin Etcheverry')
-    assert s.price_a == pytest.approx(0.625) and s.price_b == pytest.approx(0.375)
-    assert (s.best_bid_a, s.best_ask_a) == (0.62, 0.63)
-    assert s.tour == 'atp' and s.level == 'main' and s.tourney == 'ATP Vienna'
-    assert s.start_time_utc == datetime(2026, 10, 26, 12, tzinfo=timezone.utc)
-    assert s.volume == pytest.approx(260.05 + 402.13)
-    validate(s)
-
-
-def test_kalshi_order_follows_first_competitor():
-    event = fixture('kalshi_events_open.json')['events'][0]
-    milestone = fixture('kalshi_milestones.json')['milestones'][0]
-    swapped = {**event, 'markets': event['markets'][::-1]}
-    assert kalshi.parse_event(swapped, TS, milestone).player_a == 'Matteo Berrettini'
-    # ohne Milestone: Reihenfolge wie geliefert, Tour aus der Serie
-    s = kalshi.parse_event(swapped, TS)
-    assert s.player_a == 'Tomas Martin Etcheverry' and s.tour == 'atp' and s.start_time_utc is None
-
 
 def test_kalshi_tour_level():
     assert kalshi.tour_level({'details': {'tour': 'WTA Challenger'}}) == ('wta', 'challenger')
@@ -403,70 +213,42 @@ def test_kalshi_winner():
     assert kalshi.winner_of({'result': 'scalar'}) is None
 
 
-def test_kalshi_fetch_current_includes_itf_series():
-    """ITF Herren (KXITFMATCH) und Damen (KXITFWMATCH): Level 'itf', Tour, Startzeit und Turnier aus dem Milestone."""
-    events = {e['series_ticker']: e for e in fixture('kalshi_events_itf_open.json')['events']}
-    milestones = fixture('kalshi_milestones_itf.json')
+def test_kalshi_order_follows_first_competitor():
+    """load_kalshi ordnet die Märkte nach dem first competitor des Milestones, ohne ihn wie geliefert."""
+    a, b = fixture('kalshi_markets_historical.json')['markets']
+    milestone = {'details': {'first_competitor_id': b['custom_strike']['tennis_competitor']}}
+    assert [m['yes_sub_title'] for m in kalshi.order_markets([a, b], milestone)] == [
+        'Aleksandar Kovacevic', 'Luca Van Assche']
+    assert [m['yes_sub_title'] for m in kalshi.order_markets([a, b])] == ['Luca Van Assche', 'Aleksandar Kovacevic']
+    assert kalshi.order_markets([a, {'ticker': 'ohne-spieler'}, b], {}) == [a, b]
+
+
+def test_kalshi_milestones_tour_level_and_event():
+    """Echte Milestones (ATP und ITF Herren/Damen): Tour, Level und Match-Event, wie load_kalshi sie braucht."""
+    stones = fixture('kalshi_milestones.json')['milestones'] + fixture('kalshi_milestones_itf.json')['milestones']
+    assert [kalshi.tour_level(m) for m in stones] == [('atp', 'main'), ('atp', 'itf'), ('wta', 'itf')]
+    assert [kalshi.event_ticker(m) for m in stones] == [
+        'KXATPMATCH-26OCT25BERETC', 'KXITFMATCH-26OCT28COVDEL', 'KXITFWMATCH-26OCT29CHAKOZ']
+
+
+def test_kalshi_milestones_paginate_and_cut():
+    """milestones folgt dem Cursor und schneidet bei until ab (load_kalshi: nur abgerechnete Matches)."""
+    pages = [{'milestones': fixture('kalshi_milestones_itf.json')['milestones'], 'cursor': 'next'},
+             fixture('kalshi_milestones.json') | {'cursor': ''}]
+    calls = []
 
     class Client:
         def get_json(self, url, params=None):
-            if url.endswith('/milestones'):
-                return milestones
-            event = events.get(params['series_ticker'])
-            return {'events': [event] if event else [], 'cursor': ''}
+            calls.append(dict(params))
+            return pages[len(calls) - 1]
 
-    snaps = {s.event_id: s for s in kalshi.fetch_current(Client(), log=lambda *a: None)}
-    men, women = snaps['KXITFMATCH-26OCT28COVDEL'], snaps['KXITFWMATCH-26OCT29CHAKOZ']
-    assert (men.tour, men.level, men.tourney) == ('atp', 'itf', 'M15 Mazatlan')  # am Event steht nur 'ITF'
-    assert (women.tour, women.level, women.tourney) == ('wta', 'itf', 'W35 Sydney')
-    assert (men.player_a, men.player_b, men.best_bid_a, men.best_ask_a) == ('Matteo Covato', 'Gerardo Delgado', 0.79, 0.86)
-    assert men.start_time_utc == datetime(2026, 10, 30, 17, 30, tzinfo=timezone.utc)
-    for s in snaps.values():
-        validate(s)
-    # ohne Milestone: Tour und Level aus der Serie
-    s = kalshi.parse_event(events['KXITFWMATCH'], TS)
-    assert (s.tour, s.level, s.start_time_utc) == ('wta', 'itf', None)
-
-
-# ------------------------------------------------------------------ Odds API
-
-def test_odds_api_parse():
-    snaps = odds_api.parse_odds(fixture('odds_api_odds_doku_format.json'), TS)
-    venues = [(s.venue, s.event_id[:4]) for s in snaps]
-    # Betfair EU gewinnt gegen UK, Unibet hat nur Handicap -> kein Snapshot
-    assert venues == [('betfair', 'e912'), ('pinnacle', 'e912'), ('bet365', 'e912'), ('pinnacle', 'c2a7')]
-    bf = snaps[0]
-    assert (bf.price_a, bf.price_b, bf.price_type) == (1.64, 2.58, 'decimal')
-    assert bf.tour == 'atp' and bf.start_time_utc == datetime(2026, 10, 26, 12, tzinfo=timezone.utc)
-    # Outcome-Reihenfolge egal, Zuordnung über den Namen
-    wta = snaps[-1]
-    assert wta.tour == 'wta' and (wta.player_a, wta.price_a, wta.price_b) == ('Panna Udvardy', 2.55, 1.55)
-    for s in snaps:
-        validate(s)
-
-
-def test_odds_api_without_key_does_not_crash(monkeypatch):
-    monkeypatch.delenv('ODDS_API_KEY', raising=False)
-    messages = []
-
-    class NoNetwork:
-        def get_json(self, *a, **k):
-            raise AssertionError("ohne Key darf nichts abgefragt werden")
-
-    assert odds_api.fetch_current(client=NoNetwork(), log=messages.append) == []
-    assert 'ODDS_API_KEY' in messages[0]
-
-
-# ----------------------------------------------------------------- Soft-Books
-
-def test_softbooks_parse():
-    events = [(['Tabilo, A.', 'Carreno-Busta, P.'], [1.85, 1.95], 'tipico'),
-              (['D. Medvedev RUS', 'J.-L. Struff GER'], [1.3, 3.4], 'bwin'),
-              (['Krawietz / Puetz', 'Ram / Salisbury'], [2.0, 1.8], 'bwin')]
-    snaps = softbooks.parse_events(events, TS)
-    assert [s.venue for s in snaps] == ['tipico', 'bwin']
-    assert snaps[0].event_id == 'tipico:tabilo-a-vs-carreno-busta-p'
-    assert snaps[1].odds_b == 3.4 and snaps[1].price_type == 'decimal'
+    since = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    assert len(kalshi.milestones(Client(), since)) == 3
+    assert calls[0]['minimum_start_date'] == '2026-10-01T00:00:00Z' and calls[1]['cursor'] == 'next'
+    calls.clear()
+    cut = kalshi.milestones(Client(), since, until=datetime(2026, 10, 29, 23, 30, tzinfo=timezone.utc))
+    # ITF Herren startet erst am 30.10. 17:30 und fällt weg
+    assert [kalshi.event_ticker(m) for m in cut] == ['KXITFWMATCH-26OCT29CHAKOZ', 'KXATPMATCH-26OCT25BERETC']
 
 
 # ----------------------------------------------------------- Closing-Ableitung
@@ -579,20 +361,7 @@ def test_pair_venues_across_markets():
     assert pairs.to_dict('records') == [{'left_event_id': 'P1', 'right_event_id': 'K1', 'same_order': False}]
 
 
-# ------------------------------------------------------------ Collector / Report
-
-def test_collect_once_isolates_failures(tmp_path):
-    def ok(log=print):
-        return [snap(), snap(event_id='2', price_a=7.0)]  # der zweite ist ungültig und wird verworfen
-
-    def broken(log=print):
-        raise RuntimeError("Venue down")
-
-    result = collect.collect_once(['ok', 'broken'], str(tmp_path), adapters={'ok': ok, 'broken': broken},
-                                  log=lambda *_: None)
-    assert result['ok'] == 1 and result['broken'].startswith('Fehler: RuntimeError')
-    assert len(load_snapshots(root=str(tmp_path))) == 1
-
+# --------------------------------------------------------------------- Report
 
 def test_report_on_small_history(tmp_path):
     rows = []
@@ -645,9 +414,7 @@ def test_polymarket_itf_tour_and_level():
          'closed': True, 'gameStartTime': '2026-09-30 10:30:00+00'}
     info = polymarket.match_info({'slug': 'itf-mi1-tomase-2026-09-30', 'title': m['question'], 'markets': [m]})
     assert (info['tour'], info['level']) == ('wta', 'itf')
-    open_event = {'slug': 'itf-mi1-tomase-2026-09-30', 'title': m['question'], 'markets': [{**m, 'closed': False}]}
-    snap = polymarket.parse_events([open_event], TS)[0]
-    assert (snap.tour, snap.level) == ('wta', 'itf')  # das Level landet auch im Snapshot
+    assert (info['player_a'], info['winner'], info['closed']) == ('Lan Mi', 'a', True)
 
 
 def test_report_drops_stale_closing():
@@ -658,38 +425,3 @@ def test_report_drops_stale_closing():
                        {'winner': 'a', 'close_price_a': 0.99, 'start_time_utc': start,
                         'close_ts': start - timedelta(hours=9), 'volume': 1.0}])
     assert list(report.evaluable(df)['close_price_a']) == [0.6]
-
-
-# ------------------------------------------------- Auflösung einzelner Märkte
-
-class _Client:
-    def __init__(self, responses):
-        self.responses, self.calls = responses, []
-
-    def get_json(self, url, params=None):
-        self.calls.append((url, params))
-        return self.responses[url]
-
-
-def test_polymarket_resolution_single_market():
-    m = fixture('polymarket_markets_closed.json')['markets'][0]  # outcomePrices ["1", "0"]
-    assert polymarket.resolution(m) == 'a'
-    assert polymarket.resolution({**m, 'outcomePrices': '["0", "1"]'}) == 'b'
-    assert polymarket.resolution({**m, 'outcomePrices': '["0.5", "0.5"]'}) == 'void'  # Absage, W/O
-    assert polymarket.resolution({**m, 'closed': False, 'outcomePrices': '["0.6", "0.4"]'}) is None
-    assert polymarket.resolution({**m, 'outcomePrices': '["0.9995", "0.0005"]'}) is None  # noch nicht aufgelöst
-    client = _Client({f"{polymarket.GAMMA}/markets/{m['id']}": m})
-    assert polymarket.fetch_resolution(client, m['id']) == 'a'
-    assert len(client.calls) == 1
-
-
-def test_kalshi_resolution_single_event():
-    a, b = fixture('kalshi_markets_historical.json')['markets']  # Van Assche verliert gegen Kovacevic
-    assert kalshi.resolution([a, b], 'Luca Van Assche') == 'b'
-    assert kalshi.resolution([b, a], 'Aleksandar Kovacevic') == 'a'  # Reihenfolge egal, es zählt der Name
-    assert kalshi.resolution([{**a, 'result': '', 'status': 'active'}, b], 'Luca Van Assche') is None
-    assert kalshi.resolution([{**a, 'result': ''}, b], 'Luca Van Assche') == 'void'  # finalisiert ohne Sieger
-    assert kalshi.resolution([a, b], 'Jemand Anderes') is None
-    client = _Client({f"{kalshi.API}/markets": {'markets': [a, b], 'cursor': ''}})
-    assert kalshi.fetch_resolution(client, a['event_ticker'], 'Luca Van Assche') == 'b'
-    assert client.calls[0][1]['event_ticker'] == a['event_ticker']

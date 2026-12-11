@@ -48,11 +48,15 @@ Commit-Nachrichten wie bisher: `add:`, `fix:`, `perf:`, `test:`, `docs:` und ein
 - **Ergebnisse ehrlich berichten.** Ein Feature, das nichts bringt, wird verworfen und eingetragen. Ein Yield ohne
   Konfidenzintervall oder auf wenigen hundert Wetten ist kein Beleg.
 - **Wetten:** Die Spur ist eingefroren (M4). Keine neuen Strategien, Schwellen oder Segmente im Paper-Trading ohne
-  Vorregistrierung nach #27.
+  Vorregistrierung nach #27. Collector, Odds API, Soft-Books, Paper-Trading (`src/paper/`) und die Startskripte
+  (`scripts/windows/`) sind seit #94 aus `main` gelöscht und liegen auf dem Tag `betting-frozen`. Nicht in `main`
+  zurückholen, solange der Backtest kein GO liefert.
 - **Löschen und Überschreiben** (Branches, `data/`, Modelle) nur nach Rückfrage.
 - **Kein Dauerbetrieb** (Entscheidung vom 27.11.2026). Die geplanten Aufgaben `TennisPaper`, `TennisOddsApi` und
-  `TennisNightly` sind deaktiviert und bleiben es, bis der Backtest ein GO liefert. Daten bei Bedarf einmal mit
-  `python -m src.update_data` aktualisieren. Keine Loops, Collector oder neuen geplanten Aufgaben starten.
+  `TennisNightly` sind deaktiviert und bleiben es, bis der Backtest ein GO liefert; ihre Skripte gibt es nur noch auf
+  dem Tag `betting-frozen`. Daten bei Bedarf einmal mit `python -m src.update_data` aktualisieren, die
+  Polymarket-/Kalshi-Historie für #64 einmal mit `python -m src.odds.history`. Keine Loops, Collector oder neuen
+  geplanten Aufgaben starten.
 
 ## Befehle
 
@@ -62,7 +66,7 @@ python -m src.update_data                           # Daten aktualisieren (--ful
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --models market,rank,elo,elo2,gbdt,stack
 python -m src.evaluation.backtest --level all ...   # alle Level auswerten (Standard: Haupttour)
 python -m src.models.gbdt --tour atp                # Live-Modell trainieren (auch --tour wta)
-python -m src.paper.run --loop 30                   # Paper-Trading und Snapshots (ruht, siehe „Kein Dauerbetrieb“)
+python -m src.odds.history                          # Polymarket-/Kalshi-Historie nachladen (einmalig, für #64)
 python -m src.evaluation.timing                     # Timing-Backtest (nur nach #64)
 cd betscraper && python manage.py runserver         # Dashboard
 ```
@@ -78,8 +82,8 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Ratings und Features | `src/elo.py`, `src/features.py`, `src/score.py`, `src/chronology.py` |
 | Modelle | `src/models/gbdt.py`, `stack.py`, `calibration.py` |
 | Messung | `src/evaluation/` (`backtest.py`, `predictors.py`, `metrics.py`, `betting.py`, `venues.py`, `timing.py`, `sharp.py`) |
-| Quoten | `src/odds/` (Collector, Historie, Schema) |
-| Live und Paper | `src/predict.py`, `src/paper/` |
+| Quoten | `src/odds/` (Historie, Matching, Schema, Report); Collector und Paper-Trading auf Tag `betting-frozen` (#94) |
+| Live | `src/predict.py` |
 | Dashboard | `betscraper/` (Django) |
 | Legacy | Der Transformer ist entfernt (#91), der letzte Stand liegt auf dem Branch `transformer-legacy` |
 
