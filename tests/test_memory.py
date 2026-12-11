@@ -1,0 +1,167 @@
+"""
+Speicher des Walk-forward (#80): Die sparsamen Pfade (Spalten-Arrays statt to_dict('records'), vorab angelegte
+Feature-Matrix, schlanke prepare_matches, keine Kopie in walk_forward, Trainingsmatrix über Zeilenpositionen) liefern
+dieselben Vorhersagen wie vorher.
+
+tests/fixtures/gbdt_reference.csv hält p_gbdt und p_stack des Codes vor #80 (Commit a3998f8) auf den erfundenen
+Matches aus test_evaluation.synthetic_matches. Toleranz: mit DTYPE float64 (Standard) gleich bis auf 1e-12, die
+Feature-Tabelle exakt. float32 ist nur eine Option: Werte bis auf 3e-8 gleich, die Bäume aber nicht (siehe gbdt.DTYPE).
+"""
+import os
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.evaluation import backtest
+from src.evaluation.predictors import MODEL_COLUMNS, make_predictors, prepare_matches
+from src.features import FEATURE_COLUMNS, FeatureBuilder, KEY_COLUMNS, feature_table
+from tests.test_evaluation import synthetic_matches
+
+REFERENCE = os.path.join(os.path.dirname(__file__), 'fixtures', 'gbdt_reference.csv')
+# Gleich bis auf Rundung: float64 rechnet dieselben Operationen in derselben Reihenfolge wie vorher
+PRED_ATOL = 1e-12
+
+
+def _raw():
+    raw = synthetic_matches(years=(2017, 2018, 2019, 2020), per_month=40, n_players=30)
+    # Spalten, die kein Modell liest und die schlanke prepare_matches weglässt
+    return raw.assign(w_ace=3.0, l_ace=1.0, location='Somewhere')
+
+
+def _old_feature_table(matches):
+    """feature_table wie vor #80: to_dict('records') über alle Spalten, Zeilen als Dicts, DataFrame daraus."""
+    builder, rows = FeatureBuilder(), []
+    for m in matches.to_dict('records'):
+        rows.append(builder.row(m))
+        builder.update(m)
+    return pd.DataFrame(rows, columns=KEY_COLUMNS + FEATURE_COLUMNS)
+
+
+def _tol():
+    from src.models.gbdt import DTYPE
+    return 0.0 if DTYPE == np.float64 else 3e-8
+
+
+@pytest.fixture(scope="module")
+def raw():
+    return _raw()
+
+
+@pytest.fixture(scope="module")
+def full(raw):
+    return prepare_matches(raw)
+
+
+@pytest.fixture(scope="module")
+def slim(raw):
+    return prepare_matches(raw, columns=MODEL_COLUMNS)
+
+
+def test_feature_table_same_as_records_version(full):
+    old, new = _old_feature_table(full), feature_table(full)
+    assert list(new.columns) == list(old.columns)
+    for c in KEY_COLUMNS:
+        assert new[c].tolist() == old[c].tolist(), c
+    np.testing.assert_allclose(new[FEATURE_COLUMNS].to_numpy(float), old[FEATURE_COLUMNS].to_numpy(float),
+                               rtol=1e-6, atol=0)  # feature_table speichert float32
+
+
+def test_gbdt_table_same_as_before(full):
+    """gbdt_table schreibt alles in ein Array; Werte wie feature_table + add_elo2 vor #80."""
+    from src.models.gbdt import DTYPE, FEATURES, add_elo2, gbdt_table
+    old = add_elo2(_old_feature_table(full), full)
+    new = gbdt_table(full)
+    assert (new.index == full.index).all()
+    assert all(new[c].dtype == DTYPE for c in FEATURES)
+    np.testing.assert_allclose(new[FEATURES].to_numpy(float), old[FEATURES].to_numpy(float), rtol=_tol(),
+                               atol=_tol())
+    # Ein float-Block für alle Features: GBDTPredictor nimmt ihn ohne Kopie
+    X = new[FEATURES].to_numpy(DTYPE)
+    assert np.shares_memory(X, new[FEATURES[0]].to_numpy())
+
+
+def test_prepare_matches_slim_keeps_values(full, slim):
+    assert len(slim) == len(full)
+    assert slim['match_id'].tolist() == full['match_id'].tolist()
+    assert {'w_ace', 'l_ace', 'location', 'winner_elo_after', 'PSW', 'winner_elo2'}.isdisjoint(slim.columns)
+    for c in slim.columns:
+        pd.testing.assert_series_equal(slim[c], full[c], check_names=True)
+    # Alles, was Features und Backtest-Ausgabe lesen, ist noch da
+    from src.features import INPUT_COLUMNS
+    assert {c for c in INPUT_COLUMNS + backtest.PREDICTION_COLUMNS if c in full.columns} <= set(slim.columns)
+
+
+def test_walk_forward_leaves_matches_alone(slim):
+    before = slim.copy()
+    preds = make_predictors(['market', 'rank', 'elo', 'elo2', 'blend'])
+    backtest.walk_forward(slim, preds, 2019, 2020, log=lambda *a: None)
+    pd.testing.assert_frame_equal(slim, before)
+
+
+def test_gbdt_predictions_same_as_before_80(slim):
+    """Walk-forward wie im gbdt_run-Test (test_models.py), Vorhersagen gegen die des Codes vor #80."""
+    pytest.importorskip('lightgbm')
+    preds = make_predictors(['market', 'elo2', 'gbdt', 'stack'], gbdt_refit='year')
+    gbdt = next(p for p in preds if p.name == 'gbdt')
+    gbdt.min_train = 500
+    gbdt.params.max_rounds = 200
+    out = backtest.walk_forward(slim, preds, 2020, 2020, log=lambda *a: None, warmup=1)
+    ref = pd.read_csv(REFERENCE).set_index('match_id')
+    got = out.set_index('match_id').loc[ref.index]
+    for c in ('p_gbdt', 'p_stack'):
+        np.testing.assert_allclose(got[c].to_numpy(float), ref[c].to_numpy(float), rtol=0, atol=PRED_ATOL)
+
+
+def test_fit_on_history_rows_same_as_frame(full):
+    """Trainingsmatrix über Zeilenpositionen (GBDTPredictor) gibt dasselbe Modell wie die DataFrame-Auswahl."""
+    pytest.importorskip('lightgbm')
+    from src.models.gbdt import DTYPE, FEATURES, GBDTParams, fit_on_history, gbdt_table
+    table = gbdt_table(full)
+    hist = table[(table['year'] < 2020) & (table['status'] != 'W/O')]
+    params = GBDTParams(max_rounds=60, min_data_in_leaf=20)
+    a = fit_on_history(hist, hist['label'].to_numpy(float), hist['date'], params)
+    rows = np.flatnonzero(table.index.isin(hist.index))
+    X = table[FEATURES].to_numpy(DTYPE)
+    b = fit_on_history(X, table['label'].to_numpy(float)[rows], table['date'].iloc[rows], params, rows=rows)
+    test = table[table['year'] == 2020]
+    assert a.best_iteration == b.best_iteration
+    np.testing.assert_array_equal(a.predict(test), b.predict(test))
+
+
+def test_swap_into_same_as_swap(full):
+    from src.models.gbdt import DTYPE, FEATURES, gbdt_table, swap, swap_into, swap_plan
+    X = gbdt_table(full)[FEATURES]
+    got = swap_into(X.to_numpy(DTYPE), np.empty((len(X), len(FEATURES)), DTYPE), swap_plan(FEATURES))
+    np.testing.assert_array_equal(got, swap(X).to_numpy(DTYPE))
+
+
+def test_memprofile_meter_measures_step():
+    pytest.importorskip('psutil')
+    from src.evaluation.memprofile import Meter
+    meter = Meter(log=lambda *a: None)
+    with meter.step('Array'):
+        a = np.ones(20_000_000)  # 160 MB
+        a.sum()
+        del a
+    table = meter.table()
+    row = table.iloc[0]
+    assert row['schritt'] == 'Array' and row['cpu_s'] >= 0
+    assert row['peak_mb'] - row['vorher_mb'] > 100
+    assert table.iloc[-1]['schritt'] == 'Prozess gesamt' and table.iloc[-1]['peak_mb'] >= row['peak_mb'] - 1
+
+
+def test_float32_option_stays_symmetric(full, monkeypatch):
+    """DTYPE float32 (spart Speicher, ändert die Bäume): Tabelle bis auf Rundung gleich, Vorhersage exakt symmetrisch."""
+    pytest.importorskip('lightgbm')
+    from src.models import gbdt
+    ref = gbdt.gbdt_table(full)
+    monkeypatch.setattr(gbdt, 'DTYPE', np.float32)
+    table = gbdt.gbdt_table(full)
+    assert all(table[c].dtype == np.float32 for c in gbdt.FEATURES)
+    np.testing.assert_allclose(table[gbdt.FEATURES].to_numpy(float), ref[gbdt.FEATURES].to_numpy(float),
+                               rtol=1e-6, atol=3e-8)
+    hist = table[table['status'] != 'W/O']
+    model = gbdt.fit_on_history(hist, hist['label'].to_numpy(float), hist['date'],
+                                gbdt.GBDTParams(max_rounds=60, min_data_in_leaf=20))
+    np.testing.assert_allclose(model.predict(gbdt.swap(table)), 1 - model.predict(table), atol=1e-9)
