@@ -87,12 +87,6 @@ def price_to_odds(p):
     return 1 / p if p is not None and 0 < p <= 1 else None
 
 
-def odds_to_price(odds):
-    """Dezimalquote -> implizite Wahrscheinlichkeit (mit Marge). Quote <= 1 -> None."""
-    odds = _num(odds)
-    return 1 / odds if odds is not None and odds > 1 else None
-
-
 def to_decimal(price, price_type):
     if price_type == 'probability':
         return price_to_odds(price)
@@ -134,12 +128,6 @@ def fill(levels, stake, cost=None):
         left -= each * size
         shares, paid = shares + size, paid + size * price
     return None
-
-
-def average_price(levels, stake):
-    """Durchschnittspreis ohne Gebühr (fill): Einsatz / gekaufte Anteile. None, wenn das Buch den Einsatz nicht füllt."""
-    filled = fill(levels, stake)
-    return filled[0] if filled else None
 
 
 def utc(value):

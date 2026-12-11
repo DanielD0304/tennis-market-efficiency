@@ -39,6 +39,13 @@ cd tennis_transformer
 pip install -r requirements.txt
 ```
 
+Prüfungen wie in der CI (`.github/workflows/ci.yml`):
+
+```bash
+python -m pytest
+vulture src vulture_whitelist.py --min-confidence 80   # toter Code; bewusst behaltene Namen mit Begründung in vulture_whitelist.py (#93)
+```
+
 ## Verwendung
 
 ### 1. Web-Interface

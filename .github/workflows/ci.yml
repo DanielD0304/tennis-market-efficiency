@@ -19,10 +19,13 @@ jobs:
       - name: Abhängigkeiten installieren
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt pytest vulture
 
       - name: Syntax-Check
         run: python -m compileall -q src betscraper
+
+      - name: Toter Code (vulture, Whitelist mit Begründung in vulture_whitelist.py)
+        run: vulture src vulture_whitelist.py --min-confidence 80
 
       - name: Django-Check
         working-directory: betscraper

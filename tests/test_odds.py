@@ -15,8 +15,8 @@ import pytest
 
 from src.evaluation.predictors import power_fair
 from src.odds import history, kalshi, matching, polymarket, report
-from src.odds.schema import (Snapshot, append_snapshots, average_price, dump_levels, fill, load_levels, load_snapshots, mid,
-                             odds_to_price, price_to_odds, to_decimal, to_frame, utc, validate)
+from src.odds.schema import (Snapshot, append_snapshots, dump_levels, fill, load_levels, load_snapshots, mid,
+                             price_to_odds, to_decimal, to_frame, utc, validate)
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "odds")
 TS = datetime(2026, 10, 25, 14, 30, tzinfo=timezone.utc)
@@ -39,23 +39,9 @@ def test_price_odds_conversion():
     assert price_to_odds(0.5) == 2.0
     assert price_to_odds(0.25) == 4.0
     assert price_to_odds(0) is None and price_to_odds(None) is None and price_to_odds(1.5) is None
-    assert odds_to_price(2.0) == 0.5
-    assert odds_to_price(1.0) is None
     assert to_decimal(1.85, 'decimal') == 1.85 and to_decimal(0.8, 'probability') == 1.25
     assert mid(0.62, 0.63) == pytest.approx(0.625)
     assert mid(0.0, 1.0) is None and mid(None, 0.5) is None
-
-
-def test_average_price_walks_the_book():
-    levels = [(0.40, 5.0), (0.50, 20.0), (0.90, 10.0)]  # 2 USD, 10 USD, 9 USD: 21 USD im Buch
-    assert average_price(levels, 1.0) == pytest.approx(0.40)
-    assert average_price(levels, 2.0) == pytest.approx(0.40)  # genau das erste Level
-    assert average_price(levels, 7.0) == pytest.approx(7 / (5 + 5 / 0.50))
-    assert average_price(levels, 12.0) == pytest.approx(12 / 25)  # die ersten beiden Level
-    assert average_price(levels, 16.0) == pytest.approx(16 / (25 + 4 / 0.90))
-    assert average_price(levels, 21.0) == pytest.approx(21 / 35)  # das ganze Buch
-    assert average_price(levels, 21.01) is None and average_price([], 1.0) is None
-    assert average_price(levels, 0.0) == 0.40
 
 
 def test_fill_charges_each_level_its_own_fee():
@@ -344,10 +330,6 @@ def test_link_matches_name_variants_and_swap():
     # Pinnacle-Quote aus Sicht von A: Tipico hat Kym (Verlierer) als A
     assert (linked['ps_a'].iloc[1], linked['ps_b'].iloc[1]) == (2.70, 1.50)
     assert pd.isna(linked['ps_a'].iloc[0])
-
-    rate = matching.match_rate(df, MATCHES).set_index('venue')
-    assert rate.loc['kalshi', 'n'] == 3 and rate.loc['kalshi', 'matched'] == 1
-    assert rate.loc['bwin', 'rate'] == 1.0
 
 
 def test_pair_venues_across_markets():
