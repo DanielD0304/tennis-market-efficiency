@@ -65,9 +65,11 @@ Haupttour enthielten (Issue #53).
 
 ## WTA
 
-Offen. Der Lauf brach zweimal ab, zuerst durch das Ende der Session, dann durch Ruhezustand und Auslagern (#80). Er ist für
-die nächste Nacht vorgesehen und wird hier nachgetragen. Bis dahin gelten die WTA-Zahlen aus dem Vergleich unten
-(2025–2026, jährlicher Refit): Gap +0,0148 [+0,0105, +0,0191] auf 4.757 Haupttour-Matches.
+Die Tabellen je Jahr und Level fehlen noch. Der Lauf brach zweimal ab, zuerst durch das Ende der Session, dann durch
+Ruhezustand und Auslagern (#80). Am 09.12.2026 ist er durchgelaufen (2020–2026, Refit je Quartal,
+`data/bench/out/baseline_wta.parquet`). Daraus steht bisher nur der Gap zum Markt unter „Block-KI (#85)“: gbdt +0,0150
+[+0,0122, +0,0176] auf 15.295 Haupttour-Matches. Für 2025–2026 mit jährlichem Refit gilt der Vergleich unten: Gap
++0,0148 [+0,0105, +0,0191] auf 4.757 Haupttour-Matches.
 
 ## Wirkung von #40 und #76
 
@@ -107,6 +109,66 @@ gbdt mit Seed 0, 1, 2 auf denselben Fenstern (2025–2026, jährlicher Refit, St
 
 Eine Variante, die auf der Haupttour weniger als etwa 0,0005 bis 0,0008 gewinnt, ist vom Zufall des Seeds nicht zu
 unterscheiden. Über alle Level ist die Grenze rund fünfmal kleiner.
+
+## Block-KI (#85)
+
+Gerechnet am 11.12.2026 auf gespeicherten Walk-forward-Vorhersagen, ohne neuen Backtest: `metrics.significance_vs_market`
+mit `cluster=None` (naiv, jedes Match einzeln), `'tourney_week'` (Standard seit #85) und `'player_week'`, je 2.000
+Ziehungen, Seed 0, Haupttour mit scharfem Preis.
+
+- ATP: `data/bench/out/baseline_atp.parquet` = Lauf der Baseline oben (2020–2026, Refit je Quartal), 16.494 Matches.
+- WTA: `data/bench/out/baseline_wta.parquet`, Lauf vom 09.12.2026 mit demselben Verfahren (2020–2026, Refit je Quartal,
+  Rohdaten vom 15.11.2026, `main` nach #72 und #77), 15.295 Matches. Die übrigen WTA-Tabellen (je Jahr, alle Level)
+  sind aus diesem Lauf noch nicht nachgetragen.
+
+Faktor = Breite Block-KI / Breite naives KI. Cluster: Turnier × Woche = Tour, Turniername und Kalenderwoche des
+Matchdatums; Spieler-Woche = Matches, die in derselben Woche einen Spieler teilen.
+
+| Tour | Modell | Differenz zum Markt | KI naiv | KI Turnier × Woche | Faktor | KI Spieler-Woche | Faktor |
+|---|---|---:|---|---|---:|---|---:|
+| ATP | rank | +0,0485 | [+0,0440, +0,0533] | [+0,0436, +0,0534] | 1,05 | [+0,0437, +0,0535] | 1,05 |
+| ATP | elo | +0,0280 | [+0,0245, +0,0316] | [+0,0245, +0,0317] | 1,03 | [+0,0244, +0,0316] | 1,02 |
+| ATP | elo2 | +0,0189 | [+0,0160, +0,0220] | [+0,0157, +0,0220] | 1,06 | [+0,0160, +0,0219] | 0,99 |
+| ATP | **gbdt** | **+0,0107** | [+0,0084, +0,0133] | **[+0,0082, +0,0133]** | 1,05 | [+0,0083, +0,0132] | 1,00 |
+| ATP | stack | −0,0000 | [−0,0003, +0,0002] | [−0,0003, +0,0002] | 1,02 | [−0,0003, +0,0002] | 0,98 |
+| WTA | rank | +0,0477 | [+0,0433, +0,0521] | [+0,0434, +0,0523] | 1,00 | [+0,0433, +0,0523] | 1,01 |
+| WTA | elo | +0,0234 | [+0,0204, +0,0263] | [+0,0201, +0,0266] | 1,09 | [+0,0205, +0,0264] | 0,99 |
+| WTA | elo2 | +0,0196 | [+0,0167, +0,0222] | [+0,0166, +0,0225] | 1,06 | [+0,0169, +0,0224] | 1,00 |
+| WTA | **gbdt** | **+0,0150** | [+0,0122, +0,0175] | **[+0,0122, +0,0176]** | 1,02 | [+0,0123, +0,0177] | 1,02 |
+| WTA | stack | +0,0001 | [−0,0002, +0,0004] | [−0,0002, +0,0004] | 0,98 | [−0,0002, +0,0004] | 0,99 |
+
+Cluster: ATP 516 Turnierwochen bzw. 1.726 Spieler-Wochen-Komponenten, WTA 454 bzw. 1.589. Go/No-Go bleibt überall
+NO-GO, die DM-p-Werte ändern sich nicht nennenswert (stack ATP 0,85 naiv, 0,85 Block).
+
+gbdt − Markt je Jahr, naiv gegen Turnier × Woche (67 bis 88 Cluster je Jahr, 2020 nur 36 bei ATP und 26 bei WTA):
+
+| Jahr | ATP naiv | ATP Block | Faktor | WTA naiv | WTA Block | Faktor |
+|---|---|---|---:|---|---|---:|
+| 2020 | [+0,0041, +0,0255] | [+0,0035, +0,0244] | 0,98 | [−0,0016, +0,0243] | [−0,0033, +0,0258] | 1,12 |
+| 2021 | [+0,0006, +0,0147] | [−0,0003, +0,0156] | 1,13 | [+0,0101, +0,0238] | [+0,0097, +0,0238] | 1,04 |
+| 2022 | [+0,0066, +0,0196] | [+0,0060, +0,0199] | 1,07 | [+0,0162, +0,0310] | [+0,0164, +0,0324] | 1,08 |
+| 2023 | [+0,0113, +0,0230] | [+0,0117, +0,0221] | 0,89 | [+0,0071, +0,0200] | [+0,0069, +0,0200] | 1,02 |
+| 2024 | [+0,0027, +0,0137] | [+0,0019, +0,0140] | 1,10 | [+0,0025, +0,0151] | [+0,0022, +0,0151] | 1,03 |
+| 2025 | [+0,0034, +0,0153] | [+0,0032, +0,0150] | 0,99 | [+0,0059, +0,0188] | [+0,0056, +0,0189] | 1,04 |
+| 2026 | [+0,0007, +0,0133] | [+0,0001, +0,0138] | 1,08 | [+0,0114, +0,0228] | [+0,0114, +0,0226] | 0,99 |
+
+Varianten gegen gbdt (`metrics.compare_to_base`, Grundlage der Annahmeregel): gbdt mit Seed 1 und 2 gegen Seed 0 aus der
+Rauschgrenze oben (`data/bench/out/cmp_neu_*.parquet`, `seed1_*`, `seed2_*`, 2025–2026, jährlicher Refit). Faktor
+Turnier × Woche über alle Scopes (alle, main, challenger, itf, main scharf) und beide Seeds: ATP 0,97 bis 1,07, WTA
+0,92 bis 1,03; Spieler-Woche ATP 0,93 bis 1,09, WTA 0,91 bis 1,06. Dieses Fenster ist der Holdout, gemessen wurde
+nur die Breite des Intervalls, nichts am Modell oder an der Regel danach gewählt.
+
+Was das heißt:
+- Die Abhängigkeit innerhalb einer Turnierwoche ist für Log-Loss-Differenzen klein. Die Block-KI ist im Mittel nur
+  rund 0 bis 5 % breiter, einzelne Jahre bis 13 %. Ein Faktor unter 1 ist Streuung des Bootstraps (bei 67 bis 88
+  Clustern je Jahr schwankt die Breite selbst um einige Prozent).
+- Am Haupt-Ergebnis ändert sich nichts: gbdt liegt auf beiden Touren signifikant hinter dem Markt.
+- Knapp an der Grenze kann es kippen: ATP 2021 schließt die 0 naiv aus ([+0,0006, +0,0147]), mit Block nicht mehr.
+
+Befehl (Skript nicht im Repo, rechnet nur die Tabellen von `significance_vs_market` und `compare_to_base` auf den
+Parquet-Dateien): je Datei `metrics.significance_vs_market(filter_levels(pred, ['main']), models, n_boot=2000, seed=0,
+cluster=c)` für `c` in `None`, `'tourney_week'`, `'player_week'`. Mit einem neuen Backtest erscheint die Block-KI
+direkt: `python -m src.evaluation.backtest ... --cluster tourney_week` (Standard), `--cluster none` für die alte.
 
 ## Laufzeit und Speicher
 
