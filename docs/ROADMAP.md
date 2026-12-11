@@ -76,6 +76,7 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
 | 15.11.2026 | Wetten eingefroren: keine neuen Strategien oder Regeln vor M1 | Paper v1 ist NO-GO, und es lief auf den schlechtesten Daten |
 | 15.11.2026 | Features mit Marktwissen (#49) sind für die Prognose erlaubt, werden aber getrennt ausgewiesen | Sie nutzen nur frühere Preise, verändern aber die Aussage „Modell gegen Markt" |
 | 27.11.2026 | **Kein Dauerbetrieb.** Paper-Loop, Odds-API-Abfrage und Nightly sind als geplante Aufgaben deaktiviert. Gearbeitet wird mit einzelnen Benchmarks auf Abruf. Prediction-Ledger (#38), Tageslauf (#57) und die Dashboards „Heute“ und „Track Record“ (#58, #59) sind bis dahin zurückgestellt | Daniel: Das Projekt ist kein Produktivsystem zum Wetten, solange kein Modell den Markt schlägt. Preis dafür: Quoten-Snapshots und Orderbücher aus dieser Zeit fehlen später und lassen sich nicht nachholen. Wieder einschalten erst, wenn der Backtest ein GO liefert |
+| 11.12.2026 | Transformer aus `main` entfernt (#91), torch fällt als Abhängigkeit weg. Der letzte Stand liegt auf dem Branch `transformer-legacy` (= `main` 3aeafa7) | Daniel: Legacy seit 15.11., kein Einfluss auf gbdt, Elo oder Features; ein Branch statt Tag, weil er den Transformer selbst geschrieben hat |
 
 Neue Entscheidungen bitte hier anhängen, mit Datum und Grund.
 

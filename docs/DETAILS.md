@@ -2,20 +2,9 @@
 
 Diese Datei ist die ausführliche Dokumentation. Die Kurzfassung steht in der [README](../README.md).
 
-Ursprünglich ein Lernprojekt, um Tennis-Ergebnisse mit einem Transformer-Modell vorherzusagen.
-
-## Ziel
-
-Ziel ist es, anhand der letzten N Matches auf dem selben Untergrund und der aktuellen Form (recent matches) den Sieger bei einem Tennis-Spiel zu predicten.
-
-## Architektur
-
-Transformer-Architektur wird benutzt, weil das Ziel ein Sequence-to-Label Modell ist. Die Match-Historie eines Spielers wird als Sequenz verarbeitet, um relevante Muster zu erkennen. Das Modell nutzt:
-- **Surface-specific History**: Letzten 10 Matches auf dem gleichen Untergrund
-- **Recent Form**: Letzten 15 Matches (unabhängig vom Untergrund)
-- **[CLS]-Token**: Globale Repräsentation für die finale Klassifikation
-- **Segment Embeddings**: Unterscheidung zwischen Spieler A/B und Surface/Recent
-- **Positional Encoding**: Berücksichtigung der zeitlichen Reihenfolge
+Ursprünglich ein Lernprojekt, um Tennis-Ergebnisse mit einem Transformer-Modell vorherzusagen. Der Transformer
+(Encoder from scratch, PyTorch) ist seit #91 aus `main` entfernt, sein letzter Stand liegt auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
+Live-Modell ist `gbdt` (LightGBM), Messlatte ist der Markt (siehe „Evaluation“).
 
 ## Projektstruktur
 
@@ -23,18 +12,11 @@ Transformer-Architektur wird benutzt, weil das Ziel ein Sequence-to-Label Modell
 tennis_transformer/
 ├── data/                    # Gespeicherte Daten
 ├── src/
-│   ├── config.py            # Zentrale Konfiguration (Hyperparameter, Pfade)
+│   ├── config.py            # Gemeinsame Einstellungen (Datenbeginn, Live-Modell)
 │   ├── data_loader.py       # data/matches.csv lesen, Schema für die Features
-│   ├── preprocessing.py     # Features & Match-Historie erstellen
-│   ├── attention.py         # Self-Attention (from scratch)
-│   ├── encoderlayer.py      # Transformer Encoder Layer
-│   ├── transformer.py       # Transformer-Block
-│   ├── model.py             # Gesamtarchitektur
-│   ├── dataset.py           # PyTorch Dataset
-│   ├── loss.py              # Cross-Entropy (Standard) und Focal Loss
+│   ├── features.py          # Feature-Tabelle für gbdt (nur Matches vor dem Match)
 │   ├── elo.py               # ELO-Rating (alt) und Elo2 (538-K, Untergrund-Mix, Tuning)
 │   ├── models/              # LightGBM (gbdt.py), Stacking (stack.py), Kalibrierung (calibration.py)
-│   ├── train.py             # Training Loop mit Validation & Early Stopping
 │   ├── predict.py           # Live-Vorhersagen für anstehende Matches
 │   ├── names.py             # Spielernamen aus verschiedenen Quellen abgleichen
 │   ├── update_data.py       # Daten laden & data/matches.csv bauen (täglicher Refresh)
@@ -44,8 +26,6 @@ tennis_transformer/
 │   ├── scraper/sites.py     # Seiten-Konfiguration (Tipico, bwin) + Playwright-Scraper
 │   ├── dataProcessing/      # Buchmacher-Marge, Value-Bet-Berechnung
 │   └── manage.py
-├── preprocess_data.py       # Einmaliges Preprocessing (spart Zeit)
-├── main.py                  # Training + Auswertung über src/evaluation
 ├── requirements.txt
 └── README.md
 ```
@@ -60,37 +40,7 @@ pip install -r requirements.txt
 
 ## Verwendung
 
-### 1. Daten vorverarbeiten (einmalig)
-```bash
-python preprocess_data.py
-```
-Dies lädt die Matchdaten (2015-2025, siehe Datenquellen), verarbeitet sie und speichert sie als `preprocessed_samples.pt`. Dadurch sparst du bei jedem Training mehrere Minuten!
-
-### 2. Modell trainieren mit automatischer Baseline-Berechnung
-```bash
-python main.py
-```
-Nach dem Training wertet `main.py` das Modell mit `src.evaluation` aus: Baseline-Accuracy (Rang, Elo),
-Log Loss/Brier/ECE und Signifikanz gegen den Markt (Pinnacle ohne Marge), Wett-Strategien pro Venue
-und Kalibrierung. Details unter „Evaluation“.
-
-### 3. Custom Training mit eigener Config
-```python
-from tennis_transformer.src.config import TrainingConfig
-from tennis_transformer.src.train import train
-
-# Eigene Konfiguration
-config = TrainingConfig(
-    num_epochs=20,
-    learning_rate=0.0005,
-    batch_size=64,
-    patience=5
-)
-
-train(config)
-```
-
-### 4. Web-Interface
+### 1. Web-Interface
 ```bash
 cd betscraper
 python manage.py runserver
@@ -99,13 +49,13 @@ Dann http://127.0.0.1:8000/ öffnen. Unter **Vorhersage** zwei Spieler wählen (
 Namen in jedem Format wie „Medvedev D.“ oder „D. Medvedev“), dazu optional das Turnier, Untergrund und
 Datum. Mit Untergrund „Auto“ (Standard) wird er aus dem Turniernamen bestimmt, ohne Turnier aus dem
 laufenden Turnier der Spieler; eine manuelle Auswahl hat Vorrang. Die Seite zeigt
-die Siegwahrscheinlichkeit des Transformers, faire Quoten, Head-to-Head sowie Ranking, ELO, Form und
+die Siegwahrscheinlichkeit des Live-Modells (`config.live_model`, Standard `gbdt`), faire Quoten, Head-to-Head sowie Ranking, ELO, Form und
 die letzten Matches beider Spieler. Bei Tippfehlern gibt es Namensvorschläge. Voraussetzung ist ein
-trainiertes Modell unter `models/best_model.pt`.
+trainiertes Modell unter `models/gbdt_<tour>.pkl` (`python -m src.models.gbdt --tour atp`, ebenso `--tour wta`).
 
-### 5. Live Value Bets (betscraper)
+### 2. Live Value Bets (betscraper)
 Der Scraper holt die aktuellen Tennis-Quoten von Tipico und bwin, nimmt pro Match die beste Quote,
-lässt das trainierte Modell (`models/best_model.pt`) die Siegwahrscheinlichkeit schätzen und zeigt
+lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt
 alle Tipps mit `Wahrscheinlichkeit × Quote > Mindest-EV` an.
 
 ```bash
@@ -125,30 +75,9 @@ Hinweise:
 
 ## Features
 
-### Daten-Split (Zeitreihen-korrekt)
-- **Training**: 2015-2023 (älteste Daten)
-- **Validation**: 2024 (Checkpointing, Temperature Scaling)
-- **Test**: 2025 (erste Auswertung nach `val_year`; Maßstab sind inzwischen die Walk-forward-Backtests)
-
-Dies verhindert **Data Leakage**, da das Modell nie Zukunftsdaten sieht.
-
-### Training Features
-- **Best Model Checkpointing**: Speichert nur das beste Modell basierend auf Validation Accuracy
-- **Early Stopping**: Stoppt Training automatisch bei Overfitting (nach `patience` = 5 Epochen ohne Verbesserung)
-- **Validation & Test Evaluation**: Separate Evaluation auf ungesehenen Daten
-
-### Model Features (pro Spieler)
-- `won`: 1 wenn gewonnen, 0 wenn verloren
-- `rank`: log(rank+1) zur Normalisierung
-- `aces`: Anzahl Aces
-- `double_faults`: Anzahl Doppelfehler
-- `first_serve_pct`: Erste-Aufschlag-Quote
-- `days_since_match`: log(1+days) seit dem Match
-- `opponent_elo`: Gegner ELO-Rating (normalisiert: elo/2000). Das ELO-Rating wird dynamisch basierend auf Spielergebnissen berechnet (Start: 1500, K-Faktor: 32)
-- `opponent_rank`: log(opponent_rank+1) - Ranking des Gegners bei diesem Match
-- `own_elo`: Spieler-eigenes ELO-Rating (normalisiert: elo/2000) - zeigt die historische Stärke des Spielers
-- `has_stats`: 1, wenn für das Match Aufschlag-Stats vorliegen (sonst sind die Stat-Features 0)
-- Weitere Gruppen (Liste und Reihenfolge: `preprocessing.FEATURE_NAMES`, insgesamt 39 = `config.input_dim`): Break-Point- und Return-Quoten, H2H, Untergrund (One-Hot), Spielstand-Features (`game_share`, `set_share`, `tiebreaks`, `n_sets`, `minutes`, `retired`, …), Match-Umstände (`best_of_5`, `indoor`, `home`), Müdigkeit (7/14 Tage) sowie Alter, Händigkeit und Heimvorteil des vorherzusagenden Matches. Zusätzlich geht der Elo2-Logit als `extra`-Feature in das [CLS]-Token und direkt in die Logits.
+Die Features für `gbdt` baut `src/features.py` (`feature_table`, Gruppen und Spalten dort). Jedes Feature sieht
+nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das. Die Sequenz-Features des
+Transformers (39 pro Match) stehen auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
 ## Datenquellen
 
@@ -204,7 +133,7 @@ verknüpft; Elo, Historien und H2H laufen pro Tour. Sackmann kennt nur den Turni
 Match bei tennis-data oder ESPN vorkommt, wird dessen echtes Datum übernommen, sortiert wird überall
 danach (sonst Turnierstart + Runde, `src/chronology.py`).
 
-Training, `preprocess_data.py` und der `MatchPredictor` laden die Daten automatisch neu, wenn der
+Der `MatchPredictor` lädt die Daten automatisch neu, wenn der
 letzte Refresh älter als 24 Stunden ist. Beim Zusammenführen werden Spielernamen vereinheitlicht
 („Medvedev D.“, „Wu Yibing“, „Aleksandr Shevchenko“ → ein Name pro Spieler), Duplikate über
 Zeitfenster + Spielerpaar erkannt und die Quoten von tennis-data an alle Matches gehängt.
@@ -237,27 +166,8 @@ Lizenz der Sackmann-Daten: CC BY-NC-SA 4.0 (nur nicht-kommerziell), Daten von Je
 
 ## Konfiguration
 
-Alle Hyperparameter sind zentral in `src/config.py` definiert:
-
-```python
-@dataclass
-class TrainingConfig:
-    # Model
-    d_model: int = 64
-    num_heads: int = 4
-    num_layers: int = 2
-    
-    # Training
-    num_epochs: int = 10
-    batch_size: int = 32
-    learning_rate: float = 0.0005
-    patience: int = 5
-    
-    # Data
-    train_years_end: int = 2023
-    val_year: int = 2024
-    test_year: int = 2025
-```
+`src/config.py` enthält nur noch, was Backtest und Live-Vorhersage teilen: `data_years_start` (ab hier werden
+Matches geladen), `test_year` (Standard-Ende des Backtests) und `live_model` (`gbdt` oder `elo2`).
 
 ## Lernkurve & Herausforderungen
 
@@ -271,35 +181,14 @@ Dieses Projekt entstand als Lern- und Portfolio-Projekt. Im Verlauf gab es zahlr
 - **Noise Reduction (Top 150 & Aktivität):** Matches auf niedrigerem Niveau (Challenger/Futures) oder von inaktiven Spielern erzeugten zu viel Rauschen ("Noise"). Lösung: Strikte Filterung (damals) – Ein Match wird nur trainiert/getestet, wenn beide Spieler in den Top 150 stehen UND beide mindestens 5 Spiele in den letzten 3 Monaten absolviert haben.
 - **Hybrid-Datenquelle (Stats + Odds)**: Für eine echte ROI-Berechnung fehlten kompatible Daten. Jeff Sackmann liefert Stats (aber keine Quoten), Wettanbieter liefern Quoten, deswegen wurde als neue zusätzlich auswählbare Datenquelle http://www.tennis-data.co.uk benutzt.
 
-### Model Architecture
-- **Softmax & CrossEntropy:** Softmax wurde aus dem Modell entfernt, da `CrossEntropyLoss` rohe Logits erwartet.
-- **Sequenzaggregation:** Statt einfachem Mittelwert wird ein [CLS]-Token als globales Repräsentativ verwendet (wie bei BERT).
-- **Ranking-Feature:** Der Rang wurde ursprünglich als numerisches Feature genutzt, was zu Ausreißern führte. Lösung: `log(rank+1)` als Feature.
-- **Segment-Embeddings:** Um dem Modell Kontext zu geben, wurden Segment-Embeddings für Spieler A/B und Surface/Recent eingeführt.
-- **Match-Alter:** Das Alter jedes Matches wird als Feature (`log(1+days_since_match)`) übergeben, damit das Modell aktuelle Form besser erkennt.
-
-### Training & Validation
-- **Validation Set:** Ursprünglich gab es nur Train/Test. Ein separates Validation-Set (2023) wurde hinzugefügt für Hyperparameter-Tuning.
-- **Best Model Checkpointing:** Statt jedes Modell zu speichern, wird nur das beste basierend auf Validation Accuracy behalten.
-- **Early Stopping:** Verhindert Overfitting durch automatisches Stoppen wenn Validation Loss nicht mehr sinkt.
+### Transformer-Architektur und Training
+Die Abschnitte zu Architektur ([CLS]-Token, Segment-Embeddings), Training (Checkpointing, Early Stopping) und Loss
+stehen mit dem Code auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
 ### Code Quality
 - **Hardcoded Values:** Ursprünglich waren Werte wie `input_dim=6` und `max_len=15` fest im Code. Lösung: Zentrale Config-Datei mit allen Hyperparametern.
-- **Effizientes Data Loading:** Preprocessing wird nur einmal ausgeführt und als `.pt` gespeichert, statt bei jedem Training neu zu laden (spart ~5 Minuten).
-- **Attention Visualization:** Statt 1000+ Bilder (pro Batch) wird nur 1 Bild pro Epoche gespeichert.
 - **Kritischer Data Leakage Fix (Tournament Level):** Nach Initial-Training mit 98%+ Accuracy wurde ein **kritischer Bug** entdeckt: Das aktuelle Match war in seiner eigenen Historie enthalten! Das Modell sah das Ergebnis (`won=1/0`) als erstes Feature im `player_recent`-Vektor und "schummelte". Lösung: Striktes Filtern mit `match_num` - nur Matches mit `match_num < current_match_num` vom gleichen Turnier werden inkludiert. Das aktuelle Match ist definitiv NICHT mehr in der Historie. Nach dem Fix fiel die Accuracy realistisch auf **64.66%** (Test Accuracy, Epoch 5).
 - **Preprocessing-Optimierung (Single-Pass O(N)):** Ursprüngliche Implementation hatte O(N²) Komplexität durch wiederholte Filteroperationen für jedes Match. Neue Implementation nutzt einen Single-Pass-Algorithmus mit `defaultdict`, der die Historie inkrementell aufbaut: Nur eine Iteration über alle Matches mit O(N) Zeitkomplexität. Dies reduziert die Preprocessing-Zeit um ~95% (27.672 Matches in Sekunden statt Minuten).
-
-## Loss Function
-
-Standard ist **Cross-Entropy** (`config.loss = 'ce'`). Für Wetten zählen kalibrierte
-Wahrscheinlichkeiten, und Cross-Entropy ist genau der Log Loss, an dem das Modell gemessen wird.
-Der früher verwendete **Focal Loss** (gamma 2) gewichtet sichere Matches herunter und hat das Modell
-systematisch untertreiben lassen (ECE 0,07 auf 2025). Er bleibt als Option (`config.loss = 'focal'`).
-
-Nach dem Training wird auf dem Validierungsjahr eine Temperatur gefittet (Temperature Scaling auf den
-symmetrischen Logits `(z(A,B) - z(B,A)) / 2`). Sie steht mit im Checkpoint und wird in Backtest und
-`predict.py` angewendet.
 
 ## Evaluation
 
@@ -308,8 +197,8 @@ Marge, seit Februar 2026 (tennis-data hat dort keine Pinnacle-Quoten mehr) die B
 Ein Modell, das den Markt nicht verbessert, liefert keinen Wett-Edge, egal wie hoch seine Accuracy ist.
 
 ```bash
-python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,transformer,stack
-python -m src.evaluation.backtest --start 2020 --end 2026 --tour wta --models rank,elo,elo2,gbdt,transformer
+python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,stack
+python -m src.evaluation.backtest --start 2020 --end 2026 --tour wta --models rank,elo,elo2,gbdt
 python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-cap 0.02 --venues pinnacle,bet365_de
 ```
 
@@ -319,12 +208,11 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
 | `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2. Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026; ATP 2024–2026: Log Loss 0,5745 → 0,5723, Haupttour gegen den Markt unverändert), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
-| `transformer` | `src/train.py` | Cross-Entropy (Focal Loss per `config.loss='focal'`), Elo2-Logit als zusätzlicher Input, symmetrische Logits, Temperature Scaling auf `val_year` (Temperatur im Checkpoint) |
-| `stack`, `stack_bands`, `stack_tf` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_tf`: + Transformer, `_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
+| `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend
 von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Modell aus
-`config.live_model` (`transformer`, `gbdt` oder `elo2`) über `predict_proba(match) -> p`. Standard ist
+`config.live_model` (`gbdt` oder `elo2`) über `predict_proba(match) -> p`. Standard ist
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
@@ -335,7 +223,7 @@ Rauschgrenze: [`BASELINE.md`](BASELINE.md).
 
 | Datei | Inhalt |
 |---|---|
-| `predictors.py` | Pro Match `p` = P(Spieler A gewinnt). A ist per Hash der `match_id` (fester Seed) Sieger oder Verlierer, Quoten werden mitgedreht. Predictor: `market` (ohne Marge: Pinnacle → Betfair Exchange → Ø-Quote, Quelle in `market_source`), `rank` (logistisch auf log-Rang-Differenz), `elo` (bestehendes Elo), `elo2`, `gbdt`, `transformer` (Adapter um `models/best_model.pt`), `blend` (logistische Regression auf `logit(p_market)` + `logit(p_model)`), `stack` (siehe oben) |
+| `predictors.py` | Pro Match `p` = P(Spieler A gewinnt). A ist per Hash der `match_id` (fester Seed) Sieger oder Verlierer, Quoten werden mitgedreht. Predictor: `market` (ohne Marge: Pinnacle → Betfair Exchange → Ø-Quote, Quelle in `market_source`), `rank` (logistisch auf log-Rang-Differenz), `elo` (bestehendes Elo), `elo2`, `gbdt`, `blend` (logistische Regression auf `logit(p_market)` + `logit(p_model)`), `stack` (siehe oben) |
 | `backtest.py` | Walk-forward (Standard monatlich, `--freq week/quarter/year`). Ein Predictor sieht beim Fit nur Matches mit Datum < Testfenster (Assert im Code). Ergebnis: `data/eval/predictions.parquet` |
 | `metrics.py` | Log Loss (Hauptmetrik), Brier, Accuracy, ECE, Kalibrierungstabelle, gepaarter Bootstrap und Diebold-Mariano-Test auf Log-Loss-Differenzen gegen den Markt |
 | `venues.py` | Venue-Profile: Preisquelle, Steuer/Gebühr, RET-Regel, max. Einsatz |
@@ -343,10 +231,8 @@ Rauschgrenze: [`BASELINE.md`](BASELINE.md).
 
 **Metriken** werden immer auf derselben Stichprobe verglichen: Matches mit scharfem Marktpreis
 (Pinnacle oder Betfair Exchange), ohne W/O und mit einer Vorhersage von jedem angeforderten Modell.
-Modelle, die nur einen Teil der Jahre vorhersagen (der Transformer erst nach `val_year`, nur Matches im
-Trainings-Filter `config.max_rank`, genug Historie, aktiv), bekommen eine eigene Teilstichprobe, damit die
-Hauptstichprobe nicht schrumpft. `val_year` dient dem Checkpointing und dem Temperature Scaling, streng
-out-of-sample ist erst das Jahr danach. Der Transformer wird im Walk-forward nicht neu trainiert.
+Modelle, die nur einen Teil der Matches vorhersagen, bekommen eine eigene Teilstichprobe, damit die
+Hauptstichprobe nicht schrumpft.
 
 **Venues** (Steuer und Gebühr stecken in der Netto-Quote, mit der auch EV und Kelly rechnen):
 
@@ -367,7 +253,7 @@ echten Preise. Ihr Preis ist ein Proxy aus Pinnacle, deshalb sind sie im Output 
 tennis-data-Quoten sind Schlussquoten, was den erreichbaren Preis überschätzt. CLV ist im Output
 vorgesehen, bleibt aber leer, bis es Quoten-Snapshots mit Zeitstempel gibt.
 
-**Strategien** (`betting.py`, die alten Schleifen aus `main.py` als Parameter):
+**Strategien** (`betting.py`, die alten Schleifen des Transformer-Skripts als Parameter):
 
 | Strategie | Alt | Regel |
 |---|---|---|
@@ -387,91 +273,11 @@ Bootstrap-p und Diebold-Mariano-p < 0,05). Die CLI gibt das Urteil pro Modell au
 Segmente (Quotenbereich, Turnierstufe, Untergrund). Ein Yield ohne KI oder auf wenigen hundert
 Wetten ist kein Beleg.
 
-`python main.py` trainiert den Transformer und ruft danach dieselbe Auswertung auf (Baseline-Accuracy,
-Metriken und Signifikanz gegen den Markt, Strategien auf `bet365_de`, `pinnacle` und `betfair`, Kalibrierung).
-`python main.py --eval-only` überspringt das Training.
-
 ## Ergebnisse
 
-> **Veraltet und statistisch nicht belastbar.** Die folgenden Zahlen stammen aus den alten
-> Simulationen in `main.py` (fester Split, nur Bet365 ohne Wettsteuer, keine Konfidenzintervalle,
-> Accuracy statt Log Loss, kein Vergleich mit dem Markt). Der „Sniper“ mit +2,7 % Yield beruht auf
-> 110 Wetten mit Quoten um 1,1: Das 95-%-KI des Yields ist dort grob ±10 %, daraus folgt nichts.
-> Maßgeblich sind ab jetzt die Tabellen von `python -m src.evaluation.backtest` (siehe „Evaluation“).
-
-### Baseline Accuracy
-Das Projekt verwendet eine **Ranking-basierte Baseline**, um die Performance des Transformer-Modells zu bewerten:
-- **Methode**: Einfache Heuristik - Spieler mit besserem (niedrigerem) Ranking gewinnt
-- **Evaluierung**: Baseline wird auf den gleichen **Test-Jahren wie das Modell** berechnet (2024)
-- **Zweck**: Zeigt, wie viel Verbesserung das Transformer-Modell gegenüber der naiven Ranking-Strategie erreicht
-
-Dies ermöglicht einen fairen Vergleich: Modell-Accuracy - Baseline-Accuracy = echter Mehrwert durch Deep Learning.
-
-### Modell-Performance
-
-#### Ergebnisse vom 29.01.2025
-
-**Test-Daten**: 2024 (1.717 Samples)
-- **Baseline (Ranking-Heuristik)**: 63.23% Accuracy
-- **Transformer-Modell**: 64.44% Accuracy (Best Validation, Epoch 9)
-- **Verbesserung über Baseline**: +1.21%
-
-**Training-Metriken (10 Epochen mit Focal Loss):**
-```
-Epoch [1/10]:  Val Acc: 62.09%, Loss: 0.1615 → New Best
-Epoch [2/10]:  Val Acc: 63.54%, Loss: 0.1607 → New Best
-Epoch [3/10]:  Val Acc: 63.72%, Loss: 0.1591 → New Best
-Epoch [4/10]:  Val Acc: 63.90%, Loss: 0.1586 → New Best
-Epoch [5/10]:  Val Acc: 63.78%, Loss: 0.1601 (Patience: 1/3)
-Epoch [6/10]:  Val Acc: 63.96%, Loss: 0.1587 → New Best (Patience: 2/3)
-Epoch [7/10]:  Val Acc: 63.78%, Loss: 0.1584, LR: 0.0005
-Epoch [8/10]:  Val Acc: 64.20%, Loss: 0.1579 → New Best
-Epoch [9/10]:  Val Acc: 64.44%, Loss: 0.1578 → New Best ⭐
-Epoch [10/10]: Val Acc: 64.26%, Loss: 0.1582 (Patience: 1/3)
-```
-
-### Wett-Simulation (ROI-Analyse)
-
-Simulation basierend auf Modell-Vorhersagen vs. Baseline auf 1.717 Test-Matches (2024):
-
-**Baseline (Better Rank Wins):**
-- Startkapital: 1.000€
-- Endkapital: 169,30€
-- **ROC: -83,07%**
-- **YIELD: -4,87%**
-- Wetten: 1.705
-- Win-Rate: 63,23%
-
-**Strategie 3: Sniper (Confidence 70% - 80%):**
-- Startkapital: 1.000€
-- Endkapital: 1.030,00€
-- **ROC: +3,00%** ✅
-- **YIELD: +2,73%** ✅
-- Wetten: 110 (Gefiltert: 1.598)
-- Win-Rate: 93,64%
-
-**Strategie 2: Pure Value (Math > Bookie):**
-- Startkapital: 1.000€
-- Endkapital: -482,10€
-- **ROC: -148,21%**
-- **YIELD: -9,55%**
-- Wetten: 1.552 (Gefiltert: 156)
-- Win-Rate: 31,57%
-
-### Probability Calibration
-
-```
-Confidence      | Count    | Real Win Rate   | Diff      
-------------------------------------------------------------
-0.0 - 0.4      | 228      | 17.11%          | -18.65%
-0.4 - 0.5      | 723      | 41.91%          | -3.85%
-0.5 - 0.6      | 619      | 61.39%          | +7.43%
-0.6 - 0.7      | 146      | 81.51%          | +18.24%
-0.7 - 0.8      | 1        | 100.00%         | +29.80%
-```
-
-**Hinweis:** Negative 'Diff' bedeutet, das Modell ist zu optimistisch (overconfident). Die Sniper-Strategie nutzt den kalibrierten Bereich (0.6-0.8) optimal aus
-
+Maßgeblich sind die Walk-forward-Zahlen in [`BASELINE.md`](BASELINE.md). Die alten Transformer-Ergebnisse (fester
+Split, Accuracy statt Log Loss, Wett-Simulation nur auf Bet365 ohne Konfidenzintervall, statistisch nicht belastbar)
+stehen mit dem Code auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
 ## Quoten-Collector (`src/odds/`)
 
