@@ -214,6 +214,17 @@ von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Mode
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
+**Experimente** (`src/evaluation/experiment.py`, #37): Änderungen am Modell werden als gbdt-Variante gegen das
+Standardmodell gemessen, nach dem Protokoll in `docs/EXPERIMENTS.md`. Ein Variantenname ist
+`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, Einstellungen von `GBDTParams`
+oder dem Predictor). Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (`SharedTable`), die der Runner
+in `data/cache/` ablegt. Auch der Backtest kennt die Varianten und druckt dann `metrics.compare_to_base`.
+
+```bash
+python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
+python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
+```
+
 **Diagnose** (`src/evaluation/diagnose.py`, #39): Wo sitzt der Gap zum Markt? Liest eine Vorhersage-Datei des
 Backtests und schreibt `data/eval/diagnose.md`: Gap und Anteil am Gap je Schnitt (Uneinigkeit zwischen Modell und
 Markt, Pause, Aktivität und Karriere-Matches aus `data/matches.csv`, Runde, Turnierstufe, Untergrund, Favoriten-Band,

@@ -162,6 +162,43 @@ def significance_vs_market(predictions, models, n_boot=2000, seed=0, ref_model='
     return pd.DataFrame(rows)
 
 
+def compare_to_base(predictions, models, base='gbdt', n_boot=2000, seed=0, levels=('main', 'challenger', 'itf')):
+    """
+    Varianten gegen ein Basismodell auf derselben Stichprobe (gespielte Matches mit p von allen Modellen):
+    Log-Loss-Differenz Variante - Basis mit Bootstrap-KI, je Level und gesamt, dazu 'main, scharfer Preis' mit dem
+    Log Loss des Markts. quarters_better: in wie vielen Quartalen die Variante besser ist (z.B. '9/12').
+    Die Annahmeregel darauf wendet evaluation/experiment.decide an.
+    """
+    variants = [m for m in models if m not in (base, 'market')]
+    sample = common_sample(predictions, [base] + variants, sources=None)
+    level = sample['level'] if 'level' in sample else pd.Series('main', index=sample.index)
+    scopes = [('alle', pd.Series(True, index=sample.index))] + [(lv, level == lv) for lv in levels]
+    if 'p_market' in sample:
+        scopes.append(('main, scharfer Preis', (level == 'main') & sample['market_source'].isin(SHARP_SOURCES)
+                       & sample['p_market'].notna()))
+    quarter = pd.PeriodIndex(sample['date'], freq='Q')
+    rows = []
+    for scope, mask in scopes:
+        mask = mask.to_numpy()
+        if not mask.any():
+            continue
+        g = sample[mask]
+        loss_base = pointwise_log_loss(g['label'], g[f'p_{base}'])
+        q = quarter[mask]
+        for m in variants:
+            loss = pointwise_log_loss(g['label'], g[f'p_{m}'])
+            boot = paired_bootstrap(loss, loss_base, n_boot=n_boot, seed=seed)
+            per_quarter = pd.Series(loss - loss_base).groupby(np.asarray(q.astype(str))).mean()
+            row = {'scope': scope, 'model': m, 'n': boot['n'], f'll_{base}': float(loss_base.mean()),
+                   'll_model': float(loss.mean()), 'mean_diff': boot['mean_diff'], 'ci_low': boot['ci_low'],
+                   'ci_high': boot['ci_high'], 'p_boot': boot['p_value'],
+                   'quarters_better': f"{int((per_quarter < 0).sum())}/{len(per_quarter)}"}
+            if scope == 'main, scharfer Preis':
+                row['ll_market'] = log_loss(g['label'], g['p_market'])
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def go_no_go(significance, model='blend', alpha=0.05):
     """
     Go nur, wenn das Modell (Blend, Stack) den Log Loss des Markts signifikant senkt:

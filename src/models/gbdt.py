@@ -15,16 +15,24 @@ Training:
   - Im Walk-forward wird nur pro refit-Periode (Quartal oder Jahr) neu gefittet, immer nur auf Matches
     vor dem Testfenster.
 
+Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
+'gbdt:seed=1' oder 'gbdt.serve:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, gefüllt mit #47),
+key=wert setzt ein Feld von GBDTParams (unbekannte Schlüssel landen in GBDTParams.extra und gehen an LightGBM) oder
+einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable), die über
+src/cache.py zwischen Läufen gespeichert werden kann. Das Standardmodell 'gbdt' ändert sich dadurch nicht.
+
     python -m src.models.gbdt --tour atp    # Live-Modell auf allen Daten -> models/gbdt_atp.pkl
 """
+import ast
 import os
 import pickle
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
+from ..feature_groups import group_columns, normalize_groups
 from ..features import FEATURE_COLUMNS, feature_table
 from .calibration import make_calibrator
 
@@ -39,11 +47,115 @@ def model_path(tour):
     return os.path.join(REPO_ROOT, 'models', f'gbdt_{tour}.pkl')
 
 
-def gbdt_table(matches, builder=None):
+def gbdt_table(matches, builder=None, groups=()):
     """Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches."""
+    if normalize_groups(groups):
+        raise NotImplementedError("Zusatzgruppen baut feature_table erst mit #47")
     table = feature_table(matches, builder)
     table.index = matches.index
     return add_elo2(table, matches)
+
+
+# Schlüssel in 'gbdt:<key>=<wert>', die den Predictor statt GBDTParams einstellen
+PREDICTOR_KEYS = {'seeds': 'n_seeds', 'n_seeds': 'n_seeds', 'half_life': 'half_life_years',
+                  'half_life_years': 'half_life_years', 'val_months': 'val_months', 'calibration': 'calibration',
+                  'refit_all': 'refit_all'}
+
+
+def _value(text):
+    """'31' -> 31, '0.05' -> 0.05, 'True' -> True, sonst der Text."""
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        return text
+
+
+def parse_overrides(items):
+    """['seed=1', 'num_leaves=31'] -> {'seed': 1, 'num_leaves': 31}."""
+    out = {}
+    for item in items:
+        key, sep, value = item.partition('=')
+        if not sep or not key.strip():
+            raise ValueError(f"Einstellung {item!r} hat nicht die Form key=wert")
+        out[key.strip()] = _value(value.strip())
+    return out
+
+
+def parse_variant(name):
+    """
+    'gbdt' -> ((), {}), 'gbdt.serve.form:seed=1' -> (('serve', 'form'), {'seed': 1}); None, wenn der Name kein gbdt-Modell
+    ist. Unbekannte Gruppen lösen ValueError aus.
+    """
+    head, *settings = name.split(':')
+    model, *groups = head.split('.')
+    if model != 'gbdt':
+        return None
+    return normalize_groups(groups), parse_overrides(settings)
+
+
+def split_overrides(overrides):
+    """{'seed': 1, 'seeds': 3, 'max_bin': 63} -> (GBDTParams-Felder und extra, Predictor-Argumente)."""
+    names = {f.name for f in fields(GBDTParams)} - {'extra'}
+    params, extra, predictor = {}, {}, {}
+    for key, value in overrides.items():
+        if key in PREDICTOR_KEYS:
+            predictor[PREDICTOR_KEYS[key]] = value
+        elif key in names:
+            params[key] = value
+        else:
+            extra[key] = value
+    return params, extra, predictor
+
+
+def make_params(overrides=None, base=None):
+    """GBDTParams mit den Feldern aus overrides, unbekannte Schlüssel in extra."""
+    params, extra, _ = split_overrides(overrides or {})
+    p = base or GBDTParams()
+    return GBDTParams(**{**asdict(p), **params, 'extra': {**p.extra, **extra}})
+
+
+class SharedTable:
+    """
+    Eine Feature-Tabelle für alle gbdt-Modelle eines Laufs: Sie enthält die Spalten aller angeforderten Gruppen und wird
+    pro Match-Tabelle nur einmal gebaut. Jedes Modell liest daraus seine eigenen Spalten.
+    cache_key: Wenn gesetzt, wird die Tabelle unter data/cache/ mit diesem Schlüssel (plus Gruppen) gespeichert und beim
+    nächsten Lauf mit gleichem Schlüssel geladen statt neu gebaut (siehe evaluation/experiment.py).
+    """
+
+    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print):
+        self.groups = normalize_groups(groups)
+        self.cache_key, self.cache_name, self.cache_root, self.log = cache_key, cache_name, cache_root, log
+        self.built = 0  # wie oft die Tabelle gebaut (nicht geladen) wurde
+        self._for, self._table = None, None
+
+    def add(self, groups):
+        self.groups = normalize_groups(self.groups + normalize_groups(groups))
+
+    def _build(self, matches):
+        self.built += 1
+        table = gbdt_table(matches, groups=self.groups).set_index('match_id')
+        return table[~table.index.duplicated()]
+
+    def get(self, matches):
+        if self._for is matches:
+            return self._table
+        table = None
+        if self.cache_key is not None:
+            from .. import cache
+            key = {**self.cache_key, 'groups': self.groups}
+            table = cache.load(self.cache_name, key, root=self.cache_root, log=self.log)
+            if table is not None and not pd.Index(matches['match_id']).isin(table.index).all():
+                self.log("  Feature-Tabelle im Cache passt nicht zu den Matches, wird neu gebaut")
+                table = None
+            if table is not None:
+                self.log(f"  Feature-Tabelle aus dem Cache ({len(table)} Zeilen)")
+            else:
+                table = self._build(matches)
+                cache.save(self.cache_name, key, table, root=self.cache_root, log=self.log)
+        else:
+            table = self._build(matches)
+        self._for, self._table = matches, table
+        return table
 
 
 def add_elo2(table, matches):
@@ -239,12 +351,18 @@ class GBDTPredictor(Predictor):
     Walk-forward-Adapter. prepare(matches) baut die Feature-Tabelle einmal für alle Matches (jede Zeile
     nur aus Matches davor), fit(history) merkt sich die Historie, gefittet wird beim ersten Fenster
     einer neuen refit-Periode (refit = 'month' | 'quarter' | 'year').
+    name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt.
     """
     name = "gbdt"
 
     def __init__(self, refit='quarter', val_months=12, calibration='platt', params=None, min_train=2000,
-                 refit_all=True, half_life_years=None, n_seeds=1):
+                 refit_all=True, half_life_years=None, n_seeds=1, name=None, groups=(), shared=None):
         super().__init__()
+        self.name = name or self.name
+        self.groups = normalize_groups(groups)
+        self.features = FEATURES + group_columns(self.groups)
+        self.shared = shared if shared is not None else SharedTable()
+        self.shared.add(self.groups)
         if refit not in REFIT:
             raise ValueError(f"refit muss einer von {', '.join(REFIT)} sein")
         self.refit, self.val_months, self.calibration = refit, val_months, calibration
@@ -258,8 +376,7 @@ class GBDTPredictor(Predictor):
         self.fits = []  # (Periode, Trainingsende, n, beste Runde, Importance)
 
     def prepare(self, matches):
-        table = gbdt_table(matches).set_index('match_id')
-        self.table = table[~table.index.duplicated()]
+        self.table = self.shared.get(matches)
 
     def fit(self, history):
         super().fit(history)
@@ -267,11 +384,13 @@ class GBDTPredictor(Predictor):
         self.history_ids = h['match_id'].to_numpy()
 
     def _train(self, period):
-        rows = self.table.loc[self.history_ids]
+        # Nur die eigenen Spalten: die geteilte Tabelle trägt auch die der anderen Varianten
+        rows = self.table.loc[self.history_ids, ['date', 'label'] + self.features]
         assert rows['date'].max() <= self.fit_max_date, "gbdt: Trainingszeilen nach dem Ende der Historie"
         dates = rows['date']
         self.model = fit_on_history(rows, rows['label'].to_numpy(float), dates, self.params, self.calibration,
-                                    self.val_months, self.refit_all, self.half_life_years, self.n_seeds)
+                                    self.val_months, self.refit_all, self.half_life_years, self.n_seeds,
+                                    self.features)
         self.period = period
         self.fits.append({'period': str(period), 'train_until': dates.max(), 'n': len(rows),
                           'best_iteration': self.model.best_iteration, 'importance': self.model.importance()})
@@ -287,13 +406,25 @@ class GBDTPredictor(Predictor):
             if len(self.history_ids) < self.min_train:
                 return np.full(len(window), np.nan)
             self._train(period)
-        return self.model.predict(self.table.loc[window['match_id']])
+        return self.model.predict(self.table.loc[window['match_id'], self.features])
 
     def importance(self):
         """Mittlerer Gain-Anteil je Feature über alle Fits, absteigend."""
         if not self.fits:
             return pd.Series(dtype=float)
         return pd.concat([f['importance'] for f in self.fits], axis=1).mean(axis=1).sort_values(ascending=False)
+
+
+def make_gbdt(name, refit='quarter', shared=None, overrides=None):
+    """
+    GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.serve:seed=1'). overrides: Einstellungen für alle Varianten
+    (--params im Experiment-Runner), die Einstellungen im Namen gehen vor. Das Basismodell 'gbdt' bleibt unverändert.
+    """
+    groups, own = parse_variant(name)
+    settings = {**(overrides or {}), **own} if name != 'gbdt' else {}
+    _, _, predictor = split_overrides(settings)
+    return GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=groups, shared=shared,
+                         **predictor)
 
 
 def train_live(matches, params=None, calibration='platt', val_months=12, refit_all=True, half_life_years=None,
