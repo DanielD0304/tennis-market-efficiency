@@ -14,7 +14,7 @@ def get_predictor():
     global _cached, _loaded_at
     with _lock:
         if _cached is None or time.time() - _loaded_at > MAX_AGE_SECONDS:
-            # Import hier, damit die Fußball-Seite auch ohne torch läuft.
+            # Import hier, damit die Fußball-Seite auch ohne pandas/lightgbm startet.
             from src.predict import MatchPredictor
             _cached = MatchPredictor()
             _loaded_at = time.time()

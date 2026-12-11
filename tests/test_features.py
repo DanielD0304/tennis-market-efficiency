@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from src.evaluation.predictors import prepare_matches
-from src.features import KEY_COLUMNS, PLAYER_FEATURES, feature_table
+from src.features import KEY_COLUMNS, PLAYER_FEATURES, age_years, feature_table, is_home, is_walkover
 from tests.test_evaluation import synthetic_matches
 
 
@@ -104,3 +104,13 @@ def test_later_round_without_date_does_not_leak():
     assert r32[f'fatigue_matches_7d_{side}'] == 0
     qf = t[t['round'] == 'QF'].iloc[0]
     assert qf[f"n_matches_{'a' if qf['player_a'] == 'A' else 'b'}"] == 2
+
+def test_helpers_moved_from_preprocessing():
+    """Die aus preprocessing.py umgezogenen Helfer (#91) verhalten sich wie vorher."""
+    assert age_years('20000110', pd.Timestamp('2024-01-10')) == pytest.approx(24.0, abs=1e-3)
+    assert age_years(float('nan'), pd.Timestamp('2024-01-10')) is None
+    assert age_years('2000011', pd.Timestamp('2024-01-10')) is None
+    assert age_years('20001340', pd.Timestamp('2024-01-10')) is None
+    assert (is_home('GER', 'GER'), is_home('GER', 'FRA'), is_home('GER', '')) == (1, 0, 0)
+    assert is_walkover({'status': 'W/O'}) and is_walkover({'score': 'W/O'})
+    assert not is_walkover({'status': 'RET', 'score': '6-4 2-1 RET'})

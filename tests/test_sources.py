@@ -1,4 +1,4 @@
-"""Tests für Download-Auswertung und Zusammenführung (ohne Netz, ohne pandas/torch)."""
+"""Tests für Download-Auswertung und Zusammenführung (ohne Netz, ohne pandas)."""
 import os
 
 from src.names import candidate_keys

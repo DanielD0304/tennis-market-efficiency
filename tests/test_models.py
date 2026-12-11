@@ -118,7 +118,7 @@ def test_calibrators_symmetric_and_helpful(cls):
     rng = np.random.default_rng(1)
     p_true = rng.uniform(0.05, 0.95, 5000)
     y = (rng.random(5000) < p_true).astype(float)
-    p_bad = sigmoid(0.4 * np.log(p_true / (1 - p_true)))  # untertreibt (wie der alte Transformer)
+    p_bad = sigmoid(0.4 * np.log(p_true / (1 - p_true)))  # untertreibt
     cal = cls().fit(p_bad, y)
     q = np.linspace(0.01, 0.99, 50)
     np.testing.assert_allclose(cal.predict(q) + cal.predict(1 - q), 1.0, atol=1e-9)
@@ -317,6 +317,6 @@ def test_report_with_ladder(gbdt_run):
 
 def test_coverage_split():
     df = pd.DataFrame({'market_source': ['ps'] * 10, 'status': 'completed', 'p_market': 0.5,
-                       'p_elo2': 0.5, 'p_transformer': [np.nan] * 8 + [0.5, 0.5]})
-    full, partial = backtest.split_by_coverage(df, ['market', 'elo2', 'transformer'])
-    assert full == ['market', 'elo2'] and partial == ['transformer']
+                       'p_elo2': 0.5, 'p_partial': [np.nan] * 8 + [0.5, 0.5]})
+    full, partial = backtest.split_by_coverage(df, ['market', 'elo2', 'partial'])
+    assert full == ['market', 'elo2'] and partial == ['partial']

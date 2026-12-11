@@ -172,7 +172,7 @@ def test_predict_page_without_model(client, monkeypatch):
 
     assert r.status_code == 200
     assert "kein Modell" in r.context['model_error']
-    assert "python main.py" in r.content.decode()
+    assert "python -m src.models.gbdt" in r.content.decode()
 
 
 def test_paper_page_renders_empty(client, monkeypatch, tmp_path):

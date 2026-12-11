@@ -9,8 +9,6 @@ Ein Predictor hat zwei Methoden:
     predict(window)  -> np.ndarray mit p je Zeile (NaN = keine Vorhersage)
 """
 import hashlib
-import math
-import os
 
 import numpy as np
 import pandas as pd
@@ -72,7 +70,7 @@ def _valid_odds(a, b):
 def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None):
     """
     Rohdaten (Schema data/matches.csv) -> Matches in A/B-Sicht, chronologisch sortiert.
-    Behält alle Originalspalten (der Transformer-Adapter braucht sie) und ergänzt:
+    Behält alle Originalspalten und ergänzt:
     match_id, date, year, tour, player_a, player_b, label (1 = A gewinnt), status,
     rank_a/b, elo_a/b, elo2_* (siehe elo.elo2_features), <book>_a/<book>_b für b365, ps, avg, max, bfe,
     market_source, p_market_fair (faire Wahrscheinlichkeit aus der Quelle laut MARKET_SOURCES, Power-Methode) und fair_ps.
@@ -288,106 +286,32 @@ class BlendPredictor(Predictor):
         return np.where(window[['p_market', f'p_{self.base}']].notna().all(axis=1), p, np.nan)
 
 
-class TransformerPredictor(Predictor):
-    """
-    Adapter um das trainierte Modell (models/best_model.pt). Es wird nicht neu trainiert, sondern nur
-    auf Matches ab first_year angewendet: val_year dient dem Checkpointing und dem Temperature Scaling,
-    streng out-of-sample sind erst die Jahre danach.
-
-    Features wie im Training (preprocessing.create_training_samples, also auch dessen Filter:
-    beide Spieler bis config.max_rank, >= 5 Matches Historie, aktiv). Matches außerhalb davon bekommen NaN.
-    Beide Reihenfolgen werden gerechnet, die Logits gemittelt (Symmetrie wie in predict.py), dann
-    durch die Temperatur aus dem Checkpoint geteilt.
-    """
-    name = "transformer"
-
-    def __init__(self, config=None, model_path=None, batch_size=256):
-        super().__init__()
-        from ..config import default_config
-        self.config = config or default_config
-        self.model_path = model_path or self.config.best_model_path
-        self.batch_size = batch_size
-        self.temperature = 1.0
-        self._p = None  # match_id -> p(A gewinnt), einmal für alle Matches berechnet
-
-    @property
-    def first_year(self):
-        """Erstes Jahr, für das der Transformer vorhersagen darf (davor: Training und Validierung)."""
-        return self.config.val_year + 1
-
-    def fit(self, history):
-        # Kein Training im Walk-forward. Der Leakage-Check prüft stattdessen die Trainingsjahre.
-        self.fit_max_date = None
-
-    def _compute(self, matches):
-        import torch
-
-        from ..data_loader import enforce_schema
-        from ..model import load_model
-        from ..preprocessing import create_training_samples
-        from ..train import symmetric_logits
-
-        cfg = self.config
-        if not os.path.exists(self.model_path):
-            raise FileNotFoundError(f"Kein trainiertes Modell unter {self.model_path} (erst 'python main.py').")
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        model, self.temperature = load_model(self.model_path, cfg, device)
-
-        raw = enforce_schema(matches.copy())  # Stats-Spalten fehlen evtl. (z.B. Tests)
-        samples = create_training_samples(raw, n_matches=cfg.n_surface_matches, n_recent=cfg.n_recent_matches,
-                                          max_rank=cfg.max_rank)
-        samples = [s for s in samples if s['year'] >= self.first_year]
-        # Symmetrisch (beide Reihenfolgen) und mit der Temperatur aus dem Validierungsjahr
-        z = symmetric_logits(model, samples, device, self.batch_size) / self.temperature
-        p_sample_a = sigmoid(z)
-        result = {}
-        for s, p in zip(samples, p_sample_a):
-            # label 1: Sample-Spieler A ist der Sieger
-            p_winner = p if s['label'] == 1 else 1 - p
-            row = matches.loc[s['match_index']]
-            result[row['match_id']] = p_winner if row['label'] == 1 else 1 - p_winner
-        return result
-
-    def prepare(self, matches):
-        self._p = self._compute(matches)
-
-    def predict(self, window):
-        if len(window):
-            assert window['date'].min().year >= self.first_year, \
-                f"transformer: Testfenster ab {window['date'].min()} liegt in Trainings- oder Validierungsjahren"
-        if self._p is None:
-            raise RuntimeError("TransformerPredictor.prepare(matches) zuerst aufrufen")
-        return np.array([self._p.get(m, np.nan) for m in window['match_id']], dtype=float)
-
-
-BASE_PREDICTORS = {'market': MarketPredictor, 'rank': RankPredictor, 'elo': EloPredictor, 'elo2': Elo2Predictor,
-                   'transformer': TransformerPredictor}
+BASE_PREDICTORS = {'market': MarketPredictor, 'rank': RankPredictor, 'elo': EloPredictor, 'elo2': Elo2Predictor}
 
 
 STACK_BASES = ('elo2', 'gbdt')
 
 
 def _stack(n, names):
-    """'stack' (elo2 + gbdt), 'stack_bands' (mit Quotenbereichen), 'stack_tf' (+ Transformer), 'stack_tf_bands'
-    oder explizit 'stack_<m1>+<m2>'."""
+    """'stack' (elo2 + gbdt), 'stack_bands' (mit Quotenbereichen) oder explizit 'stack_<m1>+<m2>'."""
     from ..models.stack import DEFAULT_BANDS, StackPredictor
     rest = n[len('stack'):].lstrip('_')
     flags = set(rest.split('_')) if rest else set()
     if '+' in rest:
         bases = [b for b in rest.split('+') if b]
     else:
-        bases = [b for b in STACK_BASES if b in names] + (['transformer'] if 'tf' in flags else [])
-        if not flags <= {'tf', 'bands'}:
-            raise ValueError(f"Unbekanntes Stacking {n!r} (stack, stack_bands, stack_tf, stack_<m1>+<m2>)")
+        bases = [b for b in STACK_BASES if b in names]
+        if not flags <= {'bands'}:
+            raise ValueError(f"Unbekanntes Stacking {n!r} (stack, stack_bands, stack_<m1>+<m2>)")
     if not bases:
         raise ValueError(f"{n} braucht mindestens ein Basismodell (z.B. elo2, gbdt) in --models")
     return StackPredictor(bases, bands=DEFAULT_BANDS if 'bands' in flags else None, name=n)
 
 
-def make_predictors(names, config=None, model_path=None, gbdt_refit='quarter'):
+def make_predictors(names, gbdt_refit='quarter'):
     """
-    'market,rank,elo,elo2,gbdt,transformer,blend,stack' -> Predictor-Objekte in Rechenreihenfolge.
-    'blend' nimmt den Transformer, falls angefordert, sonst Elo. 'blend_<modell>' wählt explizit.
+    'market,rank,elo,elo2,gbdt,blend,stack' -> Predictor-Objekte in Rechenreihenfolge.
+    'blend' nimmt Elo, 'blend_<modell>' wählt explizit.
     'stack*' siehe _stack. Der Markt wird für Blend, Stack und die Vergleiche immer mitgerechnet.
     """
     names = [n.strip() for n in names if n.strip()]
@@ -396,13 +320,11 @@ def make_predictors(names, config=None, model_path=None, gbdt_refit='quarter'):
     base, combos = [], []
     for n in names:
         if n == 'blend':
-            combos.append(BlendPredictor('transformer' if 'transformer' in names else 'elo', name='blend'))
+            combos.append(BlendPredictor('elo', name='blend'))
         elif n.startswith('blend_'):
             combos.append(BlendPredictor(n[len('blend_'):], name=n))
         elif n.startswith('stack'):
             combos.append(_stack(n, names))
-        elif n == 'transformer':
-            base.append(TransformerPredictor(config, model_path))
         elif n == 'gbdt':
             from ..models.gbdt import GBDTPredictor
             base.append(GBDTPredictor(refit=gbdt_refit))
@@ -410,7 +332,7 @@ def make_predictors(names, config=None, model_path=None, gbdt_refit='quarter'):
             base.append(BASE_PREDICTORS[n]())
         else:
             raise ValueError(f"Unbekanntes Modell: {n} (bekannt: {', '.join(BASE_PREDICTORS)}, gbdt, blend, "
-                             f"blend_<modell>, stack, stack_bands, stack_tf)")
+                             f"blend_<modell>, stack, stack_bands)")
     known = {p.name for p in base}
     for c in combos:
         needed = [c.base] if isinstance(c, BlendPredictor) else list(c.bases)

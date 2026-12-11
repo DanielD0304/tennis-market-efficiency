@@ -3,7 +3,6 @@ Walk-forward-Backtest: Pro Zeitfenster (Standard: Monat) werden die Predictor nu
 Datum < Fensterbeginn gefittet und sagen dann das Fenster vorher.
 
     python -m src.evaluation.backtest --start 2020 --end 2025 --models market,rank,elo,blend
-    python -m src.evaluation.backtest --start 2024 --end 2025 --models market,rank,elo,transformer,blend
     python -m src.evaluation.backtest --start 2020 --end 2026 --tour wta
     python -m src.evaluation.backtest --start 2024 --end 2026 --level challenger   # nur Challenger auswerten
 
@@ -91,9 +90,8 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
     return frame.loc[in_range, cols].reset_index(drop=True)
 
 
-def run(df, models, start, end, freq='month', config=None, model_path=None, log=print, warmup=1,
-        gbdt_refit='quarter', with_predictors=False):
-    predictors = make_predictors(models, config=config, model_path=model_path, gbdt_refit=gbdt_refit)
+def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter', with_predictors=False):
+    predictors = make_predictors(models, gbdt_refit=gbdt_refit)
     matches = prepare_matches(df)
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
@@ -131,8 +129,7 @@ def coverage(predictions, models, sources=metrics.SHARP_SOURCES):
 
 def split_by_coverage(predictions, models, min_share=0.9):
     """
-    Modelle mit (fast) voller Abdeckung und solche, die nur einen Teil der Jahre vorhersagen (z.B. der
-    Transformer erst nach seinem Validierungsjahr). Die Teil-Modelle bekommen eine eigene Stichprobe,
+    Modelle mit (fast) voller Abdeckung und solche, die nur einen Teil der Matches vorhersagen. Die Teil-Modelle bekommen eine eigene Stichprobe,
     damit sie die Hauptstichprobe nicht verkleinern.
     """
     cov = coverage(predictions, models)
@@ -232,14 +229,12 @@ def main(argv=None):
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
     ap.add_argument('--end', type=int, default=default_config.test_year)
     ap.add_argument('--models', default='market,rank,elo,elo2,gbdt,stack',
-                    help="Kommagetrennt: market, rank, elo, elo2, gbdt, transformer, blend, blend_<modell>, "
-                         "stack, stack_bands, stack_tf")
+                    help="Kommagetrennt: market, rank, elo, elo2, gbdt, blend, blend_<modell>, stack, stack_bands")
     ap.add_argument('--gbdt-refit', default='quarter', help="month | quarter | year")
     ap.add_argument('--warmup', type=int, default=1, help="Jahre vor --start, die schon mitlaufen (für Stack/Blend)")
     ap.add_argument('--freq', default='month', help="month | week | quarter | year (oder Pandas-Alias)")
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start,
                     help="Ab diesem Jahr werden Matches geladen (Historie für Elo und Fits)")
-    ap.add_argument('--model-path', default=None, help="Transformer-Gewichte (Standard: config.best_model_path)")
     ap.add_argument('--bet-model', default=None, help="Modell für die Wett-Strategien (Standard: letztes in --models)")
     ap.add_argument('--venues', default=','.join(DEFAULT_VENUES),
                     help=f"Kommagetrennte Venue-Profile (bekannt: {', '.join(VENUES)})")
@@ -262,7 +257,7 @@ def main(argv=None):
     for tour in tours:
         print(f"\n{'#' * 20} {tour.upper()} {'#' * 20}")
         predictions, names, predictors = run(df[df['tour'] == tour], args.models.split(','), args.start, args.end,
-                                             freq=args.freq, model_path=args.model_path, warmup=args.warmup,
+                                             freq=args.freq, warmup=args.warmup,
                                              gbdt_refit=args.gbdt_refit, with_predictors=True)
         predictions = filter_levels(predictions, args.level.split(','))
         print(f"Ausgewertet: Level {args.level}, {len(predictions)} Matches")
