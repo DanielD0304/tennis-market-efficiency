@@ -154,8 +154,8 @@ def test_predict_proba_interface(predictor):
     assert predictor.predict_proba({'player_a': "Daniil Medvedev", 'player_b': "Unbekannt X."}) is None
 
 
-def test_live_model_elo2():
-    pred = MatchPredictor(matches=fake_matches(), model='elo2')
+def test_live_model_elo2(predictor):
+    pred = predictor
     out = pred.predict("Daniil Medvedev", "Jan-Lennard Struff", surface="Clay")
     assert out.model == 'elo2'
     tour = pred.tour["Daniil Medvedev"]
@@ -165,17 +165,27 @@ def test_live_model_elo2():
         MatchPredictor(matches=fake_matches(), model='xgboost')
 
 
-def test_live_model_gbdt(tmp_path):
+LIVE_YEARS = (2022, 2023, 2024, 2025)
+
+
+@pytest.fixture(scope="module")
+def live_gbdt_dir(tmp_path_factory):
+    """Ordner mit einem einmal trainierten gbdt_atp.pkl (nur gelesen; MatchPredictor schreibt nicht hinein)."""
     pytest.importorskip('lightgbm')
     from src.evaluation.predictors import prepare_matches
     from src.models.gbdt import GBDTParams, train_live
 
-    df = fake_matches(years=(2022, 2023, 2024, 2025))
-    model = train_live(prepare_matches(df), params=GBDTParams(max_rounds=30, min_data_in_leaf=5), val_months=6)
-    model.save(str(tmp_path / "gbdt_atp.pkl"))
+    folder = tmp_path_factory.mktemp("gbdt")
+    train_live(prepare_matches(fake_matches(years=LIVE_YEARS)), params=GBDTParams(max_rounds=30, min_data_in_leaf=5),
+               val_months=6).save(str(folder / "gbdt_atp.pkl"))
+    return str(folder)
+
+
+def test_live_model_gbdt(tmp_path, live_gbdt_dir):
+    df = fake_matches(years=LIVE_YEARS)
     with pytest.raises(FileNotFoundError):
         MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path / "leer"))
-    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
+    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=live_gbdt_dir)
     p = pred.predict_proba({'player_a': "Daniil Medvedev", 'player_b': "Nuno Borges", 'surface': "Hard",
                             'date': "2026-01-10"})
     q = pred.predict_proba({'player_a': "Nuno Borges", 'player_b': "Daniil Medvedev", 'surface': "Hard",
@@ -183,20 +193,17 @@ def test_live_model_gbdt(tmp_path):
     assert 0 < p < 1 and p == pytest.approx(1 - q, abs=1e-9)
 
 
-def test_live_gbdt_unknown_rank_like_training(tmp_path, monkeypatch):
-    """Spieler ohne Rang: live wie im Training MISSING_RANK, nicht 0 (-> NaN, das LightGBM wie Rang 0 behandelt)."""
+def test_live_gbdt_unknown_rank_like_training(live_gbdt_dir, monkeypatch):
+    """Spieler ohne Rang: live wie im Training MISSING_RANK, nicht 0 (-> NaN, das LightGBM wie Rang 0 behandelt).
+    Die Live-Zeile baut MatchPredictor aus seinen eigenen Matches, das geladene Modell spielt dafür keine Rolle."""
     import math
 
-    pytest.importorskip('lightgbm')
-    from src.evaluation.predictors import MISSING_RANK, prepare_matches
-    from src.models.gbdt import GBDTParams, train_live
+    from src.evaluation.predictors import MISSING_RANK
 
-    df = fake_matches(years=(2022, 2023, 2024, 2025))
+    df = fake_matches(years=LIVE_YEARS)
     df.loc[df['winner_name'] == "Nuno Borges", 'winner_rank'] = None
     df.loc[df['loser_name'] == "Nuno Borges", 'loser_rank'] = None
-    train_live(prepare_matches(df), params=GBDTParams(max_rounds=30, min_data_in_leaf=5),
-               val_months=6).save(str(tmp_path / "gbdt_atp.pkl"))
-    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
+    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=live_gbdt_dir)
     rows = []
     model = pred.gbdt['atp']
     monkeypatch.setattr(model, 'predict', lambda row, f=model.predict: rows.append(row) or f(row))
@@ -231,18 +238,14 @@ def _feature_state(builder):
     return players, {k: v for k, v in builder.h2h.items() if v}
 
 
-def test_live_gbdt_state_like_feature_table(tmp_path):
+def test_live_gbdt_state_like_feature_table(live_gbdt_dir):
     """Der Feature-Stand aus dem einen Durchlauf von _build_history ist der von feature_table(prepare_matches(...))."""
-    pytest.importorskip('lightgbm')
     from src.evaluation.predictors import prepare_matches
     from src.features import FeatureBuilder, feature_table
-    from src.models.gbdt import GBDTParams, train_live
 
-    df = fake_matches(years=(2022, 2023, 2024, 2025))
+    df = fake_matches(years=LIVE_YEARS)
     df.loc[3, ['status', 'score']] = ['RET', '6-4 2-1 RET']
-    train_live(prepare_matches(df), params=GBDTParams(max_rounds=30, min_data_in_leaf=5),
-               val_months=6).save(str(tmp_path / "gbdt_atp.pkl"))
-    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
+    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=live_gbdt_dir)
     ref = FeatureBuilder()
     feature_table(prepare_matches(df), ref)
     assert _feature_state(pred.features) == _feature_state(ref)
@@ -261,17 +264,9 @@ def matches_csv(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("model", ['elo2', 'gbdt'])
-def test_state_cache_until_matches_change(matches_csv, tmp_path, monkeypatch, model):
+def test_state_cache_until_matches_change(matches_csv, tmp_path, monkeypatch, request, model):
     """Zweiter Aufbau kommt aus data/cache (gleiche Vorhersagen), eine neue matches.csv baut neu."""
-    kwargs = {}
-    if model == 'gbdt':
-        pytest.importorskip('lightgbm')
-        from src.evaluation.predictors import prepare_matches
-        from src.models.gbdt import GBDTParams, train_live
-        train_live(prepare_matches(fake_matches(years=(2022, 2023, 2024, 2025))),
-                   params=GBDTParams(max_rounds=30, min_data_in_leaf=5),
-                   val_months=6).save(str(tmp_path / "gbdt_atp.pkl"))
-        kwargs['gbdt_dir'] = str(tmp_path)
+    kwargs = {'gbdt_dir': request.getfixturevalue('live_gbdt_dir')} if model == 'gbdt' else {}
     built = []
     build = MatchPredictor._build_history
     monkeypatch.setattr(MatchPredictor, '_build_history', lambda self, df: built.append(len(df)) or build(self, df))

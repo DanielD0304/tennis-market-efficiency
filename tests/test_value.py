@@ -1,5 +1,5 @@
 from data_processing.value import add_predictions, aggregate_tennis, value_bets
-from src.predict import Prediction
+from tests._fakes import FakePredictor
 
 
 EVENTS = [
@@ -20,15 +20,8 @@ def test_aggregate_merges_sites_and_keeps_best_odds():
     assert tabilo.player2 == {'name': "Carreno-Busta, P.", 'odd': 2.70, 'source': 'bwin'}
 
 
-class FakePredictor:
-    def predict(self, a, b, surface):
-        if "Ruud" in (a + b):
-            return None
-        return Prediction(a, b, 0.5, 0.5, 20, 20)
-
-
 def test_value_bets_uses_ev_threshold():
-    matches = add_predictions(aggregate_tennis(EVENTS), FakePredictor(), "Hard")
+    matches = add_predictions(aggregate_tennis(EVENTS), FakePredictor(none_for=("Ruud",)), "Hard")
     bets = value_bets(matches, min_ev=1.05)
 
     # 0.5 * 2.70 = 1.35 ist Value, 0.5 * 1.47 nicht; Ruud-Match ohne Vorhersage
