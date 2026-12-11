@@ -3,22 +3,11 @@ Kalibrierung von Wahrscheinlichkeiten für P(A gewinnt), immer symmetrisch: c(1 
 Damit bleibt p(A, B) = 1 - p(B, A) auch nach der Kalibrierung erhalten.
 
     Platt (ohne Intercept):  p' = sigmoid(a * logit(p))
-    Temperature Scaling:     p' = sigmoid(z / T) auf Logits z, mathematisch Platt mit a = 1 / T
     Isotonic (symmetrisch):  monotone Treppenfunktion, gefittet auf (p, y) und (1 - p, 1 - y)
 """
 import numpy as np
 
 from ..evaluation.predictors import fit_logistic, logit, sigmoid
-
-
-def fit_temperature(z, y):
-    """Temperatur T für Logits z (Logit von P(A gewinnt)), minimiert den Log Loss auf (z, y)."""
-    a = fit_logistic(np.asarray(z, float), y, l2=1e-6)[0]
-    return float(1.0 / a) if a > 1e-6 else float('inf')
-
-
-def apply_temperature(z, temperature):
-    return sigmoid(np.asarray(z, float) / temperature)
 
 
 class Platt:

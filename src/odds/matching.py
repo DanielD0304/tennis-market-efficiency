@@ -105,16 +105,3 @@ def pair_venues(left, right):
             pairs.append({'left_event_id': row['event_id'], 'right_event_id': rights[other['_i']]['event_id'],
                           'same_order': bool(same)})
     return pd.DataFrame(pairs, columns=['left_event_id', 'right_event_id', 'same_order'])
-
-
-def match_rate(df, matches, by=('venue',)):
-    """Abgleich-Quote je Gruppe: Anzahl Matches (je venue/event_id einmal), gefunden, Quote."""
-    import pandas as pd
-    unique = df.drop_duplicates(['venue', 'event_id'])
-    linked = link_matches(unique, matches)
-    rows = []
-    for key, g in linked.groupby(list(by), dropna=False):
-        key = key if isinstance(key, tuple) else (key,)
-        rows.append({**dict(zip(by, key)), 'n': len(g), 'matched': int(g['match_found'].sum()),
-                     'rate': float(g['match_found'].mean()) if len(g) else float('nan')})
-    return pd.DataFrame(rows)

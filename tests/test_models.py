@@ -1,5 +1,5 @@
 """
-Tests für die Modell-Leiter (Phase 3): Elo2, LightGBM-Predictor, Kalibrierung/Temperature Scaling,
+Tests für die Modell-Leiter (Phase 3): Elo2, LightGBM-Predictor, Kalibrierung (Platt, Isotonic),
 Stacking mit dem Markt. Synthetische Daten, kein Netzwerk, keine trainierten Modelle.
 """
 import math
@@ -11,7 +11,7 @@ import pytest
 from src.elo import Elo2, Elo2Params, best_of_5, elo2_features, expected, k_538
 from src.evaluation import backtest, metrics
 from src.evaluation.predictors import make_predictors, prepare_matches, sigmoid
-from src.models.calibration import Isotonic, Platt, apply_temperature, fit_temperature
+from src.models.calibration import Isotonic, Platt
 from tests.test_evaluation import synthetic_matches
 
 
@@ -100,18 +100,6 @@ def test_elo2_predictor_in_backtest():
 
 
 # ------------------------------------------------------------ Kalibrierung
-
-def test_temperature_scaling_recovers_temperature():
-    rng = np.random.default_rng(0)
-    z_true = rng.normal(0, 1.5, 20000)
-    y = (rng.random(len(z_true)) < sigmoid(z_true)).astype(float)
-    # Modell übertreibt um Faktor 2 -> Temperatur ~ 2
-    t = fit_temperature(2 * z_true, y)
-    assert t == pytest.approx(2.0, rel=0.05)
-    assert metrics.log_loss(y, apply_temperature(2 * z_true, t)) < metrics.log_loss(y, sigmoid(2 * z_true))
-    # Symmetrisch: z -> -z ergibt 1 - p
-    np.testing.assert_allclose(apply_temperature(-z_true, t), 1 - apply_temperature(z_true, t))
-
 
 @pytest.mark.parametrize('cls', [Platt, Isotonic])
 def test_calibrators_symmetric_and_helpful(cls):

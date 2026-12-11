@@ -6,7 +6,6 @@ Dateien: ATP unter data/raw/tuk/{jahr}.xlsx, WTA unter data/raw/tuk_wta/{jahr}.x
 liegen die WTA-Dateien in einem eigenen Ordner mit 'w' ({jahr}w/{jahr}.xlsx), sonst gleiches Format
 (statt 'Series' heißt die Turnierstufe 'Tier'). Fehlt eine Datei, wird sie übersprungen.
 """
-import io
 import os
 import re
 import time
