@@ -65,6 +65,7 @@ python -m pytest                                    # alle Tests
 python -m src.update_data                           # Daten aktualisieren (--full: alles neu)
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --models market,rank,elo,elo2,gbdt,stack
 python -m src.evaluation.backtest --level all ...   # alle Level auswerten (Standard: Haupttour)
+python -m src.evaluation.diagnose --model gbdt         # wo der Gap zum Markt sitzt (data/eval/diagnose.md)
 python -m src.models.gbdt --tour atp                # Live-Modell trainieren (auch --tour wta)
 python -m src.odds.history                          # Polymarket-/Kalshi-Historie nachladen (einmalig, für #64)
 python -m src.evaluation.timing                     # Timing-Backtest (nur nach #64)
@@ -81,7 +82,7 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Quellen und Zusammenführung | `src/sources/` (`build.py`: Namen, Duplikate, Level), `src/names.py`, `src/update_data.py` |
 | Ratings und Features | `src/elo.py`, `src/features.py`, `src/score.py`, `src/chronology.py` |
 | Modelle | `src/models/gbdt.py`, `stack.py`, `calibration.py` |
-| Messung | `src/evaluation/` (`backtest.py`, `predictors.py`, `metrics.py`, `betting.py`, `venues.py`, `timing.py`, `sharp.py`) |
+| Messung | `src/evaluation/` (`backtest.py`, `diagnose.py`, `predictors.py`, `metrics.py`, `betting.py`, `venues.py`, `timing.py`, `sharp.py`) |
 | Quoten | `src/odds/` (Historie, Matching, Schema, Report); Collector und Paper-Trading auf Tag `betting-frozen` (#94) |
 | Live | `src/predict.py` |
 | Dashboard | `dashboard/` (Django) |
