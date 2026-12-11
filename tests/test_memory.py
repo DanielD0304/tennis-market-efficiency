@@ -9,6 +9,8 @@ Feature-Tabelle exakt. float32 ist nur eine Option: Werte bis auf 3e-8 gleich, d
 """
 import os
 
+import time
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -143,6 +145,7 @@ def test_memprofile_meter_measures_step():
     with meter.step('Array'):
         a = np.ones(20_000_000)  # 160 MB
         a.sum()
+        time.sleep(0.2)  # länger als das Abtastintervall (20 ms), sonst verpasst der Sampler das Array auf schnellen Rechnern
         del a
     table = meter.table()
     row = table.iloc[0]
