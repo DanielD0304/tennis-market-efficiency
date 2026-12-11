@@ -308,16 +308,19 @@ def _stack(n, names):
     return StackPredictor(bases, bands=DEFAULT_BANDS if 'bands' in flags else None, name=n)
 
 
-def make_predictors(names, gbdt_refit='quarter'):
+def make_predictors(names, gbdt_refit='quarter', gbdt_overrides=None):
     """
     'market,rank,elo,elo2,gbdt,blend,stack' -> Predictor-Objekte in Rechenreihenfolge.
     'blend' nimmt Elo, 'blend_<modell>' wählt explizit.
     'stack*' siehe _stack. Der Markt wird für Blend, Stack und die Vergleiche immer mitgerechnet.
+    'gbdt.<gruppe>:<key>=<wert>' ist eine gbdt-Variante (models/gbdt.py), alle gbdt-Modelle teilen eine Tabelle.
+    gbdt_overrides: Einstellungen für alle gbdt-Varianten, nicht für 'gbdt' selbst.
     """
     names = [n.strip() for n in names if n.strip()]
     if 'market' not in names:
         names = ['market'] + names
     base, combos = [], []
+    shared = None
     for n in names:
         if n == 'blend':
             combos.append(BlendPredictor('elo', name='blend'))
@@ -325,14 +328,15 @@ def make_predictors(names, gbdt_refit='quarter'):
             combos.append(BlendPredictor(n[len('blend_'):], name=n))
         elif n.startswith('stack'):
             combos.append(_stack(n, names))
-        elif n == 'gbdt':
-            from ..models.gbdt import GBDTPredictor
-            base.append(GBDTPredictor(refit=gbdt_refit))
+        elif n.split('.')[0].split(':')[0] == 'gbdt':
+            from ..models.gbdt import SharedTable, make_gbdt
+            shared = shared or SharedTable()
+            base.append(make_gbdt(n, refit=gbdt_refit, shared=shared, overrides=gbdt_overrides))
         elif n in BASE_PREDICTORS:
             base.append(BASE_PREDICTORS[n]())
         else:
-            raise ValueError(f"Unbekanntes Modell: {n} (bekannt: {', '.join(BASE_PREDICTORS)}, gbdt, blend, "
-                             f"blend_<modell>, stack, stack_bands)")
+            raise ValueError(f"Unbekanntes Modell: {n} (bekannt: {', '.join(BASE_PREDICTORS)}, gbdt, "
+                             f"gbdt.<gruppe>:<key>=<wert>, blend, blend_<modell>, stack, stack_bands)")
     known = {p.name for p in base}
     for c in combos:
         needed = [c.base] if isinstance(c, BlendPredictor) else list(c.bases)
