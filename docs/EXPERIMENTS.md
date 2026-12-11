@@ -94,7 +94,8 @@ gemessen am 11.12.2026 mit
 | nach #80 | 2,5 GB | 3.268 s | 9 min |
 
 Die Vorhersagen sind bitgleich (75.083 Matches, größte Abweichung in `p_gbdt` 0). Die CPU-Zeit streut zwischen
-Läufen um gut 10 %, weil parallel ein zweiter Agent rechnete; den größten Teil nehmen die drei gbdt-Fits (je rund
+Läufen stark (einzelne Schritte um 35 % bis Faktor 2), weil parallel ein zweiter Agent rechnete; belastbar sind
+Speicher und Bitgleichheit; den größten Teil nehmen die drei gbdt-Fits (je rund
 900 CPU-Sekunden auf 16 Kernen). Je Schritt in `docs/DETAILS.md` unter „Speicher des Walk-forward“.
 
 Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster 2021–2024 mit quartalsweisem Refit, Basis und einer Variante:

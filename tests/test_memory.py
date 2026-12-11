@@ -63,8 +63,8 @@ def test_feature_table_same_as_records_version(full):
     assert list(new.columns) == list(old.columns)
     for c in KEY_COLUMNS:
         assert new[c].tolist() == old[c].tolist(), c
-    np.testing.assert_allclose(new[FEATURE_COLUMNS].to_numpy(float), old[FEATURE_COLUMNS].to_numpy(float),
-                               rtol=1e-6, atol=0)  # feature_table speichert float32
+    assert all(new[c].dtype == np.float64 for c in FEATURE_COLUMNS)  # wie vor #80, float32 verschiebt die Bins
+    np.testing.assert_array_equal(new[FEATURE_COLUMNS].to_numpy(float), old[FEATURE_COLUMNS].to_numpy(float))
 
 
 def test_gbdt_table_same_as_before(full):

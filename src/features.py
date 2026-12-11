@@ -213,7 +213,7 @@ INPUT_COLUMNS = list(dict.fromkeys(KEY_COLUMNS + [
 
 def fill_features(matches, builder, out):
     """
-    Schreibt die FEATURE_COLUMNS je Match in die ersten Spalten von out (float32, vorab angelegt, eine Zeile pro Match
+    Schreibt die FEATURE_COLUMNS je Match in die ersten Spalten von out (vorab angelegt, eine Zeile pro Match
     in der Reihenfolge von matches). Liest nur INPUT_COLUMNS als Spalten-Arrays statt to_dict('records') über alle
     Spalten. Erst die Zeile aus dem Stand VOR dem Match, dann fließt das Ergebnis ein.
     """
@@ -226,7 +226,7 @@ def fill_features(matches, builder, out):
 
 
 def table_frame(matches, values, columns):
-    """KEY_COLUMNS aus matches plus die Feature-Matrix values (ein float32-Block, ohne Kopie) als DataFrame."""
+    """KEY_COLUMNS aus matches plus die Feature-Matrix values (ein Block, ohne Kopie) als DataFrame."""
     table = pd.DataFrame(values, columns=columns, copy=False)
     for i, c in enumerate(KEY_COLUMNS):
         table.insert(i, c, matches[c].to_numpy() if c in matches.columns else None)
@@ -236,10 +236,11 @@ def table_frame(matches, values, columns):
 def feature_table(matches, builder=None):
     """
     matches: Ausgabe von evaluation.predictors.prepare_matches (A/B-Sicht, mit elo_a/elo_b).
-    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES (float32),
+    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES (float64 wie vor #80;
+    float32 würde die LightGBM-Bins verschieben),
     in der Reihenfolge von matches (die schon chronologisch ist). builder: FeatureBuilder, der danach
     den Stand nach dem letzten Match hält (für Live-Vorhersagen).
     """
     builder = builder if builder is not None else FeatureBuilder()
-    values = fill_features(matches, builder, np.empty((len(matches), len(FEATURE_COLUMNS)), np.float32))
+    values = fill_features(matches, builder, np.empty((len(matches), len(FEATURE_COLUMNS)), np.float64))
     return table_frame(matches, values, FEATURE_COLUMNS)
