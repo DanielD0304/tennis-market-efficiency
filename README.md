@@ -43,10 +43,12 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 - **Evaluation:** walk-forward with leakage asserts, log loss / Brier / ECE, paired bootstrap and
   Diebold-Mariano against the market, bet simulation per venue with taxes and fees, Kelly staking
   (`src/evaluation/`).
-- **Odds collector:** timestamped snapshots from bookmakers, Polymarket (incl. order books) and Kalshi
-  (`src/odds/`).
-- **Paper trading:** simulated bets at the price actually available, settled afterwards, with closing line
-  value (`src/paper/`).
+- **Prediction-market history:** settled Polymarket and Kalshi match markets with prices at opening, −24 h, −6 h,
+  −1 h and close, matched to the match table; input for the timing backtest (`src/odds/`, `src/evaluation/timing.py`).
+- **Odds collector and paper trading** (frozen, removed from `main` in December 2026): timestamped snapshots from
+  bookmakers, Polymarket order books and Kalshi, and simulated bets at the price actually available. The code lives on
+  the tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen) and comes back
+  only after a GO in the backtest.
 
 ## Method notes
 
@@ -60,8 +62,8 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 ## Limitations
 
 - Closing odds from tennis-data are not obtainable prices; timestamped snapshots exist only since October 2026.
-- Polymarket history has no order-book depth, so entry prices are approximated there. Paper trading uses real
-  asks.
+- Polymarket history has no order-book depth, so entry prices are approximated there. Paper trading (tag
+  `betting-frozen`) used real asks.
 - Polymarket charges a taker fee of rate × p × (1 − p) per share on top of the price, with the rate set per market
   (none until March 2026, 0.03 until 10 July, then 0.05). The timing backtest applies it by match date and paper
   trading by market; the segment counts above come from a run before that. With the fee all four paper segments
@@ -76,7 +78,7 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 pip install -r requirements.txt
 python -m src.update_data                      # build data/matches.csv (not part of the repo)
 python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt
-python -m pytest                               # 302 tests
+python -m pytest                               # 234 tests
 ```
 
 Data and model files are created locally under `data/` and `models/` and are not committed.
@@ -87,6 +89,6 @@ Data and model files are created locally under `data/` and `models/` and are not
   the GitHub issues, one overview issue per milestone
 - [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md): how model changes are measured, and the log of experiments (German)
 - [`docs/DETAILS.md`](docs/DETAILS.md): full technical documentation (German): architecture, data sources,
-  evaluation, venues, collector, timing backtest, paper trading
+  evaluation, venues, market history, timing backtest
 - [`docs/ROI_PLAN.md`](docs/ROI_PLAN.md): original plan and findings (German)
 - [`docs/ERGEBNISSE_PHASE45.md`](docs/ERGEBNISSE_PHASE45.md): timing backtest and go/no-go results (German)

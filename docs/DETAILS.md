@@ -20,7 +20,8 @@ tennis_transformer/
 │   ├── predict.py           # Live-Vorhersagen für anstehende Matches
 │   ├── names.py             # Spielernamen aus verschiedenen Quellen abgleichen
 │   ├── update_data.py       # Daten laden & data/matches.csv bauen (täglicher Refresh)
-│   ├── evaluation/          # Walk-forward-Backtest, Metriken gegen den Markt, Venues, Wett-Simulation
+│   ├── evaluation/          # Walk-forward-Backtest, Metriken gegen den Markt, Venues, Wett-Simulation, Timing
+│   ├── odds/                # Polymarket-/Kalshi-Historie laden und lesen, Matching, Report
 │   └── sources/             # Sackmann-Archiv, tennis-data.co.uk, ESPN + Zusammenführung
 ├── betscraper/              # Django-App: Quoten scrapen & Value Bets anzeigen
 │   ├── scraper/sites.py     # Seiten-Konfiguration (Tipico, bwin) + Playwright-Scraper
@@ -59,6 +60,7 @@ lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt
 alle Tipps mit `Wahrscheinlichkeit × Quote > Mindest-EV` an.
 
 ```bash
+pip install playwright           # seit #94 nicht mehr in requirements.txt
 playwright install chromium
 cd betscraper
 python manage.py runserver
@@ -90,7 +92,7 @@ Die Rohdaten liegen unter `data/raw/`, nichts davon ist im Repo.
 | [TennisMyLife](https://stats.tennismylife.org/tennis-match-database) (`src/sources/tml.py`) | Ergebnisse **mit Aufschlag-Stats** im Sackmann-Format für ATP-Haupttour, deren Qualifikation, Challenger und WTA-Haupttour; kein ITF, kein WTA 125, keine Challenger- und WTA-Qualifikation; in `data/raw/tml/`. **Nur nicht-kommerzielle Nutzung**, Rohdateien nicht weitergeben (siehe unten) | täglich, geladen ab dem Jahr des Sackmann-Endes |
 | [tennis-data.co.uk](https://www.tennis-data.co.uk/alldata.php) | Ergebnisse, Rankings, Untergrund, Indoor/Outdoor, Quoten (Bet365, Pinnacle, Ø); ATP in `data/raw/tuk/`, WTA in `data/raw/tuk_wta/` | wöchentlich nach Turnierende |
 | ESPN-Scoreboard | jedes beendete Match (ATP und WTA), auch im laufenden Turnier; nur vereinzelt Challenger/WTA 125, kein ITF, keine Qualifikation | täglich |
-| Polymarket/Kalshi-Auflösungen (`data/odds/history`, `src/sources/markets.py`) | Sieger abgerechneter Match-Märkte (ohne Score), vor allem Challenger und ITF nach dem Sackmann-Ende | mit `python -m src.odds.collect --history` |
+| Polymarket/Kalshi-Auflösungen (`data/odds/history`, `src/sources/markets.py`) | Sieger abgerechneter Match-Märkte (ohne Score), vor allem Challenger und ITF nach dem Sackmann-Ende | mit `python -m src.odds.history` |
 
 ```bash
 python -m src.update_data          # täglicher Refresh, lädt nur Neues (~1 Minute)
@@ -277,48 +279,27 @@ Maßgeblich sind die Walk-forward-Zahlen in [`BASELINE.md`](BASELINE.md). Die al
 Split, Accuracy statt Log Loss, Wett-Simulation nur auf Bet365 ohne Konfidenzintervall, statistisch nicht belastbar)
 stehen mit dem Code auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
-## Quoten-Collector (`src/odds/`)
+## Prediction-Market-Historie (`src/odds/`)
 
-Sammelt Quoten mit Zeitstempel und lädt historische Prediction-Market-Preise (ROI-Plan, Phase 2, Punkte 7–8).
-Diese Daten lassen sich später nicht nachholen. Der Collector sollte deshalb dauerhaft laufen.
-
-| Venue | Quelle | Voraussetzung |
-|---|---|---|
-| `polymarket` | Gamma-API (Serien `atp`, `wta`, `itf`) + CLOB (Midpoints, Orderbuch für Bid/Ask und Tiefe, `prices-history`) | keine |
-| `kalshi` | öffentliche Market-Data-API (Serien `KX{ATP,WTA}MATCH`, `KX{ATP,WTA}CHALLENGERMATCH`, `KXITF{,W}MATCH`) | keine |
-| `pinnacle`, `betfair`, `bet365`, … | The Odds API (Regionen `eu,uk`, Markt `h2h`) | `ODDS_API_KEY` (ohne Key übersprungen) |
-| `tipico`, `bwin` | bestehende Playwright-Scraper (`betscraper/scraper/sites.py`) | `playwright install chromium` |
+Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API, CLOB `prices-history`) und Kalshi
+(Milestones, Candlesticks), Grundlage für den Timing-Backtest (#64) und Ergebnisquelle für `data/matches.csv`.
 
 ```bash
-python -m src.odds.collect                    # alle Venues einmal abfragen
-python -m src.odds.collect --loop 20          # alle 20 Minuten (Odds API nur jede 6. Runde)
-python -m src.odds.collect --venues polymarket,kalshi
-python -m src.odds.collect --venues odds_api  # Odds API, Polymarket und Kalshi immer mit dabei (kein Kontingent)
-python -m src.odds.collect --history          # historische Polymarket-/Kalshi-Preise (dauert ~1-2 h)
-python -m src.odds.report                     # Log Loss / Kalibrierung der PM-Closing-Preise
+python -m src.odds.history                          # beide Venues nachladen, nur neue Märkte (erster Lauf ~1-2 h)
+python -m src.odds.history --levels main,challenger # Kalshi ohne ITF (geteilte IP)
+python -m src.odds.report                           # Log Loss / Kalibrierung der PM-Closing-Preise
 ```
 
 Ablage (unter `data/`, nicht im Repo):
-- `data/odds/snapshots/YYYY-MM-DD.parquet`: ein Snapshot pro Venue, Match und Abfrage (`src/odds/schema.py`,
-  laden mit `load_snapshots(start, end)`)
 - `data/odds/history/{polymarket,kalshi}.parquet`: pro Match Eröffnung, Closing (letzter Preis vor der geplanten
-  Startzeit), Closing 1 h vorher, Volumen und Sieger aus der Markt-Auflösung
+  Startzeit), Preise bei −24 h/−6 h/−1 h, Volumen und Sieger aus der Markt-Auflösung
+- `data/odds/snapshots/YYYY-MM-DD.parquet`: Snapshots des Collectors bis zum 27.11.2026 (`src/odds/schema.py`, laden
+  mit `load_snapshots(start, end)`). Neue entstehen in `main` nicht mehr.
 
-**Dauerhaft laufen lassen** (in einer Cloud-Session läuft nichts dauerhaft). Vorher einmal `mkdir -p data/odds`
-(Windows: `mkdir data\odds`), damit die Log-Umleitung funktioniert:
-- Linux/macOS mit cron (alle 20 Minuten, Historie einmal pro Nacht nachladen):
-  ```
-  */20 * * * * cd /pfad/zu/tennis_transformer && python -m src.odds.collect --venues polymarket,kalshi,softbooks >> data/odds/collect.log 2>&1
-  5 */2 * * *  cd /pfad/zu/tennis_transformer && ODDS_API_KEY=... python -m src.odds.collect --venues odds_api >> data/odds/collect.log 2>&1
-  15 4 * * *   cd /pfad/zu/tennis_transformer && python -m src.odds.collect --history >> data/odds/history.log 2>&1
-  ```
-  Mit cron läuft jede Runde einzeln, die Odds API deshalb in einer eigenen, selteneren Zeile (Kontingent). Diese
-  Zeile fragt Polymarket und Kalshi mit ab, siehe [Sharp vs. Rest](#sharp-vs-rest-srcevaluationsharppy).
-- Windows: `scripts\windows\install_tasks.cmd` legt die Aufgaben an, siehe
-  [Paper-Trading, Dauerhaft laufen lassen](#paper-dauerhaft). Einen eigenen 20-Minuten-Collector braucht es dort
-  nicht, weil der Paper-Loop Polymarket und Kalshi selbst abfragt.
-- Auf einem Server: `nohup python -m src.odds.collect --loop 20 >> data/odds/collect.log 2>&1 &` oder als
-  systemd-Service mit `Restart=always`.
+**Collector eingefroren (#94):** Der Collector für Live-Snapshots (`odds/collect.py`: Polymarket mit Orderbuch, Kalshi,
+The Odds API mit Pinnacle/Betfair, Tipico/bwin über Playwright), die Live-Abfragen in `polymarket.py`/`kalshi.py` und
+die Startskripte für die Aufgabenplanung (`scripts/windows/`) sind aus `main` gelöscht. Der letzte Stand mit Doku
+liegt auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen). Wieder in Betrieb erst nach einem GO im Backtest (Entscheidungen in `docs/ROADMAP.md`).
 
 ## Timing-Backtest (`src/evaluation/timing.py`)
 
@@ -326,7 +307,7 @@ Frage: Lohnt sich ein früher Einstieg bei Polymarket oder Kalshi, wenn das eige
 Frühe PM-Preise sind deutlich ungenauer als das Closing (Log Loss Eröffnung 0,658 gegenüber 0,569).
 
 ```bash
-python -m src.odds.collect --history --levels main,challenger,itf   # Historie inkl. Preise bei -24 h/-6 h/-1 h
+python -m src.odds.history --levels main,challenger,itf             # Historie inkl. Preise bei -24 h/-6 h/-1 h
 python -m src.update_data                                           # Märkte als Ergebnisquelle einbinden
 python -m src.evaluation.timing                                     # alle Venues, Level, Zeitpunkte, elo2+gbdt
 python -m src.evaluation.timing --models elo2 --venues kalshi --levels challenger --pm-spread 0.03
@@ -337,7 +318,7 @@ python -m src.evaluation.timing --models elo2 --venues kalshi --levels challenge
 - Erreichbarer Preis: Kalshi kauft zum Ask aus den Stunden-Candles (B über 1 − Bid von A), dazu kommt die
   Kalshi-Gebühr. Polymarket kauft zum Preis + halben Spread (`--pm-spread`, Standard 2 %), dazu die Taker-Gebühr mit
   der Rate des Spieldatums (keine bis 30.03.2026, 0,03 bis 10.07.2026, danach 0,05, siehe `venues.POLYMARKET_FEE_SINCE`
-  und den Abschnitt zur Gebühr im Paper-Trading). `--pm-fee` setzt eine Rate für alle Märkte, 0 = ohne. Die „Eröffnung“
+  und den Abschnitt zur Gebühr im Paper-Trading auf dem Tag `betting-frozen`). `--pm-fee` setzt eine Rate für alle Märkte, 0 = ohne. Die „Eröffnung“
   ist bei Polymarket der erste echte Kurs: Der erste Punkt ist
   meist der Mittelpreis 0,5 eines leeren Orderbuchs. Preise von genau 0,5 gelten dort als Platzhalter.
 - Liquidität: Kalshi verlangt mindestens `--min-volume-kalshi` Kontrakte, die bis t gehandelt wurden.
@@ -362,7 +343,9 @@ python -m src.evaluation.timing --models elo2 --venues kalshi --levels challenge
 ## Sharp vs. Rest (`src/evaluation/sharp.py`)
 
 Strategie A aus dem ROI-Plan auf den Quoten-Snapshots: Die faire Wahrscheinlichkeit kommt von Pinnacle bzw.
-Betfair Exchange ohne Marge.
+Betfair Exchange ohne Marge. Seit #94 liegen Collector und Paper-Loop, die diese Strategie live ausführten, auf dem Tag
+`betting-frozen`; in `main` läuft sie nur noch auf vorhandenen Snapshots. Die Abschnitte unten zum Mitabfragen und zum
+Log der Paper-Runde beschreiben den Stand auf dem Tag.
 
 Die Marge entfernt die Power-Methode (`predictors.power_fair`): k so, dass (1/o_a)^k + (1/o_b)^k = 1, dann p = (1/o)^k.
 Seit November 2026 gilt das auch in den Backtests (Abschnitt „Marge in den Backtests“ unten). Die proportionale Methode
@@ -470,147 +453,13 @@ nicht:
 Jede Paper-Runde schreibt ins Log, womit sharp verglichen hat (`Sharp: 137 Vergleiche vor dem Start, davon Polymarket 4,
 Kalshi 4`).
 
-## Paper-Trading (`src/paper/`, Dashboard `/scraper/paper/`)
+## Paper-Trading (eingefroren, Tag `betting-frozen`)
 
-```bash
-python -m src.paper.run                 # eine Runde: Snapshots holen, Signale -> Wetten, abrechnen, Stand ausgeben
-python -m src.paper.run --loop 30       # dauerhaft alle 30 Minuten
-python -m src.paper.run --no-collect    # wenn der Collector schon separat läuft
-python -m src.paper.run --odds-api      # zusätzlich die Odds API (kostet Kontingent)
-python -m src.paper.run --odds-api --strategies sharp   # nur sharp: abfragen und im selben Lauf wetten, ohne Predictor
-python -m src.paper.run --segments polymarket:challenger:24h,polymarket:itf:0.5-2   # eigene Segmente
-```
+Das Paper-Trading (`src/paper/`: Strategien `modell` und `sharp`, Kauf zum echten Ask mit Orderbuch-Tiefe und
+Polymarket-Taker-Gebühr, Abrechnung über die Markt-Auflösung, CLV, Go/No-Go je Segment), die Dashboard-Seite
+`/scraper/paper/` und die geplanten Aufgaben `TennisPaper`, `TennisOddsApi` und `TennisNightly` sind seit #94 aus
+`main` gelöscht. Code, Tests und die ausführliche Doku dieses Abschnitts liegen auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen).
 
-- Strategien: `modell` (gbdt bzw. elo2 im Blend mit dem aktuellen Preis bei Polymarket/Kalshi, Gewichte
-  aus `data/eval/timing_blend.json`; `--raw` nimmt das rohe Modell) und `sharp` (Sharp vs. Rest).
-- `modell` wettet nur in Segmenten aus Venue × Level × Stunden bis zum Start. Standard (`--segments auto`)
-  sind die Segmente, die der Timing-Backtest in `data/eval/timing.parquet` für das genutzte Modell als
-  Kandidat oder GO ausweist. Der Zeitpunkt wird dabei zum Fenster: −24 h → 18–30 h, −6 h → 4,5–7,5 h,
-  −1 h → 0,5–1,5 h, Closing → 0–0,5 h vor dem Start. Fehlt die Datei, gelten die Kandidaten aus
-  [`docs/ERGEBNISSE_PHASE45.md`](docs/ERGEBNISSE_PHASE45.md). `--segments alle` wettet wie früher auf alles, was
-  in den nächsten 48 h beginnt. Das Level fehlt bei Polymarket außer ITF und kommt vorher aus der
-  Level-Zuordnung (Marker im Turniernamen, sonst dasselbe Turnier in derselben Kalenderwoche).
-- Kaufpreis: Polymarket wettet in beiden Strategien nur mit einem echten Ask aus dem CLOB-Orderbuch (bestAsk von Gamma
-  ist teils veraltet). Der Timing-Backtest unterstellt mangels historischer Orderbücher die Mitte + 1 Cent, hier soll
-  sich zeigen, ob der Gewinn zum echten Preis bleibt. Deshalb gibt es keinen Rückfall auf den Preis + halben Spread:
-  Ohne brauchbares Ask (leeres Orderbuch, Ask unter der Mitte, Orderbuch nicht erreichbar) gibt es keine Wette.
-  Dasselbe gilt für einen Preis von genau 0,5, wie im Backtest der Platzhalter eines leeren Orderbuchs. Ein Ask von
-  genau 0,5 bei einer anderen Mitte ist ein echtes Buch und zählt. `sharp` kauft bei Polymarket zum besten Ask, Kalshi
-  in beiden Strategien zum Ask, ohne Ask zum Preis + 1 Cent.
-- Durchschnittspreis: `modell` zahlt bei Polymarket, was der Einsatz im Orderbuch kostet, also Einsatz / gekaufte
-  Anteile vom besten Preis an aufwärts. Dafür speichert jeder Snapshot das Orderbuch beider Kaufseiten (`asks_a`,
-  `asks_b`, JSON `[[Preis, Anteile], ...]`, rund 180 Byte je Seite; Seite B sind die gespiegelten Bids von Token A).
-  Ältere Tagesdateien haben diese Spalten nicht und bleiben lesbar. Ohne Tiefe gibt es keine Wette.
-- Kelly und flat: Flat kostet den Durchschnittspreis für 10 USD (`net_odds_flat`). Bei Kelly hängt der Einsatz vom
-  Preis ab und der Preis vom Einsatz. Gesetzt wird der eine Einsatz, der zu seinem eigenen Durchschnittspreis passt
-  (`odds`, `net_odds`, damit rechnen auch Edge und CLV). Gewettet wird nur, wenn auch der teurere der beiden Preise die
-  Schwelle schafft. Wetten von vorher (`net_odds_flat` leer) galten zum besten Ask und bleiben unverändert.
-- Zu dünnes Buch: Füllt das Orderbuch einen der beiden Einsätze nicht, gibt es keine Wette, auch nicht den
-  ausführbaren Teil. Das Go/No-Go zählt Wetten und mittelt den CLV ungewichtet: Ein Rest von 2 USD zählte wie eine
-  volle Wette, dazu noch zum besten Preis des dünnsten Buchs. Flat wäre auch nicht mehr flat. Der Nachteil: Diese
-  Märkte fehlen in der Auswertung. Das Log zählt sie je Runde, getrennt von den Märkten, bei denen der
-  Durchschnittspreis den Vorteil frisst. Auch dort gibt es keinen Teil-Kauf: Der Teil, der die Schwelle noch schafft,
-  läge im Median bei 2 bis 5 USD.
-- Messung vom 30./31.10.2026: 7 Runden über eine Stunde am späten Abend, 83 Märkte vor dem Start, Ask 0,10 bis 0,90.
-  Aufschlag auf den besten Ask in Cent. Im Median ist er fast null (0 bis 0,2 Cent), teuer sind die Ausreißer:
-
-  | Level | Seiten | unter 10 USD am besten Ask | 10 USD: Mittel / 90 % | 20 USD: Mittel / 90 % | bei 6 % Vorteil keine Wette |
-  |---|---|---|---|---|---|
-  | Haupttour | 350 | 19 % | 2,2 / 3,7 | 3,0 / 5,9 | 18 % |
-  | Challenger | 167 | 8 % | 1,0 / 0,0 | 1,3 / 0,1 | 7 % |
-  | ITF | 458 | 40 % | 1,4 / 3,2 | 2,4 / 8,2 | 29 % |
-
-  Letzte Spalte: Das Modell sähe genau 6 % Vorteil zum besten Ask (Schwelle 5 %), bei 20 % Vorteil wären es 9 %, 2 %
-  und 6 %. Das ganze Buch füllte 20 USD bei allen Seiten: Teuer macht der Weg in weit entfernte Level, nicht die
-  fehlende Tiefe. Bis 7,5 h vor dem Start ist der Aufschlag klein (ITF 0,3 / 0,5 Cent im Mittel, Haupttour und
-  Challenger höchstens 0,1), davor zahlen vor allem dünne, oft frisch gelistete Märkte drauf (Qualifikationen der
-  Haupttour 2,8 / 4,0 Cent). Eine Stunde ist wenig: Vier Stunden früher (18:51 UTC) lagen bei 54 % der ITF-Seiten unter
-  10 USD am besten Ask.
-- Taker-Gebühr: Polymarket zieht von Takern Rate × p × (1 − p) je Anteil ein, zusätzlich zum Preis. Auf Polygon geprüft
-  (Oktober 2026): Der Käufer erhält alle Anteile und zahlt die Gebühr obendrauf, ein Anteil kostet also p + Gebühr, die
-  Netto-Quote ist 1 / (p + Gebühr), bei p = 0,5 und Rate 0,05 kostet das 2,5 % des Einsatzes. Die Rate hängt am Markt:
-  Gamma nennt sie je Markt (`feesEnabled`, `feeSchedule.rate`, Exponent überall 1), der Snapshot trägt sie als
-  `fee_rate`. In der Historie gilt: keine Gebühr bis Ende März 2026, 0,03 (`sports_fees_v2`) bis 10.07.2026, danach 0,05
-  (`sports_fees_v3`). Im Orderbuch zahlt jedes Level seine eigene Gebühr, der Einsatz enthält sie (`schema.fill`,
-  `signals.book_fill`). Edge, Schwelle, Kelly und der Gewinn rechnen mit der Rate des Markts (ohne Angabe mit der
-  aktuellen, 0,05), in `modell` und `sharp`. Nennt Gamma eine andere Rate als 0,05 oder einen Exponenten ungleich 1,
-  steht das im Log der Runde. Die `rebateRate` im `feeSchedule` geht an die Maker, das Rebate-Programm für Taker (ab
-  28.05.2026, nach Volumen) ist nicht eingerechnet. Wetten bis 31.10. haben keine Gebühr in der Netto-Quote
-  (`net_odds_flat` leer), Wetten ab 01.11. rechnen sie nach der Formel „in Anteilen“ (`net_odds` um höchstens 0,25 %
-  von der belegten Formel entfernt). Das Go/No-Go mischt beide. Die Mindestorder von 5 prüft der Lauf nicht.
-- Wetten liegen in `data/paper/bets.parquet`: Zeitstempel, Venue, Preis brutto/netto, Einsatz Kelly/flat,
-  Strategie, Segment, Level, p, Edge, Status, Gewinn, Schlussquote, CLV. Gewettet wird nur der damals
-  verfügbare Preis (Durchschnittspreis, Ask bzw. Quote), jede Strategie höchstens einmal pro Match und Segment. Jedes
-  Segment ist eine eigene Hypothese, wie im Backtest zählt ein Match deshalb in jedem Segment, durch dessen Fenster es
-  läuft.
-- Abrechnung frühestens 3 h nach der geplanten Startzeit, über die PM/Kalshi-Auflösung oder die Matchdaten
-  (ESPN, Märkte). Fällige offene Wetten fragt der Lauf gezielt per Markt-ID (Polymarket) bzw. Event-Ticker
-  (Kalshi) ab, die volle Historie in `data/odds/history/` lädt der Nightly-Lauf (`python -m src.odds.collect
-  --history`, Kalshi inklusive ITF). W/O ist void. RET richtet sich nach der Venue: Polymarket und Kalshi
-  zahlen den Spieler aus, der weiterkommt. Deutsche Bücher werden als void angenommen, das bitte in den AGB
-  prüfen. Eine 50-50-Auflösung ist void.
-- Laufzeit: Den Zustand des Predictors (Elo, Elo2, Form, H2H) legt der Lauf in `data/cache/predictor_gbdt.pkl`
-  ab (rund 155 MB), die Matches der letzten Tage für die Abrechnung in `data/cache/recent_matches.pkl`. Neu
-  gerechnet wird nur, wenn sich `data/matches.csv` oder der Code dafür ändert, also einmal nach jedem
-  Daten-Update. Der Ordner darf jederzeit gelöscht werden. Gemessen auf 669.000 Matches: rund 13 s und 1,1 GB
-  RAM pro Runde aus dem Cache, rund 2 Minuten und 1,8 GB für die erste Runde nach einem Update. Vorher baute
-  jede Runde den Predictor neu auf (930 s, 3 bis 7 GB RAM).
-- CLV = genommene Quote / Schlussquote − 1, beide ohne Gebühr. Als Schlussquote zählt der letzte Snapshot derselben Venue vor
-  dem Start, dazu wird gegen Sharp verglichen, wo vorhanden.
-- **Kriterium für echtes Geld** (im Dashboard angezeigt, insgesamt und je Segment): ≥ 300 abgerechnete
-  Paper-Wetten, mittlerer CLV > +2 % und untere Grenze des Yield-KI > 0 nach Gebühren. Vorher rechtlich
-  prüfen, ob Polymarket und Kalshi aus Deutschland nutzbar sind (Kalshi ist im Wesentlichen nur für die
-  USA). Das ist keine Rechtsberatung.
-
-<a id="paper-dauerhaft"></a>
-> **Stand 27.11.2026: abgeschaltet.** Das Projekt läuft nicht dauerhaft, bis der Backtest ein GO liefert (Entscheidung
-> in `docs/ROADMAP.md`). Die Aufgaben sind deaktiviert, nicht gelöscht. Wieder einschalten in PowerShell:
-> `Enable-ScheduledTask -TaskName TennisPaper, TennisOddsApi, TennisNightly`.
-
-**Dauerhaft laufen lassen** (lokal, in der Cloud-Session läuft nichts dauerhaft). Der Paper-Lauf holt selbst
-Polymarket- und Kalshi-Snapshots. Für die Strategie „sharp“ muss zusätzlich der Odds-API-Collector laufen
-(siehe oben, Kontingent beachten). Die nächste Paper-Runde wettet auf seine Preise, wenn sie höchstens 90 Minuten alt
-sind, und zwar zum Preis aus seinem Lauf. Genauer ist `python -m src.paper.run --odds-api --strategies sharp` statt
-des Collectors: Abfrage und Wette liegen dann nur Sekunden auseinander, und das Kontingent bleibt gleich. Die Historie
-lädt nur noch der nächtliche Lauf: Fehlt er, kommen neue Marktergebnisse weder nach `data/odds/history/` noch als
-Ergebnisquelle nach `data/matches.csv`.
-
-Empfohlen ist ein Dauerprozess mit `--loop 30` statt eines neuen Prozesses alle 30 Minuten: pandas, LightGBM
-und Co. werden nur einmal geladen (weniger anfällig, wenn eine Anwendungssteuerungsrichtlinie einzelne DLLs
-sporadisch blockiert), der Predictor bleibt im Speicher und wird neu gebaut, sobald sich `data/matches.csv`
-ändert. Eine fehlgeschlagene Runde beendet den Loop nicht, sie steht mit Traceback im Log.
-- Linux/macOS (cron, vorher `mkdir -p data/paper data/odds`):
-  ```
-  */30 * * * * cd /pfad/zu/tennis_transformer && python -m src.paper.run >> data/paper/run.log 2>&1
-  5 */3 * * *  cd /pfad/zu/tennis_transformer && ODDS_API_KEY=... python -m src.odds.collect --venues odds_api >> data/odds/collect.log 2>&1
-  15 4 * * *   cd /pfad/zu/tennis_transformer && python -m src.update_data && python -m src.odds.collect --history >> data/odds/history.log 2>&1
-  ```
-- Windows (Aufgabenplanung): Die Startskripte liegen versioniert in `scripts/windows/`. Ein Aufruf legt die drei
-  Aufgaben an oder ersetzt gleichnamige, ohne Adminrechte:
-  ```
-  scripts\windows\install_tasks.cmd -WhatIf    # nur anzeigen
-  scripts\windows\install_tasks.cmd
-  ```
-
-  | Aufgabe | Skript | Takt | Log |
-  |---|---|---|---|
-  | `TennisPaper` | `paper.cmd` (`src.paper.run --loop 30`) | alle 30 Minuten als Wächter, ohne Zeitlimit | `data\paper\run.log` |
-  | `TennisOddsApi` | `odds_api.cmd` (`src.odds.collect --venues odds_api`) | alle 8 Stunden, nur mit `ODDS_API_KEY` | `data\odds\collect.log` |
-  | `TennisNightly` | `nightly.cmd` (`src.update_data`, dann `src.odds.collect --history`) | täglich 04:15 | `data\odds\history.log` |
-
-  Die Skripte finden das Repo über ihren eigenen Ort (`%~dp0..\..`), es steht kein absoluter Pfad darin. Zieht das
-  Repo um, genügt ein neuer Aufruf von `install_tasks.cmd` (vorher zeigten die Aufgaben auf ein Skript unter `data/`
-  mit festem Pfad und liefen nach dem Umzug wochenlang ins Leere, #35). Python ist `py -3`, ein anderes setzt die
-  Benutzervariable `TENNIS_PYTHON` (`setx TENNIS_PYTHON "C:\...\python.exe"`). `run_hidden.vbs` startet die
-  Skripte ohne Konsolenfenster. Alle Aufgaben laufen auch im Akkubetrieb und holen einen verpassten Termin nach,
-  sobald der Rechner wieder an ist. Ausgeschaltet läuft nichts.
-
-  Mit `--loop 30` wirkt die Aufgabe `TennisPaper` als Wächter: Solange der Loop läuft, startet die Aufgabenplanung
-  keine zweite Instanz („Keine neue Instanz starten“), bricht er ab, startet ihn der nächste Termin neu. Die Odds API
-  läuft nur alle 8 Stunden, weil ein Lauf rund 4 Credits kostet und das freie Kontingent 500 im Monat beträgt (alle
-  2 Stunden wären rund 1.400). Den Key einmal mit `setx ODDS_API_KEY "..."` setzen, dann `install_tasks.cmd`
-  erneut aufrufen.
-
-  Prüfen: `Get-ScheduledTask Tennis* | Get-ScheduledTaskInfo` (PowerShell). `LastTaskResult` 0 heißt erfolgreich,
-  beim Paper-Loop steht dort 267009 (läuft noch).
-- Dashboard: `cd betscraper && python manage.py runserver`, dann http://127.0.0.1:8000/scraper/paper/
+Stand bei der Auslagerung: Paper v1 ist NO-GO (434 Modell-Wetten, CLV −4,9 %, siehe `docs/ROADMAP.md`), seit dem
+27.11.2026 lief nichts mehr. Die Wetten liegen weiter lokal in `data/paper/bets.parquet`. Zurück nach `main` erst
+nach einem GO im Backtest und mit Vorregistrierung nach #27.
