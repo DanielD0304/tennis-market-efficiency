@@ -36,7 +36,8 @@ import pandas as pd
 from .. import cache
 from . import metrics
 from .backtest import _fmt, walk_forward
-from .predictors import make_predictors, prepare_matches
+from .memprofile import peak_text
+from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'log.csv')
@@ -161,7 +162,8 @@ def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, c
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
-    matches = prepare_matches(df)
+    matches = prepare_matches(df, columns=MODEL_COLUMNS)
+    del df
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
     table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed)
     return predictions, table, predictors
@@ -338,7 +340,7 @@ def main(argv=None):
         decisions = {v: decide(table, v, refit=args.gbdt_refit) for v in variants}
         for v, (decision, failed) in decisions.items():
             print(f"\n{v}: {decision}" + ''.join(f"\n  - {f}" for f in failed))
-        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit")
+        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit{peak_text()}")
         if args.no_log:
             continue
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,

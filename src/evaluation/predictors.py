@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 
 from ..chronology import chronological, match_dates
-from ..elo import compute_elo_ratings, elo2_features
+from ..data_loader import records
+from ..elo import ELO2_COLUMNS, compute_elo_ratings, elo2_features
 
 # Quoten-Spalten im Sieger/Verlierer-Format (tennis-data) -> Kürzel in A/B-Sicht
 BOOKS = {'b365': ('B365W', 'B365L'), 'ps': ('PSW', 'PSL'), 'avg': ('AvgW', 'AvgL'), 'max': ('MaxW', 'MaxL'),
@@ -24,13 +25,28 @@ BOOKS = {'b365': ('B365W', 'B365L'), 'ps': ('PSW', 'PSL'), 'avg': ('AvgW', 'AvgL
 MARKET_SOURCES = ('ps', 'bfe', 'avg')
 ORIENTATION_SEED = 42
 MISSING_RANK = 9999
+MATCH_ID_COLUMNS = ('tourney_date', 'tourney_id', 'tourney_name', 'round', 'winner_name', 'loser_name', 'match_num')
+# Rohspalten, die prepare_matches selbst braucht (Reihenfolge, Elo, Elo2, A/B-Sicht, Quoten, Status)
+PREPARE_COLUMNS = tuple(dict.fromkeys(MATCH_ID_COLUMNS + (
+    'match_date', 'winner_rank', 'loser_rank', 'tour', 'level', 'status', 'score', 'surface', 'best_of',
+    'tourney_level') + tuple(c for pair in BOOKS.values() for c in pair)))
+# Rohspalten, die nach prepare_matches noch gelesen werden: FeatureBuilder (features.INPUT_COLUMNS) und die Ausgabe des
+# Backtests (backtest.PREDICTION_COLUMNS). Mit prepare_matches(df, columns=MODEL_COLUMNS) fällt der Rest weg (#80):
+# Statistikspalten, Rohquoten, Elo-Zwischenwerte. Wer weitere Rohspalten braucht (z.B. Aufschlag-Features aus #47),
+# ergänzt sie hier.
+MODEL_COLUMNS = ('tour', 'level', 'tourney_name', 'surface', 'court', 'tourney_level', 'round', 'best_of', 'score',
+                 'minutes', 'status', 'tourney_ioc', 'source', 'winner_ioc', 'winner_hand', 'winner_dob', 'loser_ioc',
+                 'loser_hand', 'loser_dob')
+# Zwischenspalten, die in der A/B-Sicht schon stecken (Elo, Elo2, Rang, Rohquoten); die Spalten für die Reihenfolge
+# (chronology.py) bleiben, weil prepare_matches zum Schluss danach sortiert
+_INTERMEDIATE = ('winner_elo', 'loser_elo', 'winner_elo_after', 'loser_elo_after', 'winner_rank', 'loser_rank') \
+    + tuple(ELO2_COLUMNS) + tuple(c for pair in BOOKS.values() for c in pair)
 
 
 # ---------------------------------------------------------------------- Daten
 
 def match_id(row):
-    key = "|".join(str(row.get(c, '')) for c in ('tourney_date', 'tourney_id', 'tourney_name', 'round',
-                                                  'winner_name', 'loser_name', 'match_num'))
+    key = "|".join(str(row.get(c, '')) for c in MATCH_ID_COLUMNS)
     return hashlib.sha1(key.encode('utf-8')).hexdigest()[:16]
 
 
@@ -67,14 +83,19 @@ def _valid_odds(a, b):
     return np.isfinite(a) & np.isfinite(b) & (a > 1.0) & (b > 1.0)
 
 
-def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None):
+def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None, columns=None):
     """
     Rohdaten (Schema data/matches.csv) -> Matches in A/B-Sicht, chronologisch sortiert.
-    Behält alle Originalspalten und ergänzt:
+    Behält alle Originalspalten (columns=None) und ergänzt:
     match_id, date, year, tour, player_a, player_b, label (1 = A gewinnt), status,
     rank_a/b, elo_a/b, elo2_* (siehe elo.elo2_features), <book>_a/<book>_b für b365, ps, avg, max, bfe,
     market_source, p_market_fair (faire Wahrscheinlichkeit aus der Quelle laut MARKET_SOURCES, Power-Methode) und fair_ps.
+    columns: nur diese Originalspalten behalten (z.B. MODEL_COLUMNS für Backtest und Training); die übrigen werden gar
+    nicht erst kopiert, Rohquoten und Elo-Zwischenspalten fallen am Ende weg. Die ergänzten Spalten sind dieselben.
     """
+    if columns is not None:
+        wanted = set(columns) | set(PREPARE_COLUMNS)
+        df = df[[c for c in df.columns if c in wanted]]
     df = df.dropna(subset=['winner_name', 'loser_name', 'tourney_date']).copy()
     if 'match_num' not in df.columns:
         df['match_num'] = range(len(df))
@@ -95,7 +116,7 @@ def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None):
     df['level'] = df['level'].fillna('main').replace('', 'main') if 'level' in df.columns else 'main'
     df['status'] = match_status(df)
 
-    df['match_id'] = [match_id(r) for r in df.to_dict('records')]
+    df['match_id'] = [match_id(r) for r in records(df, MATCH_ID_COLUMNS)]
     a_win = np.array([a_is_winner(m, seed) for m in df['match_id']])
     df['label'] = a_win.astype(int)
     df['player_a'] = np.where(a_win, df['winner_name'], df['loser_name'])
@@ -124,6 +145,10 @@ def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None):
     # Polymarket bewerten Außenseiter höher als jede faire Pinnacle-Schätzung, proportional liegt dort näher am echten
     # Preis (Kalshi Closing ab Quote 4,25, Median +3,6 / +5,0 / -1,2 % gegen -3,5 / -10,3 / -28,5 % mit Power, docs/DETAILS.md).
     df['fair_ps'] = remove_margin(df['ps_a'], df['ps_b'])
+    if columns is not None:
+        keep = set(columns)
+        df = df.drop(columns=[c for c in df.columns
+                              if c not in keep and c in _INTERMEDIATE])
     return chronological(df).reset_index(drop=True)
 
 

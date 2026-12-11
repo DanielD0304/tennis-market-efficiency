@@ -21,12 +21,14 @@ einen Monatswechsel landen dadurch alle Matches im Monat des Turnierstarts.
 """
 import argparse
 import os
+import time
 
 import numpy as np
 import pandas as pd
 
 from . import betting, metrics
-from .predictors import Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches
+from .memprofile import peak_text
+from .predictors import MODEL_COLUMNS, Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches
 from .venues import VENUES
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,7 +63,8 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
     warmup: so viele Jahre vor `start` laufen schon mit (nicht im Ergebnis), damit Blend und Stack
     zu Beginn out-of-sample-Vorhersagen der Basismodelle zum Fitten haben.
     """
-    frame = matches.copy()
+    # Flache Kopie: neue p_-Spalten landen nur in frame, die Daten von matches werden nicht kopiert (#80)
+    frame = matches.copy(deep=False)
     for p in predictors:
         frame[f'p_{p.name}'] = np.nan
         if isinstance(p, STATIC):
@@ -92,7 +95,8 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
 
 def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter', with_predictors=False):
     predictors = make_predictors(models, gbdt_refit=gbdt_refit)
-    matches = prepare_matches(df)
+    matches = prepare_matches(df, columns=MODEL_COLUMNS)
+    del df
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
     return (predictions, names, predictors) if with_predictors else (predictions, names)
@@ -250,7 +254,9 @@ def main(argv=None):
     ap.add_argument('--no-refresh', action='store_true', help="data/matches.csv nicht aktualisieren")
     args = ap.parse_args(argv)
 
-    df = load_matches(first_year=min(args.data_start, args.start), last_year=args.end, refresh=not args.no_refresh)
+    # Eine Tour: nur deren Zeilen laden, die andere belegt sonst die ganze Zeit Speicher (#80)
+    df = load_matches(first_year=min(args.data_start, args.start), last_year=args.end, refresh=not args.no_refresh,
+                      tour=None if args.tour == 'all' else args.tour)
     tours = sorted(df['tour'].unique()) if args.tour == 'all' else [args.tour]
     staking = betting.Kelly(args.kelly, args.kelly_cap) if args.kelly else betting.Flat()
     venues = [VENUES[v.strip()] for v in args.venues.split(',') if v.strip()]
@@ -270,6 +276,7 @@ def main(argv=None):
         report(predictions, names, bet_model=args.bet_model, venues=venues, staking=staking,
                n_boot=args.bootstrap, seed=args.seed, predictors=predictors)
         results.append(predictions)
+        print(f"Laufzeit bis hier: {time.process_time() / 60:.1f} CPU-Minuten{peak_text()}")
     predictions = pd.concat(results, ignore_index=True)
     print(f"Vorhersagen gespeichert: {save(predictions, args.out)} ({len(predictions)} Matches)")
 

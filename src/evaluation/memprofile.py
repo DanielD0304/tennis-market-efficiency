@@ -50,6 +50,16 @@ def process_peak(info):
         return None
 
 
+def peak_text():
+    """', Spitzenspeicher 2.3 GB' für Laufzeit-Zeilen (Prozess-Peak bis jetzt); leer ohne psutil."""
+    try:
+        import psutil
+    except ImportError:
+        return ''
+    peak = process_peak(psutil.Process().memory_info())
+    return f", Spitzenspeicher {peak / 1024 ** 3:.1f} GB" if peak else ''
+
+
 class Meter:
     """Misst Schritte: with meter.step('Laden'): ... -> meter.rows mit CPU-Sekunden, Uhrzeit und Speicher."""
 
@@ -77,7 +87,7 @@ class Meter:
                 self.thread.start()
                 return self
 
-            def __exit__(self, *exc):
+            def __exit__(self, *_):
                 cpu = meter.proc.cpu_times()
                 wall = time.perf_counter() - self.wall
                 self.stop.set()
@@ -110,7 +120,7 @@ def profile(tour, start, end, refit='year', warmup=1, data_start=None, full=Fals
     from ..data_loader import load_matches
     from ..models.gbdt import GBDTPredictor
     from .backtest import walk_forward
-    from .predictors import make_predictors, prepare_matches
+    from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
 
     meter = Meter(log=log)
     data_start = data_start or default_config.data_years_start
@@ -118,7 +128,7 @@ def profile(tour, start, end, refit='year', warmup=1, data_start=None, full=Fals
         df = load_matches(first_year=min(data_start, start), last_year=end, refresh=refresh, tour=tour)
     log(f"  {len(df)} Zeilen, {df.shape[1]} Spalten")
     with meter.step('prepare_matches'):
-        matches = prepare_matches(df)
+        matches = prepare_matches(df, columns=MODEL_COLUMNS)
         del df
     log(f"  {len(matches)} Matches, {matches.shape[1]} Spalten, "
         f"{matches.memory_usage(deep=True).sum() / MB:.0f} MB im Frame")
@@ -169,11 +179,16 @@ def main(argv=None):
     ap.add_argument('--refresh', action='store_true', help="data/matches.csv vorher aktualisieren")
     ap.add_argument('--save', default=None, help="Vorhersagen des ganzen Laufs als Parquet speichern")
     ap.add_argument('--out', default=None, help="Messtabelle als CSV speichern")
+    ap.add_argument('--dtype', default=None, choices=('float32', 'float64'),
+                    help="Feature-Matrix für gbdt (Standard: models.gbdt.DTYPE)")
     ap.add_argument('--compare', nargs=2, metavar=('A', 'B'), help="zwei --save-Dateien vergleichen und beenden")
     args = ap.parse_args(argv)
     if args.compare:
         print(compare(*args.compare))
         return
+    if args.dtype:
+        from ..models import gbdt
+        gbdt.DTYPE = np.dtype(args.dtype).type
     table, predictions = profile(args.tour, args.start, args.end, args.refit, args.warmup, args.data_start,
                                  args.full or bool(args.save), args.refresh)
     print(table.to_string(index=False, float_format=lambda v: f"{v:.1f}"))
