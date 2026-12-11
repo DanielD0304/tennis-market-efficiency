@@ -165,3 +165,60 @@ def test_float32_option_stays_symmetric(full, monkeypatch):
     model = gbdt.fit_on_history(hist, hist['label'].to_numpy(float), hist['date'],
                                 gbdt.GBDTParams(max_rounds=60, min_data_in_leaf=20))
     np.testing.assert_allclose(model.predict(gbdt.swap(table)), 1 - model.predict(table), atol=1e-9)
+
+
+class _Stop(Exception):
+    pass
+
+
+def _watch_raw(monkeypatch, module):
+    """
+    load_matches liefert erfundene Rohdaten und merkt sich je Aufruf einen weakref auf den Rohframe. walk_forward
+    prüft, dass zu Beginn des Walk-forward kein Rohframe mehr lebt (#80, Review: CLI und Runner hielten ihn fest),
+    und bricht dann ab.
+    """
+    import gc
+    import weakref
+
+    import src.data_loader as data_loader
+
+    calls, alive = [], []
+
+    def fake_load(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None):
+        df = _raw()
+        df['tour'] = tour
+        calls.append({'tour': tour, 'refresh': refresh, 'ref': weakref.ref(df)})
+        return df
+
+    def fake_walk(matches, predictors, start, end, **kw):
+        gc.collect()
+        alive.extend(c['tour'] for c in calls if c['ref']() is not None)
+        assert len(matches) > 0 and set(matches['tour']) == {calls[-1]['tour']}
+        raise _Stop
+
+    monkeypatch.setattr(data_loader, 'load_matches', fake_load)
+    monkeypatch.setattr(module, 'walk_forward', fake_walk)
+    return calls, alive
+
+
+def test_backtest_main_frees_raw_frame(monkeypatch):
+    calls, alive = _watch_raw(monkeypatch, backtest)
+    with pytest.raises(_Stop):
+        backtest.main(['--tour', 'all', '--start', '2019', '--end', '2020', '--data-start', '2017',
+                       '--models', 'market,elo'])
+    assert [c['tour'] for c in calls] == ['atp']  # je Tour geladen, nicht beide auf einmal
+    assert calls[0]['refresh'] is True
+    assert alive == []
+
+
+def test_experiment_main_frees_raw_frame(monkeypatch, tmp_path):
+    from src.evaluation import experiment
+
+    calls, alive = _watch_raw(monkeypatch, experiment)
+    with pytest.raises(_Stop):
+        experiment.main(['--variants', 'gbdt:seed=1', '--issue', '80', '--tour', 'wta', '--data-start', '2017',
+                         '--mask-scores', 'main=0.5', '--no-cache', '--no-log',
+                         '--log-path', str(tmp_path / 'log.csv'), '--doc-path', str(tmp_path / 'doc.md')])
+    assert [c['tour'] for c in calls] == ['wta']
+    assert calls[0]['refresh'] is False
+    assert alive == []

@@ -217,7 +217,8 @@ python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all
 ```
 
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
-privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB, die Vorhersagen sind bitgleich.
+privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
+unten), die Vorhersagen sind bitgleich.
 Was sich geändert hat:
 
 - `prepare_matches`, `feature_table`/`gbdt_table` und `elo2_features` lesen die Matches als Spalten-Arrays
@@ -230,7 +231,15 @@ Was sich geändert hat:
 - `prepare_matches(df, columns=MODEL_COLUMNS)` (Backtest, Runner, Live-Training) kopiert nur die Rohspalten, die
   Features und Backtest-Ausgabe lesen, und lässt Rohquoten und Elo-Zwischenspalten am Ende fallen (101 → 57 Spalten).
   Wer weitere Rohspalten braucht (z.B. Aufschlag-Statistiken für #47), ergänzt `predictors.MODEL_COLUMNS`.
-- `walk_forward` kopiert `matches` nicht mehr (flache Kopie), der Backtest lädt bei `--tour atp` nur ATP.
+- `walk_forward` kopiert `matches` nicht mehr (flache Kopie).
+- Backtest-CLI und Runner laden je Tour über `backtest.load_prepared` (laden, beim Runner maskieren, `prepare_matches`)
+  und rechnen mit `run_prepared` bzw. `run_tour_prepared`. Der Rohframe lebt nur in `load_prepared` und ist vor dem
+  Walk-forward frei, wie in `memprofile`. Vorher hielt `backtest.main` den Rohframe und `experiment.main` beide Touren
+  plus die Kopie der Tour den ganzen Lauf über fest; ein `del df` in `run`/`run_tour` gab nichts frei, weil der
+  Aufrufer ihn noch hielt. Das waren (ATP, Daten 2015–2024, `memory_usage(deep=True)`, 12.12.2026) rund 160 MB im
+  Backtest und 470 MB im Runner zusätzlich zum gemessenen Peak. `tests/test_memory.py` prüft, dass zu Beginn des
+  Walk-forward kein Rohframe mehr lebt. `run(df, …)` und `run_tour(df, …)` auf Rohdaten bleiben für Tests und
+  `timing.py`, dort hält der Aufrufer den Rohframe.
 
 `gbdt.DTYPE` bleibt float64. float32 spart nur noch rund 0,35 GB, ändert aber das Binning von LightGBM und damit die
 Bäume (auf den Test-Matches bis 0,04 in p); ein Wechsel wäre ein Experiment nach `docs/EXPERIMENTS.md`. Für float32 liegen

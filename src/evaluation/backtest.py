@@ -93,10 +93,33 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
     return frame.loc[in_range, cols].reset_index(drop=True)
 
 
+TOURS = ('atp', 'wta')
+
+
+def load_prepared(tour, first_year, last_year, refresh=False, transform=None):
+    """
+    Rohdaten einer Tour laden (transform optional darauf, z.B. eine Score-Maske) und für den Walk-forward vorbereiten.
+    Der Rohframe lebt nur in dieser Funktion und ist beim Rücksprung frei (#80). Ein `del df` in einer Funktion, die
+    den Rohframe als Argument bekommt, gibt nichts frei, solange der Aufrufer ihn noch hält.
+    """
+    from ..data_loader import load_matches
+
+    df = load_matches(first_year=first_year, last_year=last_year, refresh=refresh, tour=tour)
+    if transform is not None:
+        df = transform(df)
+    return prepare_matches(df, columns=MODEL_COLUMNS)
+
+
 def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter', with_predictors=False):
+    """Walk-forward auf Rohdaten df. Hält der Aufrufer df, bleibt er während des Laufs belegt: dann run_prepared."""
+    return run_prepared(prepare_matches(df, columns=MODEL_COLUMNS), models, start, end, freq=freq, log=log,
+                        warmup=warmup, gbdt_refit=gbdt_refit, with_predictors=with_predictors)
+
+
+def run_prepared(matches, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter',
+                 with_predictors=False):
+    """Walk-forward auf vorbereiteten Matches (prepare_matches mit MODEL_COLUMNS, z.B. aus load_prepared)."""
     predictors = make_predictors(models, gbdt_refit=gbdt_refit)
-    matches = prepare_matches(df, columns=MODEL_COLUMNS)
-    del df
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
     return (predictions, names, predictors) if with_predictors else (predictions, names)
@@ -227,7 +250,6 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
 
 def main(argv=None):
     from ..config import default_config
-    from ..data_loader import load_matches
 
     ap = argparse.ArgumentParser(description="Walk-forward-Backtest gegen den Markt")
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
@@ -254,18 +276,19 @@ def main(argv=None):
     ap.add_argument('--no-refresh', action='store_true', help="data/matches.csv nicht aktualisieren")
     args = ap.parse_args(argv)
 
-    # Eine Tour: nur deren Zeilen laden, die andere belegt sonst die ganze Zeit Speicher (#80)
-    df = load_matches(first_year=min(args.data_start, args.start), last_year=args.end, refresh=not args.no_refresh,
-                      tour=None if args.tour == 'all' else args.tour)
-    tours = sorted(df['tour'].unique()) if args.tour == 'all' else [args.tour]
+    # Je Tour laden und vorbereiten, der Rohframe ist vor dem Walk-forward frei (#80)
+    tours = list(TOURS) if args.tour == 'all' else [args.tour]
     staking = betting.Kelly(args.kelly, args.kelly_cap) if args.kelly else betting.Flat()
     venues = [VENUES[v.strip()] for v in args.venues.split(',') if v.strip()]
     results = []
-    for tour in tours:
+    for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {'#' * 20}")
-        predictions, names, predictors = run(df[df['tour'] == tour], args.models.split(','), args.start, args.end,
-                                             freq=args.freq, warmup=args.warmup,
-                                             gbdt_refit=args.gbdt_refit, with_predictors=True)
+        matches = load_prepared(tour, min(args.data_start, args.start), args.end,
+                                refresh=not args.no_refresh and i == 0)
+        predictions, names, predictors = run_prepared(matches, args.models.split(','), args.start, args.end,
+                                                      freq=args.freq, warmup=args.warmup,
+                                                      gbdt_refit=args.gbdt_refit, with_predictors=True)
+        del matches
         variants = [n for n in names if n != 'gbdt' and n.split('.')[0].split(':')[0] == 'gbdt']
         if variants and 'gbdt' in names:
             print("\n=== gbdt-Varianten gegen gbdt (alle Level, negativ = besser als gbdt) ===")
