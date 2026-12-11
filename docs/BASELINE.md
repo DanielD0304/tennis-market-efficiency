@@ -167,9 +167,9 @@ Was das heißt:
 - Am Haupt-Ergebnis ändert sich nichts: gbdt liegt auf beiden Touren signifikant hinter dem Markt.
 - Knapp an der Grenze kann es kippen: ATP 2021 schließt die 0 naiv aus ([+0,0006, +0,0147]), mit Block nicht mehr.
 
-Befehl (Skript nicht im Repo, rechnet nur die Tabellen von `significance_vs_market` und `compare_to_base` auf den
-Parquet-Dateien): je Datei `metrics.significance_vs_market(filter_levels(pred, ['main']), models, n_boot=2000, seed=0,
-cluster=c)` für `c` in `None`, `'tourney_week'`, `'player_week'`. Mit einem neuen Backtest erscheint die Block-KI
+Die Tabellen je Modell und je Jahr rechnet `python -m src.evaluation.block_ci` (Befehl oben). Die Faktoren der
+Varianten kommen aus `metrics.compare_to_base(pred, models, cluster=c)` auf den Dateien `cmp_neu_*`, `seed1_*` und
+`seed2_*` für `c` in `None`, `'tourney_week'` und `'player_week'`. Mit einem neuen Backtest erscheint die Block-KI
 direkt: `python -m src.evaluation.backtest ... --cluster tourney_week` (Standard), `--cluster none` für die alte.
 
 ## Laufzeit und Speicher
