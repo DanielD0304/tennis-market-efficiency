@@ -23,9 +23,9 @@ tennis_transformer/
 │   ├── evaluation/          # Walk-forward-Backtest, Metriken gegen den Markt, Venues, Wett-Simulation, Timing
 │   ├── odds/                # Polymarket-/Kalshi-Historie laden und lesen, Matching, Report
 │   └── sources/             # Sackmann-Archiv, tennis-data.co.uk, ESPN + Zusammenführung
-├── betscraper/              # Django-App: Quoten scrapen & Value Bets anzeigen
+├── dashboard/               # Django-App: Vorhersage, Quoten scrapen & Value Bets anzeigen
 │   ├── scraper/sites.py     # Seiten-Konfiguration (Tipico, bwin) + Playwright-Scraper
-│   ├── dataProcessing/      # Buchmacher-Marge, Value-Bet-Berechnung
+│   ├── data_processing/     # Quoten zusammenführen (TennisMatch), Value Bets, Predictor-Cache
 │   └── manage.py
 ├── requirements.txt
 └── README.md
@@ -50,7 +50,7 @@ vulture src vulture_whitelist.py --min-confidence 80   # toter Code; bewusst beh
 
 ### 1. Web-Interface
 ```bash
-cd betscraper
+cd dashboard
 python manage.py runserver
 ```
 Dann http://127.0.0.1:8000/ öffnen. Unter **Vorhersage** zwei Spieler wählen (Autovervollständigung,
@@ -61,7 +61,7 @@ die Siegwahrscheinlichkeit des Live-Modells (`config.live_model`, Standard `gbdt
 die letzten Matches beider Spieler. Bei Tippfehlern gibt es Namensvorschläge. Voraussetzung ist ein
 trainiertes Modell unter `models/gbdt_<tour>.pkl` (`python -m src.models.gbdt --tour atp`, ebenso `--tour wta`).
 
-### 2. Live Value Bets (betscraper)
+### 2. Live Value Bets (Dashboard)
 Der Scraper holt die aktuellen Tennis-Quoten von Tipico und bwin, nimmt pro Match die beste Quote,
 lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt
 alle Tipps mit `Wahrscheinlichkeit × Quote > Mindest-EV` an.
@@ -69,7 +69,7 @@ alle Tipps mit `Wahrscheinlichkeit × Quote > Mindest-EV` an.
 ```bash
 pip install playwright           # seit #94 nicht mehr in requirements.txt
 playwright install chromium
-cd betscraper
+cd dashboard
 python manage.py runserver
 ```
 Dann http://127.0.0.1:8000/scraper/tennis/ öffnen (Untergrund und Mindest-EV sind wählbar;
@@ -80,7 +80,8 @@ Hinweise:
 - Die Spieler-Historien kommen aus `data/matches.csv` (siehe „Datenquellen“), inklusive aller
   bereits gespielten Runden eines laufenden Turniers.
 - ATP- und WTA-Hauptturniere werden erkannt; Challenger, ITF und Doppel bekommen keine Vorhersage.
-- Die alte Fußball-Ansicht (1X2-Quoten + Marge) gibt es weiter unter `/scraper/scrape-odds/`.
+- Die alte Fußball-Ansicht (`/scraper/scrape-odds/`) ist seit #92 entfernt. Das Dashboard hieß bis #92 `betscraper/`
+  (Unterordner `dataProcessing/`, `dataDisplay/`).
 
 ## Features
 

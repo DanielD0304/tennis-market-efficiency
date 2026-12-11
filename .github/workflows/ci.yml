@@ -22,13 +22,13 @@ jobs:
           pip install -r requirements.txt pytest vulture
 
       - name: Syntax-Check
-        run: python -m compileall -q src betscraper
+        run: python -m compileall -q src dashboard
 
       - name: Toter Code (vulture, Whitelist mit Begründung in vulture_whitelist.py)
         run: vulture src vulture_whitelist.py --min-confidence 80
 
       - name: Django-Check
-        working-directory: betscraper
+        working-directory: dashboard
         run: python manage.py check
 
       - name: Tests

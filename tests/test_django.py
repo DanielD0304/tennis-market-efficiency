@@ -75,16 +75,6 @@ def test_tennis_page_without_model_still_shows_odds(client, monkeypatch):
     assert len(r.context['matches']) == 1
 
 
-def test_football_page(client, monkeypatch):
-    events = [(["Bayern", "Dortmund"], [1.5, 4.0, 5.0], "tipico")]
-    monkeypatch.setattr(views, "scrape_all_sites", lambda sites, n_outcomes: events)
-
-    r = client.get("/scraper/scrape-odds/")
-
-    assert r.status_code == 200
-    assert "Bayern - Dortmund" in r.context['results']
-
-
 class FakeMatchPredictor:
     players = {("medvedev", "d"): "Medvedev D.", ("struff", "j"): "Struff J.L."}
 
@@ -181,3 +171,11 @@ def test_paper_page_is_gone(client, monkeypatch):
     assert client.get("/scraper/paper/").status_code == 404
     html = client.get("/").content.decode()
     assert "Paper-Trading" not in html and "/scraper/paper/" not in html
+
+
+def test_soccer_view_is_gone(client, monkeypatch):
+    """Die Fußball-Ansicht ist seit #92 entfernt: keine Seite, kein Link in der Navigation."""
+    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+    assert client.get("/scraper/scrape-odds/").status_code == 404
+    html = client.get("/").content.decode()
+    assert "Fußball" not in html and "/scraper/scrape-odds/" not in html
