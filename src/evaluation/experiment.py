@@ -8,8 +8,8 @@ Annahmeregel, Eintrag ins Log.
     python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
 
 Ablauf je Tour: Walk-forward über das Fenster (Standard DEV) mit 'market', 'gbdt' und den Varianten, Tabelle von
-metrics.compare_to_base (gepaarter Bootstrap auf derselben Stichprobe), Entscheidung nach decide(), je Variante eine
-Zeile in docs/experiments/log.csv. Die Tabelle in docs/EXPERIMENTS.md zwischen den LOG_MARKERS wird aus der CSV neu
+metrics.compare_to_base (gepaarter Block-Bootstrap über Turnier × Woche auf derselben Stichprobe, #85; --cluster none
+für den naiven), Entscheidung nach decide(), je Variante eine Zeile in docs/experiments/log.csv. Die Tabelle in docs/EXPERIMENTS.md zwischen den LOG_MARKERS wird aus der CSV neu
 erzeugt.
 
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
@@ -149,7 +149,7 @@ def table_cache_key(tour, first_year, last_year, mask, matches_path=None):
 
 
 def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, cache_key=None, n_boot=2000, seed=0,
-             log=print):
+             log=print, cluster=metrics.DEFAULT_CLUSTER):
     """
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
@@ -163,7 +163,7 @@ def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, c
         shared.cache_key, shared.log = cache_key, log
     matches = prepare_matches(df)
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
-    table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed)
+    table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed, cluster=cluster)
     return predictions, table, predictors
 
 
@@ -280,6 +280,9 @@ def parse_args(argv=None):
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start)
     ap.add_argument('--bootstrap', type=int, default=2000)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--cluster', default=metrics.DEFAULT_CLUSTER, choices=[*metrics.CLUSTERS, 'none'],
+                    help="Cluster für die Bootstrap-KI (#85): tourney_week (Standard), player_week oder none (naiv, wie "
+                         "vor #85). Abweichungen vom Standard stehen in der Notiz der Log-Zeile")
     ap.add_argument('--refresh', action='store_true', help="data/matches.csv vorher aktualisieren")
     ap.add_argument('--no-cache', action='store_true', help="Feature-Tabelle nicht aus dem Cache laden/speichern")
     ap.add_argument('--no-log', action='store_true', help="Nichts ins Log schreiben (Probelauf)")
@@ -319,6 +322,8 @@ def main(argv=None):
         notes.append('Maske ' + ','.join(f"{k}={v:g}" for k, v in args.mask.items()))
     if args.overrides:
         notes.append('--params ' + ' '.join(args.params))
+    if args.cluster != metrics.DEFAULT_CLUSTER:
+        notes.append(f"KI {'naiv' if args.cluster == 'none' else args.cluster}")
     if args.gbdt_refit != DECISION_REFIT:
         print(f"Refit {args.gbdt_refit}: Vorlauf, die Entscheidung fällt mit --gbdt-refit {DECISION_REFIT}.")
 
@@ -331,7 +336,8 @@ def main(argv=None):
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask)
         df = df_all[df_all['tour'] == tour].reset_index(drop=True)
         _, table, _ = run_tour(df, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
-                               mask=args.mask, cache_key=key, n_boot=args.bootstrap, seed=args.seed)
+                               mask=args.mask, cache_key=key, n_boot=args.bootstrap, seed=args.seed,
+                               cluster=args.cluster)
         cpu, wall = time.process_time() - c0, time.time() - t0
         print("\n=== Varianten gegen gbdt (negativ = besser als gbdt) ===")
         print(_fmt(table))

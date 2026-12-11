@@ -138,7 +138,7 @@ def split_by_coverage(predictions, models, min_share=0.9):
     return full, [m for m in models if m not in full]
 
 
-def _compare(predictions, models, n_boot, seed, log, title):
+def _compare(predictions, models, n_boot, seed, log, title, cluster=metrics.DEFAULT_CLUSTER):
     sample = metrics.common_sample(predictions, models)
     log(f"\n=== {title}: {len(sample)} Matches mit scharfem Marktpreis (Pinnacle, sonst Betfair Exchange) "
         f"und Vorhersage von {', '.join(models)} ===")
@@ -148,8 +148,8 @@ def _compare(predictions, models, n_boot, seed, log, title):
     log("Marktquelle: " + ", ".join(f"{k} {v}" for k, v in by_source.items()))
     log("\n--- Metriken pro Modell und Jahr (gleiche Stichprobe) ---")
     log(_fmt(metrics.metric_table(predictions, models)))
-    sig = metrics.significance_vs_market(predictions, models, n_boot=n_boot, seed=seed)
-    log("\n--- Log-Loss-Differenz gegen den Markt (negativ = besser als der Markt) ---")
+    sig = metrics.significance_vs_market(predictions, models, n_boot=n_boot, seed=seed, cluster=cluster)
+    log(f"\n--- Log-Loss-Differenz gegen den Markt (negativ = besser als der Markt, KI {_ci_label(cluster)}) ---")
     log(_fmt(sig))
     for m in models:
         if m != 'market':
@@ -157,8 +157,12 @@ def _compare(predictions, models, n_boot, seed, log, title):
     return sig
 
 
+def _ci_label(cluster):
+    return 'naiv je Match' if cluster in (None, 'none', 'match') else f'Block-Bootstrap {cluster}'
+
+
 def report(predictions, models, bet_model=None, venues=None, staking=None, n_boot=2000, seed=0, log=print,
-           predictors=None):
+           predictors=None, cluster=metrics.DEFAULT_CLUSTER):
     n_total = int((predictions['status'] != 'W/O').sum())
     has_market = predictions['market_source'].isin(metrics.SHARP_SOURCES).any()
     go = []
@@ -175,24 +179,25 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
             log(_fmt(metrics.metric_table(predictions, group, sources=None)))
             ref = 'elo2' if 'elo2' in group else group[0]
             sig = metrics.significance_vs_market(predictions, group, n_boot=n_boot, seed=seed, ref_model=ref,
-                                                 sources=None)
+                                                 sources=None, cluster=cluster)
             log(f"\n--- Log-Loss-Differenz gegen {ref} (negativ = besser als {ref}) ---")
             log(_fmt(sig))
     else:
         full, partial = split_by_coverage(predictions, models)
-        sig = _compare(predictions, full, n_boot, seed, log, "Hauptstichprobe")
+        sig = _compare(predictions, full, n_boot, seed, log, "Hauptstichprobe", cluster)
         if sig is not None:
             go += [m for m in full if m != 'market' and metrics.go_no_go(sig, m)]
         if partial:
             sig_p = _compare(predictions, full + partial, n_boot, seed, log,
-                             f"Teilstichprobe mit {', '.join(partial)}")
+                             f"Teilstichprobe mit {', '.join(partial)}", cluster)
             if sig_p is not None:
                 go += [m for m in partial if metrics.go_no_go(sig_p, m)]
         if go:
             for m in go:
                 group = full + (partial if m in partial else [])
                 log(f"\n=== {m} schlägt den Markt signifikant: Segmente (Log-Loss-Differenz gegen den Markt) ===")
-                log(_fmt(metrics.segment_table(predictions, m, group, n_boot=min(n_boot, 500), seed=seed)))
+                log(_fmt(metrics.segment_table(predictions, m, group, n_boot=min(n_boot, 500), seed=seed,
+                                               cluster=cluster)))
         else:
             log("\nKein Modell senkt den Log Loss des Markts signifikant (alle NO-GO).")
 
@@ -243,6 +248,9 @@ def main(argv=None):
     ap.add_argument('--kelly-cap', type=float, default=0.02)
     ap.add_argument('--bootstrap', type=int, default=2000)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--cluster', default=metrics.DEFAULT_CLUSTER, choices=[*metrics.CLUSTERS, 'none'],
+                    help="Cluster für Bootstrap-KI und DM-Test (#85): tourney_week (Standard), player_week oder none "
+                         "(jedes Match einzeln, wie vor #85)")
     ap.add_argument('--out', default=PREDICTIONS_PATH)
     ap.add_argument('--tour', default='all', help="atp | wta | all (jede Tour getrennt)")
     ap.add_argument('--level', default='main', help="main | challenger | itf | all (kommagetrennt), filtert die "
@@ -264,11 +272,11 @@ def main(argv=None):
         if variants and 'gbdt' in names:
             print("\n=== gbdt-Varianten gegen gbdt (alle Level, negativ = besser als gbdt) ===")
             print(_fmt(metrics.compare_to_base(predictions, ['gbdt'] + variants, n_boot=args.bootstrap,
-                                               seed=args.seed)))
+                                               seed=args.seed, cluster=args.cluster)))
         predictions = filter_levels(predictions, args.level.split(','))
         print(f"Ausgewertet: Level {args.level}, {len(predictions)} Matches")
         report(predictions, names, bet_model=args.bet_model, venues=venues, staking=staking,
-               n_boot=args.bootstrap, seed=args.seed, predictors=predictors)
+               n_boot=args.bootstrap, seed=args.seed, predictors=predictors, cluster=args.cluster)
         results.append(predictions)
     predictions = pd.concat(results, ignore_index=True)
     print(f"Vorhersagen gespeichert: {save(predictions, args.out)} ({len(predictions)} Matches)")
