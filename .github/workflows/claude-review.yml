@@ -1,0 +1,76 @@
+name: Claude-Review
+
+# Automatisches Review jedes PRs gegen main. Claude liest den Diff, prüft ihn gegen die festen Regeln aus
+# CLAUDE.md und kommentiert im PR. Es ändert keinen Code und pusht nichts.
+#
+# Braucht ein Repo-Secret: ANTHROPIC_API_KEY (API-Schlüssel) oder CLAUDE_CODE_OAUTH_TOKEN (Abo, über
+# `claude setup-token` oder `/install-github-app`). Ohne Secret wird der Schritt übersprungen, der Check
+# bleibt grün.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    env:
+      HAS_SECRET: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - name: Hinweis bei fehlendem Secret
+        if: env.HAS_SECRET != 'true'
+        run: echo "::notice::Kein ANTHROPIC_API_KEY oder CLAUDE_CODE_OAUTH_TOKEN gesetzt, Review übersprungen."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_SECRET == 'true'
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_SECRET == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Du reviewst einen Pull Request in einem Repo zur Prognose von Tennis-Matches, gemessen am Markt
+            (Gap = Log Loss Modell minus Log Loss Markt). Der PR-Branch ist ausgecheckt. Lies zuerst CLAUDE.md
+            und den Diff (`gh pr diff`, `gh pr view`). Daten (`data/`, `models/`) gibt es hier nicht, also nichts
+            ausführen, nur lesen.
+
+            Prüfe vor allem diese Regeln aus CLAUDE.md:
+            1. Kein Blick in die Zukunft: Features, Elo und Fits dürfen nur Matches vor dem vorhergesagten Match
+               sehen. Die Leakage-Asserts in `src/evaluation/backtest.py` und `src/evaluation/predictors.py` und
+               die Tests in `tests/test_features.py` bleiben. Neue Feature-Gruppen brauchen denselben Test.
+            2. Nicht auf dem Holdout (2025–2026) abstimmen. Entscheidungen fallen auf 2021–2024.
+            3. Regeln (Annahmeregel, Go/No-Go, Schwellen) werden nicht nach dem Ergebnis geändert, sondern vorher
+               in `docs/ROADMAP.md` unter „Entscheidungen" eingetragen.
+            4. Keine Daten im Repo. Tests arbeiten mit erfundenen Zeilen.
+            5. Zahlen in README und Doku kommen aus `docs/BASELINE.md` oder dem Experiment-Log, mit Datum und Befehl.
+            6. Wetten sind eingefroren: Collector, Odds API, Soft-Books, `src/paper/` und `scripts/windows/` kommen
+               nicht zurück nach main. Keine Loops, Collector oder geplanten Aufgaben.
+            7. Ändert der PR etwas, das den Log Loss ändern kann, gehört eine Messung nach `docs/EXPERIMENTS.md`
+               dazu (auch ein negatives Ergebnis), und die Messwerte stehen in der PR-Beschreibung.
+            8. Tests zu neuem Code, Doku nachgezogen (`docs/DETAILS.md`, bei Kennzahlen `docs/BASELINE.md`).
+
+            Achte außerdem auf echte Fehler: falsche Logik, Off-by-one bei Datumsgrenzen, pandas-Fallen
+            (Index-Ausrichtung, stille NaN, Kopie vs. View), falsche Wahrscheinlichkeiten oder Vorzeichen beim Gap.
+
+            Meld nur Funde, die du im Code belegen kannst. Keine Stilfragen, kein Lob, keine Zusammenfassung des
+            Diffs. Konkrete Stellen mit `mcp__github_inline_comment__create_inline_comment` (mit `confirmed: true`)
+            kommentieren. Zum Schluss genau einen Kommentar mit `gh pr comment`: kurze Liste der Funde nach
+            Schwere, oder „Keine Funde" mit einem Satz, was geprüft wurde. Schreib auf Deutsch.
+          claude_args: |
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
