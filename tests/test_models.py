@@ -2,8 +2,6 @@
 Tests für die Modell-Leiter (Phase 3): Elo2, LightGBM-Predictor, Kalibrierung (Platt, Isotonic),
 Stacking mit dem Markt. Synthetische Daten, kein Netzwerk, keine trainierten Modelle.
 """
-import math
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -91,14 +89,6 @@ def test_elo2_features_before_match_and_walkover():
     assert third['elo2_p_winner'] == pytest.approx(expected(third['winner_elo2_mix'], third['loser_elo2_mix']))
 
 
-def test_elo2_predictor_in_backtest():
-    m = prepare_matches(synthetic_matches(years=(2019, 2020), per_month=30))
-    preds = backtest.walk_forward(m, make_predictors(['market', 'elo', 'elo2']), 2020, 2020, log=lambda *a: None)
-    assert preds['p_elo2'].notna().all()
-    ll = metrics.log_loss(preds['label'], preds['p_elo2'])
-    assert ll < math.log(2)  # lernt aus den festen Spielerstärken etwas
-
-
 # ------------------------------------------------------------ Kalibrierung
 
 @pytest.mark.parametrize('cls', [Platt, Isotonic])
@@ -122,16 +112,29 @@ def gbdt_run():
     raw = synthetic_matches(years=(2017, 2018, 2019, 2020), per_month=40, n_players=30)
     m = prepare_matches(raw)
     preds = make_predictors(['market', 'elo2', 'gbdt', 'stack', 'stack_bands'], gbdt_refit='year')
-    gbdt = next(p for p in preds if p.name == 'gbdt')
+    gbdt = _pred(preds, 'gbdt')
     gbdt.min_train = 500
     gbdt.params.max_rounds = 200
     out = backtest.walk_forward(m, preds, 2020, 2020, log=lambda *a: None, warmup=1)
     return m, preds, out
 
 
+def _pred(preds, name):
+    return next(p for p in preds if p.name == name)
+
+
+@pytest.fixture(scope="module")
+def gbdt_history():
+    """Feature-Tabelle 2018-2020 für die direkten fit_on_history-Tests (nur gelesen, nie verändert)."""
+    pytest.importorskip('lightgbm')
+    from src.models.gbdt import gbdt_table
+    table = gbdt_table(prepare_matches(synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30)))
+    return table, table['label'].to_numpy(float), table['date']
+
+
 def test_gbdt_no_leakage(gbdt_run):
     m, preds, out = gbdt_run
-    gbdt = next(p for p in preds if p.name == 'gbdt')
+    gbdt = _pred(preds, 'gbdt')
     # Jährlich neu gefittet (2019 Warm-up, 2020), Training immer vor dem Jahr
     assert [f['period'] for f in gbdt.fits] == ['2019', '2020']
     for f in gbdt.fits:
@@ -146,7 +149,7 @@ def test_gbdt_no_leakage(gbdt_run):
 def test_gbdt_predictions_symmetric():
     """Gleiche Matches mit anderer A/B-Zuordnung: p_gbdt dreht sich exakt um."""
     pytest.importorskip('lightgbm')
-    from src.models.gbdt import GBDTParams, GBDTPredictor
+    from src.models.gbdt import GBDTParams, GBDTPredictor, swap
 
     raw = synthetic_matches(years=(2018, 2019, 2020), per_month=30, n_players=30)
     results = []
@@ -162,20 +165,16 @@ def test_gbdt_predictions_symmetric():
     assert flipped.any() and (~flipped).any()
     # Das Modell selbst unterscheidet sich je Seed (andere Trainingszeilen); exakt prüfen wir die Symmetrie
     # eines Modells: Spiegeln der Features dreht p um
-    from src.models.gbdt import swap
     model = p.model
     X = p.table.loc[window['match_id']]
     np.testing.assert_allclose(model.predict(swap(X)), 1 - model.predict(X), atol=1e-9)
     assert np.corrcoef(a['p'][flipped], 1 - b['p'][flipped])[0, 1] > 0.9
 
 
-def test_gbdt_refit_all_uses_validation_window():
+def test_gbdt_refit_all_uses_validation_window(gbdt_history):
     """refit_all: Die Bäume sehen auch das Validierungsfenster, der Kalibrator bleibt der aus dem ersten Schritt."""
-    pytest.importorskip('lightgbm')
-    from src.models.gbdt import GBDTParams, fit_on_history, gbdt_table
-    m = prepare_matches(synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30))
-    table = gbdt_table(m)
-    y, dates = table['label'].to_numpy(float), table['date']
+    from src.models.gbdt import GBDTParams, fit_on_history, swap
+    table, y, dates = gbdt_history
     params = GBDTParams(max_rounds=100, min_data_in_leaf=20)
     base = fit_on_history(table, y, dates, params, refit_all=False)
     full = fit_on_history(table, y, dates, params)
@@ -187,22 +186,19 @@ def test_gbdt_refit_all_uses_validation_window():
     q = np.linspace(0.05, 0.95, 7)
     np.testing.assert_allclose(full.calibrator.predict(q), base.calibrator.predict(q))
     p = full.predict(table)
-    np.testing.assert_allclose(p, 1 - full.predict(swap_ab(table)), atol=1e-9)
+    np.testing.assert_allclose(p, 1 - full.predict(swap(table)), atol=1e-9)
 
 
-def test_gbdt_time_weights_and_seeds(tmp_path):
-    """Zeitgewichte halbieren sich je Halbwertszeit; mehrere Seeds werden gemittelt und überleben save/load."""
-    pytest.importorskip('lightgbm')
-    from src.models.gbdt import GBDTModel, GBDTParams, fit_on_history, gbdt_table
+def test_gbdt_time_weights_and_seeds(tmp_path, gbdt_history):
+    """Zeitgewichte halbieren sich je Halbwertszeit; mehrere Seeds gemittelt; 1 und 3 Seeds überleben save/load."""
+    from src.models.gbdt import GBDTModel, GBDTParams, fit_on_history, swap
     model = GBDTModel(half_life_years=2)
     ref = pd.Timestamp('2020-01-01')
     w = model._weights(pd.Series([ref, ref - pd.Timedelta(days=730.5), ref - pd.Timedelta(days=1461)]), ref)
     np.testing.assert_allclose(w, [1, 0.5, 0.25] * 2, atol=1e-3)  # das Alter zählt in ganzen Tagen
     assert GBDTModel()._weights(pd.Series([ref]), ref) is None
 
-    m = prepare_matches(synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30))
-    table = gbdt_table(m)
-    y, dates = table['label'].to_numpy(float), table['date']
+    table, y, dates = gbdt_history
     params = GBDTParams(max_rounds=60, min_data_in_leaf=20)
     one = fit_on_history(table, y, dates, params)
     weighted = fit_on_history(table, y, dates, params, half_life_years=1)
@@ -217,35 +213,20 @@ def test_gbdt_time_weights_and_seeds(tmp_path):
     np.testing.assert_allclose(singles[0], one.predict_raw(table))  # Seed 0 = das einzelne Modell
     assert not np.allclose(singles[0], singles[1])
     np.testing.assert_allclose(three.predict_raw(table), np.mean(singles, axis=0))
-    np.testing.assert_allclose(three.predict(table), 1 - three.predict(swap_ab(table)), atol=1e-9)
-    path = tmp_path / 'gbdt.pkl'
-    three.save(str(path))
-    loaded = GBDTModel.load(str(path))
-    assert loaded.n_seeds == 3 and len(loaded.boosters) == 3
-    np.testing.assert_allclose(loaded.predict(table), three.predict(table))
-
-
-def swap_ab(table):
-    from src.models.gbdt import swap
-    return swap(table)
+    np.testing.assert_allclose(three.predict(table), 1 - three.predict(swap(table)), atol=1e-9)
+    for model, n in ((one, 1), (three, 3)):
+        path = tmp_path / f'gbdt_{n}.pkl'
+        model.save(str(path))
+        loaded = GBDTModel.load(str(path))
+        assert loaded.n_seeds == n and len(loaded.boosters) == n
+        np.testing.assert_allclose(loaded.predict(table), model.predict(table))
 
 
 def test_gbdt_feature_importance(gbdt_run):
     _, preds, _ = gbdt_run
-    imp = next(p for p in preds if p.name == 'gbdt').importance()
+    imp = _pred(preds, 'gbdt').importance()
     assert imp.sum() == pytest.approx(1.0)
     assert imp.index[0].startswith(('elo', 'win_rate', 'log_rank', 'surface_win_rate'))
-
-
-def test_gbdt_save_load(tmp_path, gbdt_run):
-    from src.models.gbdt import GBDTModel
-    _, preds, _ = gbdt_run
-    gbdt = next(p for p in preds if p.name == 'gbdt')
-    path = tmp_path / 'gbdt_atp.pkl'
-    gbdt.model.save(str(path))
-    loaded = GBDTModel.load(str(path))
-    X = gbdt.table.head(50)
-    np.testing.assert_allclose(loaded.predict(X), gbdt.model.predict(X))
 
 
 # ------------------------------------------------------------------ Stacking
@@ -279,7 +260,7 @@ def test_stack_learns_weights_and_is_symmetric():
 def test_stack_falls_back_to_market_and_no_leakage(gbdt_run):
     from src.models.stack import StackPredictor
     m, preds, out = gbdt_run
-    stack = next(p for p in preds if p.name == 'stack')
+    stack = _pred(preds, 'stack')
     assert stack.bases == ('elo2', 'gbdt') and stack.coef is not None
     assert out['p_stack'].notna().mean() > 0.95
     s = StackPredictor()
@@ -295,11 +276,11 @@ def test_stack_falls_back_to_market_and_no_leakage(gbdt_run):
 def test_report_with_ladder(gbdt_run):
     _, preds, out = gbdt_run
     lines = []
-    grid = backtest.report(out, [p.name for p in preds], n_boot=50, log=lines.append, predictors=preds)
+    grid = backtest.report(out, [p.name for p in preds], n_boot=20, log=lines.append, predictors=preds)
     text = "\n".join(lines)
     assert 'Go/No-Go stack' in text and 'Feature-Importance gbdt' in text and 'Gewichte stack' in text
     assert set(grid['venue']) <= {'pinnacle', 'betfair', 'bet365_de'}
-    seg = metrics.segment_table(out, 'stack', ['market', 'elo2', 'gbdt', 'stack'], n_boot=50, min_n=50)
+    seg = metrics.segment_table(out, 'stack', ['market', 'elo2', 'gbdt', 'stack'], n_boot=20, min_n=50)
     assert set(seg['segment']) >= {'Quotenbereich', 'Untergrund'}
 
 

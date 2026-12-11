@@ -1,22 +1,18 @@
 """Challenger/ITF-Matchdaten: Level aus den Sackmann-Dateien, Filter, Märkte als Ergebnisquelle (ohne Netz)."""
-import csv
-
 import pandas as pd
+import pytest
 
 from src.evaluation import backtest
 from src.evaluation.predictors import prepare_matches
 from src.sources import build, markets, sackmann
+from tests._rows import match_row, write_csv
 
 HEADER = ['tourney_id', 'tourney_name', 'surface', 'tourney_level', 'tourney_date', 'match_num', 'round',
           'winner_name', 'loser_name', 'score']
 
 
 def _write(path, rows):
-    with open(path, 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=HEADER)
-        w.writeheader()
-        for r in rows:
-            w.writerow(r)
+    write_csv(path, rows, HEADER)
 
 
 def _row(level, name, w, l, day='20250106', num=1, rnd='R32'):
@@ -24,20 +20,22 @@ def _row(level, name, w, l, day='20250106', num=1, rnd='R32'):
             'tourney_date': day, 'match_num': num, 'round': rnd, 'winner_name': w, 'loser_name': l, 'score': '6-3 6-4'}
 
 
-def test_level_of_codes():
-    assert sackmann.level_of('main', 'G') == 'main'
-    assert sackmann.level_of('qual_chall', 'C') == 'challenger'
-    assert sackmann.level_of('qual_chall', 'A') == 'main'  # Qualifikation der Haupttour
-    assert sackmann.level_of('futures', '15') == 'itf'
-    assert sackmann.level_of('qual_itf', 'C') == 'challenger'  # WTA 125
-    assert sackmann.level_of('qual_itf', '35') == 'itf'
-    assert sackmann.level_of('qual_itf', 'PM') == 'main'
+@pytest.mark.parametrize('kind, code, level', [
+    ('main', 'G', 'main'), ('qual_chall', 'C', 'challenger'),
+    pytest.param('qual_chall', 'A', 'main', id='Qualifikation der Haupttour'),
+    ('futures', '15', 'itf'), pytest.param('qual_itf', 'C', 'challenger', id='WTA 125'),
+    ('qual_itf', '35', 'itf'), ('qual_itf', 'PM', 'main'),
+])
+def test_level_of_codes(kind, code, level):
+    assert sackmann.level_of(kind, code) == level
 
 
-def test_kinds_for_levels():
-    assert sackmann.kinds(('main',), 'atp') == ['main', 'qual_chall']
-    assert sackmann.kinds(('itf',), 'atp') == ['futures']
-    assert sackmann.kinds(('challenger', 'itf'), 'wta') == ['qual_itf']
+@pytest.mark.parametrize('levels, tour, kinds', [
+    (('main',), 'atp', ['main', 'qual_chall']), (('itf',), 'atp', ['futures']),
+    (('challenger', 'itf'), 'wta', ['qual_itf']),
+])
+def test_kinds_for_levels(levels, tour, kinds):
+    assert sackmann.kinds(levels, tour) == kinds
 
 
 def test_load_filters_levels(tmp_path, monkeypatch):
@@ -56,11 +54,10 @@ def test_load_filters_levels(tmp_path, monkeypatch):
     assert {r['winner_name'] for r in main} == {'A One', 'E Five'}
 
 
-def test_backtest_level_filter():
+@pytest.mark.parametrize('levels, x', [(['challenger', 'itf'], [1, 2]), (['all'], [0, 1, 2, 3]), (None, [0, 1, 2, 3])])
+def test_backtest_level_filter(levels, x):
     df = pd.DataFrame({'level': ['main', 'challenger', 'itf', 'main'], 'x': range(4)})
-    assert list(backtest.filter_levels(df, ['challenger', 'itf'])['x']) == [1, 2]
-    assert len(backtest.filter_levels(df, ['all'])) == 4
-    assert len(backtest.filter_levels(df, None)) == 4
+    assert list(backtest.filter_levels(df, levels)['x']) == x
 
 
 def _history(rows):
@@ -85,15 +82,13 @@ def test_market_rows_from_resolution():
 
 
 def _sack(w, l, day, level='challenger', tid='T1'):
-    return {'tour': 'atp', 'level': level, 'tourney_id': tid, 'tourney_name': 'Lima Challenger', 'surface': 'Clay',
-            'tourney_level': 'C', 'tourney_date': day, 'match_date': day, 'match_num': 1, 'round': 'R32',
-            'winner_name': w, 'loser_name': l, 'score': '6-1 6-1', 'status': 'completed', 'source': 'sackmann'}
+    return match_row('sackmann', w, l, day, tid, 'Lima Challenger', level=level, surface='Clay', tourney_level='C',
+                     match_num=1, round='R32', score='6-1 6-1')
 
 
 def _market(w, l, day, source, level='challenger'):
-    return {'tour': 'atp', 'level': level, 'tourney_id': f'{source}-x', 'tourney_name': 'Lima', 'tourney_level': 'C',
-            'tourney_date': day, 'match_date': day, 'round': '', 'best_of': 3, 'winner_name': w, 'loser_name': l,
-            'score': '', 'status': 'completed', 'source': source}
+    return match_row(source, w, l, day, f'{source}-x', 'Lima', level=level, tourney_level='C', round='', best_of=3,
+                     score='')
 
 
 def test_build_uses_markets_after_sackmann_and_detects_duplicates():
@@ -165,11 +160,10 @@ def test_level_keeps_kalshi_and_uses_calendar_week():
     assert level['Ivy Iota'] == 'challenger'  # September: Challenger
 
 
-def test_level_from_name_markers():
-    assert build.level_from_name('ATP Challenger Ningbo') == 'challenger'
-    assert build.level_from_name('Guangzhou Huangpu CH') == 'challenger'
-    assert build.level_from_name('WTA 125K Queretaro') == 'challenger'
-    assert build.level_from_name('ITF M25 Ueberlingen Men') == 'itf'
-    assert build.level_from_name('W35 Monastir') == 'itf'
-    assert build.level_from_name('WTA Pan Pacific Open') == 'main'
-    assert build.level_from_name('Guangzhou Open') is None
+@pytest.mark.parametrize('name, level', [
+    ('ATP Challenger Ningbo', 'challenger'), ('Guangzhou Huangpu CH', 'challenger'),
+    ('WTA 125K Queretaro', 'challenger'), ('ITF M25 Ueberlingen Men', 'itf'), ('W35 Monastir', 'itf'),
+    ('WTA Pan Pacific Open', 'main'), ('Guangzhou Open', None),
+])
+def test_level_from_name_markers(name, level):
+    assert build.level_from_name(name) == level

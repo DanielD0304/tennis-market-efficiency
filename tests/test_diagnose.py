@@ -29,7 +29,7 @@ def test_activity_counts_only_earlier_days():
     assert act.loc[1, 'rest_days'] == pytest.approx(1)  # nur A bekannt
 
 
-def _predictions(n=3000, seed=0, shift=0.0):
+def _predictions(n=3000, seed=0):
     rng = np.random.default_rng(seed)
     p_true = rng.uniform(0.1, 0.9, n)
     label = (rng.random(n) < p_true).astype(int)
@@ -42,11 +42,17 @@ def _predictions(n=3000, seed=0, shift=0.0):
         'round': rng.choice(['R32', 'QF', 'F'], n), 'tourney_level': rng.choice(['A', 'M', 'G'], n),
         'surface': 'Hard', 'tourney_name': 'Open', 'player_a': 'A', 'player_b': 'B', 'label': label,
         'rank_a': 10, 'rank_b': 20, 'p_market': p_true,
-        'p_gbdt': np.clip(p_true + noise + shift, 0.02, 0.98)})
+        'p_gbdt': np.clip(p_true + noise, 0.02, 0.98)})
 
 
-def test_cut_table_shares_and_gap():
-    s = diagnose.sample(_predictions(), 'gbdt')
+@pytest.fixture(scope='module')
+def preds():
+    """3000 erfundene Vorhersagen; diagnose.sample und report arbeiten auf Kopien."""
+    return _predictions()
+
+
+def test_cut_table_shares_and_gap(preds):
+    s = diagnose.sample(preds, 'gbdt')
     assert set(s['level']) == {'main'} and (s['status'] != 'W/O').all()
     assert s['gap'].mean() > 0  # verrauschtes Modell ist schlechter als der wahre Markt
     for col, edges in diagnose.CUTS.values():
@@ -79,12 +85,11 @@ def test_platt_slope_and_top_losses():
     assert top['Flags'].str.contains('Karriere < 10').all()
 
 
-def test_compare_and_report(tmp_path):
-    preds = _predictions()
+def test_compare_and_report(tmp_path, preds):
     s = diagnose.sample(preds, 'gbdt')
     same = diagnose.compare_cuts(s, s, 'round', None)
     assert np.allclose(same['Differenz'], 0)
-    better = diagnose.sample(_predictions(shift=0.0).assign(p_gbdt=lambda d: d['p_market']), 'gbdt')
+    better = diagnose.sample(preds.assign(p_gbdt=preds['p_market']), 'gbdt')
     diff = diagnose.compare_cuts(s, better, 'round', None)
     assert (diff['Differenz'] > 0).all()
 

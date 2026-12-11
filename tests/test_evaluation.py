@@ -53,7 +53,7 @@ def matches():
 
 @pytest.fixture(scope="module")
 def predictions(matches):
-    preds = make_predictors(['market', 'rank', 'elo', 'blend'])
+    preds = make_predictors(['market', 'rank', 'elo', 'blend', 'elo2'])
     return backtest.walk_forward(matches, preds, 2020, 2021, log=lambda *a: None)
 
 
@@ -227,6 +227,9 @@ def test_predictions_frame(predictions):
     total = table[table['year'] == 'Gesamt'].set_index('model')['log_loss']
     assert total['market'] < total['rank'] and total['market'] < total['elo']
     assert total['blend'] <= total['elo']
+    # Elo2 im Walk-forward: immer ein p und lernt aus den festen Spielerstärken etwas
+    assert predictions['p_elo2'].notna().all()
+    assert metrics.log_loss(predictions['label'], predictions['p_elo2']) < math.log(2)
 
 
 def test_save_parquet(predictions, tmp_path):
@@ -242,22 +245,19 @@ def test_blend_falls_back_to_market(matches):
     np.testing.assert_allclose(blend.predict(window), 0.6)
 
 
-def test_unknown_model():
+@pytest.mark.parametrize('models', [['market', 'xgboost'], ['market', 'blend_transformer'],
+                                    ['market', 'stack'],              # ohne Basismodell
+                                    ['market', 'elo2', 'stack_tf']])  # Transformer gibt es nicht mehr
+def test_unknown_model(models):
     with pytest.raises(ValueError):
-        make_predictors(['market', 'xgboost'])
-    with pytest.raises(ValueError):
-        make_predictors(['market', 'blend_transformer'])
-    with pytest.raises(ValueError):
-        make_predictors(['market', 'stack'])  # ohne Basismodell
-    with pytest.raises(ValueError):
-        make_predictors(['market', 'elo2', 'stack_tf'])  # Transformer gibt es nicht mehr
+        make_predictors(models)
 
 
 def test_report_runs(predictions):
-    grid = backtest.report(predictions, ['market', 'rank', 'elo', 'blend'], n_boot=100, log=lambda *a: None)
+    grid = backtest.report(predictions, ['market', 'rank', 'elo', 'blend'], n_boot=20, log=lambda *a: None)
     # Standard: Pinnacle, Betfair (echte Kurse, in den synthetischen Daten keine) und Bet365 mit Steuer
     assert set(grid['venue']) == {'pinnacle', 'betfair', 'bet365_de'}
-    grid = backtest.report(predictions, ['market', 'rank', 'elo', 'blend'], n_boot=100, log=lambda *a: None,
+    grid = backtest.report(predictions, ['market', 'rank', 'elo', 'blend'], n_boot=20, log=lambda *a: None,
                            venues=list(VENUES.values()))
     assert set(grid['venue']) >= {'pinnacle', 'bet365_de', 'kalshi (Proxy)', 'betfair_proxy (Proxy)'}
 
@@ -273,37 +273,50 @@ def _one(status='completed', label=1, ps=(2.0, 2.0), b365=(2.0, 2.0), bfe=(2.1, 
     }])
 
 
-def test_german_tax():
-    venue = VENUES['bet365_de']
-    assert venue.net_odds_from_gross(2.0) == pytest.approx(2.0 * (1 - 0.053))
-    summary, _ = betting.simulate(_one(), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert summary['profit'] == pytest.approx(10 * (2.0 * 0.947 - 1))
-    summary, _ = betting.simulate(_one(label=0), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert summary['profit'] == pytest.approx(-10)
-    custom = venue.with_(stake_tax=0.0)
-    assert custom.net_odds_from_gross(2.0) == pytest.approx(2.0)
+def _fav(venue, **row):
+    """10 Einheiten auf den Favoriten von p_m = 0.9 (Spieler A) in einem Match aus _one(**row)."""
+    return betting.simulate(_one(**row), betting.Favorite('m', 1.0), venue, betting.Flat(10))
 
 
-def test_betfair_commission():
-    venue = VENUES['betfair_proxy']
-    # Preis = faire Pinnacle-Wahrscheinlichkeit 0.5 -> Quote 2.0; 5 % auf den Nettogewinn
-    summary, _ = betting.simulate(_one(), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert summary['profit'] == pytest.approx(10 * 1.0 * 0.95)
-    assert venue.with_(commission=0.02).net_odds_from_gross(3.0) == pytest.approx(1 + 2 * 0.98)
-    assert venue.proxy and venue.label == 'betfair_proxy (Proxy)'
+SETTLED = Venue('s', price='ps', ret_rule='settled')
+VOID = Venue('v', price='ps', ret_rule='void')
 
 
-def test_betfair_real_odds():
-    venue = VENUES['betfair']
-    assert not venue.proxy and venue.price == 'bfe'
+@pytest.mark.parametrize('venue, row, expected', [
+    # Bet365 mit 5,3 % deutscher Wettsteuer
+    (VENUES['bet365_de'], {}, {'profit': 10 * (2.0 * 0.947 - 1)}),
+    (VENUES['bet365_de'], {'label': 0}, {'profit': -10}),
+    # Proxy: Preis = faire Pinnacle-Wahrscheinlichkeit 0.5 -> Quote 2.0; 5 % auf den Nettogewinn
+    (VENUES['betfair_proxy'], {}, {'profit': 10 * 1.0 * 0.95}),
     # Echter Exchange-Kurs 2.1 für A, 5 % Kommission nur auf den Gewinn
-    summary, _ = betting.simulate(_one(), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert summary['profit'] == pytest.approx(10 * 1.1 * 0.95)
-    lost, _ = betting.simulate(_one(label=0), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert lost['profit'] == pytest.approx(-10)
+    (VENUES['betfair'], {}, {'profit': 10 * 1.1 * 0.95}),
+    (VENUES['betfair'], {'label': 0}, {'profit': -10}),
     # Ohne BFE-Kurs (vor August 2025) keine Wette
-    none, _ = betting.simulate(_one(bfe=(np.nan, np.nan)), betting.Favorite('m', 1.0), venue, betting.Flat(10))
-    assert none['n_bets'] == 0
+    (VENUES['betfair'], {'bfe': (np.nan, np.nan)}, {'n_bets': 0}),
+    # Aufgabe: je nach Regel gewertet oder storniert, W/O immer storniert
+    (SETTLED, {'status': 'RET'}, {'n_bets': 1, 'profit': 10}),
+    (VOID, {'status': 'RET'}, {'n_bets': 0, 'n_void': 1, 'profit': 0}),
+    (SETTLED, {'status': 'W/O'}, {'n_void': 1, 'profit': 0}),
+    (VOID, {'status': 'W/O'}, {'n_void': 1, 'profit': 0}),
+], ids=['bet365_de-win', 'bet365_de-loss', 'betfair_proxy-win', 'betfair-win', 'betfair-loss', 'betfair-no-bfe',
+        'ret-settled', 'ret-void', 'wo-settled', 'wo-void'])
+def test_venue_profit(venue, row, expected):
+    summary, bets = _fav(venue, **row)
+    assert {k: summary[k] for k in expected} == pytest.approx(expected)
+    if venue is VOID and row.get('status') == 'RET':
+        assert bets['void'].all()
+
+
+def test_venue_odds_and_labels():
+    bet365 = VENUES['bet365_de']
+    assert bet365.net_odds_from_gross(2.0) == pytest.approx(2.0 * (1 - 0.053))
+    assert bet365.with_(stake_tax=0.0).net_odds_from_gross(2.0) == pytest.approx(2.0)
+    proxy = VENUES['betfair_proxy']
+    assert proxy.with_(commission=0.02).net_odds_from_gross(3.0) == pytest.approx(1 + 2 * 0.98)
+    assert proxy.proxy and proxy.label == 'betfair_proxy (Proxy)'
+    assert not VENUES['betfair'].proxy and VENUES['betfair'].price == 'bfe'
+    with pytest.raises(ValueError):
+        Venue('x', price='ps', ret_rule='maybe')
 
 
 def test_kalshi_fee():
@@ -340,21 +353,6 @@ def test_polymarket_taker_fee_as_on_chain():
                                          ('2026-07-10 18:00', 0.05), ('2026-11-01 00:00', 0.05)])
 def test_polymarket_fee_at_match_date(start, rate):
     assert polymarket_fee_at([pd.Timestamp(start, tz='UTC')])[0] == rate
-
-
-def test_ret_void_vs_settled_and_wo_always_void():
-    settled = Venue('s', price='ps', ret_rule='settled')
-    void = Venue('v', price='ps', ret_rule='void')
-    strat = betting.Favorite('m', 1.0)
-    s, _ = betting.simulate(_one(status='RET'), strat, settled, betting.Flat(10))
-    assert s['n_bets'] == 1 and s['profit'] == pytest.approx(10)
-    s, bets = betting.simulate(_one(status='RET'), strat, void, betting.Flat(10))
-    assert s['n_bets'] == 0 and s['n_void'] == 1 and s['profit'] == 0 and bets['void'].all()
-    for venue in (settled, void):
-        s, _ = betting.simulate(_one(status='W/O'), strat, venue, betting.Flat(10))
-        assert s['n_void'] == 1 and s['profit'] == 0
-    with pytest.raises(ValueError):
-        Venue('x', price='ps', ret_rule='maybe')
 
 
 # ------------------------------------------------------------ Staking & Strategien

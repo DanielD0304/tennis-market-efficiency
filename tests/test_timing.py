@@ -52,12 +52,20 @@ def _market_frame(**kw):
     return pd.DataFrame(base)
 
 
-def test_kalshi_entry_at_ask_with_fee():
+def test_kalshi_entry_at_ask_with_fee_profit_and_clv():
     df = _market_frame()
     mid, buy_a, buy_b = timing.entry_prices(df, '24h', 'kalshi')
     assert mid[0] == 0.50 and buy_a[0] == 0.52 and buy_b[0] == pytest.approx(0.52)  # B = 1 - Bid von A
-    net = timing.net_odds(buy_a, timing.venue_profile('kalshi'))
-    assert net[0] == pytest.approx(1 / (0.52 + float(kalshi_fee(0.52))))
+    net = 1 / (0.52 + float(kalshi_fee(0.52)))
+    assert timing.net_odds(buy_a, timing.venue_profile('kalshi'))[0] == pytest.approx(net)
+    bets = timing.candidate_bets(df, '24h', 'kalshi', 'elo2')
+    assert len(bets) == 1
+    b = bets.iloc[0]
+    assert b['side'] == 'a' and b['won']
+    assert b['ev'] == pytest.approx(0.60 * net - 1)
+    assert b['profit'] == pytest.approx(net - 1)
+    assert b['clv'] == pytest.approx(0.55 / 0.52 - 1)  # gegen Closing der Venue
+    assert b['clv_sharp'] == pytest.approx(0.56 / 0.52 - 1)  # gegen Pinnacle/Betfair ohne Marge
 
 
 def test_polymarket_entry_with_spread_and_taker_fee():
@@ -67,39 +75,41 @@ def test_polymarket_entry_with_spread_and_taker_fee():
     net = timing.net_odds(buy_a, timing.venue_profile('polymarket', pm_fee=0.01))
     assert net[0] == pytest.approx(1 / (0.50 + 0.01 * 0.25))
     assert timing.net_odds(buy_a, timing.venue_profile('polymarket'))[0] == pytest.approx(1 / 0.5125)
-    assert timing.net_odds(buy_a, timing.venue_profile('polymarket', pm_fee=0.0))[0] == pytest.approx(2.0)
 
 
-@pytest.mark.parametrize('start, rate', [
+# Startzeit -> Polymarket-Rate zur Zeit des Matchs
+PM_RATES = [
     ('2025-10-01 12:00', 0.0),
+    ('2026-02-01 12:00', 0.0),
     ('2026-03-30 11:59', 0.0),  # Märkte ohne Gebühr laufen bis hier aus
     ('2026-03-30 12:00', 0.03),
+    ('2026-05-01 12:00', 0.03),
     ('2026-07-10 17:59', 0.03),
     ('2026-07-10 18:00', 0.05),
+    ('2026-09-01 12:00', 0.05),
     ('2026-10-20 12:00', 0.05),
-])
-def test_polymarket_backtest_charges_the_rate_of_the_match_date(start, rate):
-    """Ein Markt zahlt die Rate seiner Zeit, vor der Einführung keine Gebühr."""
-    start = pd.Timestamp(start, tz='UTC')
-    df = _market_frame(start_time_utc=[start], close_ts=[start - timedelta(minutes=10)],
-                       t24h_ts=[start - timedelta(hours=25)], t24h_price_a=[0.49])
-    bet = timing.candidate_bets(df, '24h', 'polymarket', 'elo2').iloc[0]
-    assert bet['net_odds'] == pytest.approx(1 / (0.50 + rate * 0.25))
-    assert bet['ev'] == pytest.approx(0.60 * bet['net_odds'] - 1)
-    assert bet['profit'] == pytest.approx(bet['net_odds'] - 1)
-    # --pm-fee gilt für alle Märkte
-    assert timing.candidate_bets(df, '24h', 'polymarket', 'elo2', pm_fee=0.0)['net_odds'].iloc[0] == pytest.approx(2.0)
-    assert timing.candidate_bets(df, '24h', 'polymarket', 'elo2', pm_fee=0.05)['net_odds'].iloc[0] == pytest.approx(1 / 0.5125)
+]
 
 
-def test_polymarket_fee_differs_within_one_frame():
-    """Märkte verschiedener Zeiten im selben Lauf zahlen je ihre Rate."""
-    starts = [pd.Timestamp(s, tz='UTC') for s in ('2026-02-01 12:00', '2026-05-01 12:00', '2026-09-01 12:00')]
-    df = pd.concat([_market_frame(event_id=[f'e{i}'], start_time_utc=[s], close_ts=[s - timedelta(minutes=10)],
-                                  t24h_ts=[s - timedelta(hours=25)], t24h_price_a=[0.49]) for i, s in enumerate(starts)],
-                   ignore_index=True)
+def _pm_market_at(starts):
+    starts = [pd.Timestamp(s, tz='UTC') for s in starts]
+    return pd.concat([_market_frame(event_id=[f'e{i}'], start_time_utc=[s], close_ts=[s - timedelta(minutes=10)],
+                                    t24h_ts=[s - timedelta(hours=25)], t24h_price_a=[0.49])
+                      for i, s in enumerate(starts)], ignore_index=True)
+
+
+def test_polymarket_backtest_charges_the_rate_of_the_match_date():
+    """Jeder Markt zahlt die Rate seiner Zeit, auch gemischt im selben Lauf, vor der Einführung keine Gebühr."""
+    df = _pm_market_at([s for s, _ in PM_RATES])
     bets = timing.candidate_bets(df, '24h', 'polymarket', 'elo2')
-    assert list(bets['net_odds']) == pytest.approx([2.0, 1 / (0.50 + 0.03 * 0.25), 1 / 0.5125])
+    assert len(bets) == len(PM_RATES)
+    assert list(bets['net_odds']) == pytest.approx([1 / (0.50 + r * 0.25) for _, r in PM_RATES])
+    assert list(bets['ev']) == pytest.approx(list(0.60 * bets['net_odds'] - 1))
+    assert list(bets['profit']) == pytest.approx(list(bets['net_odds'] - 1))
+    # --pm-fee gilt für alle Märkte
+    for pm_fee, odds in ((0.0, 2.0), (0.05, 1 / 0.5125)):
+        net = timing.candidate_bets(df, '24h', 'polymarket', 'elo2', pm_fee=pm_fee)['net_odds']
+        assert list(net) == pytest.approx([odds] * len(PM_RATES))
 
 
 def test_polymarket_placeholder_and_first_real_price():
@@ -109,19 +119,6 @@ def test_polymarket_placeholder_and_first_real_price():
     assert timing.candidate_bets(df, '24h', 'polymarket', 'elo2').empty  # t24h_price_a = 0,5
     bets = timing.candidate_bets(df, 'open', 'polymarket', 'elo2')
     assert bets['price'].iloc[0] == pytest.approx(0.46)  # 0,45 + halber Spread
-
-
-def test_candidate_bet_profit_and_clv():
-    df = _market_frame()
-    bets = timing.candidate_bets(df, '24h', 'kalshi', 'elo2')
-    assert len(bets) == 1
-    b = bets.iloc[0]
-    net = 1 / (0.52 + float(kalshi_fee(0.52)))
-    assert b['side'] == 'a' and b['won']
-    assert b['ev'] == pytest.approx(0.60 * net - 1)
-    assert b['profit'] == pytest.approx(net - 1)
-    assert b['clv'] == pytest.approx(0.55 / 0.52 - 1)  # gegen Closing der Venue
-    assert b['clv_sharp'] == pytest.approx(0.56 / 0.52 - 1)  # gegen Pinnacle/Betfair ohne Marge
 
 
 def test_no_bet_without_orderbook_or_extreme_or_stale():

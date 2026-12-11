@@ -14,15 +14,7 @@ setup_test_environment()
 from predictor import views as predictor_views  # noqa: E402
 from scraper import views  # noqa: E402
 from src.predict import Prediction  # noqa: E402
-
-
-class FakePredictor:
-    def __init__(self):
-        self.surfaces = []
-
-    def predict(self, a, b, surface):
-        self.surfaces.append(surface)
-        return Prediction(a, b, 0.6, 0.4, 20, 20)
+from tests._fakes import FakePredictor  # noqa: E402
 
 
 @pytest.fixture
@@ -31,11 +23,17 @@ def client(monkeypatch):
     return Client()
 
 
-def test_tennis_page_shows_value_bets(client, monkeypatch):
+@pytest.fixture
+def tennis_scrape(monkeypatch):
+    """Ein Tabilo-Match bei tipico als Scraper-Ergebnis, Predictor mit p = 0.6 für Spieler A."""
     events = [(["Tabilo, A.", "Carreno-Busta, P."], [2.00, 1.90], "tipico")]
     monkeypatch.setattr(views, "scrape_all_sites", lambda sites, n_outcomes: events)
-    monkeypatch.setattr(views, "get_predictor", lambda: FakePredictor())
+    fake = FakePredictor(p=0.6)
+    monkeypatch.setattr(views, "get_predictor", lambda: fake)
+    return fake
 
+
+def test_tennis_page_shows_value_bets(client, tennis_scrape):
     r = client.get("/scraper/tennis/?surface=Clay&min_ev=1.1")
 
     assert r.status_code == 200
@@ -45,16 +43,11 @@ def test_tennis_page_shows_value_bets(client, monkeypatch):
     assert [side['name'] for _, side, *_ in r.context['bets']] == ["Tabilo, A."]
 
 
-def test_tennis_page_auto_surface(client, monkeypatch):
-    events = [(["Tabilo, A.", "Carreno-Busta, P."], [2.00, 1.90], "tipico")]
-    monkeypatch.setattr(views, "scrape_all_sites", lambda sites, n_outcomes: events)
-    fake = FakePredictor()
-    monkeypatch.setattr(views, "get_predictor", lambda: fake)
-
+def test_tennis_page_auto_surface(client, tennis_scrape):
     r = client.get("/scraper/tennis/")
     assert r.context['surface'] == "Auto"
     # None = der Predictor bestimmt den Untergrund selbst
-    assert fake.surfaces == [None]
+    assert tennis_scrape.surfaces == [None]
 
 
 def test_tennis_page_without_model_still_shows_odds(client, monkeypatch):
@@ -107,16 +100,22 @@ class FakeMatchPredictor:
                 'last_wins': 0, 'surface_wins': 0, 'surface_matches': 0}
 
 
-def test_predict_page_empty_form(client, monkeypatch):
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+@pytest.fixture
+def match_predictor(monkeypatch):
+    """FakeMatchPredictor als get_predictor der Vorhersage-Seite; dieselbe Instanz kommt zurück."""
+    fake = FakeMatchPredictor()
+    monkeypatch.setattr(predictor_views, "get_predictor", lambda: fake)
+    return fake
+
+
+def test_predict_page_empty_form(client, match_predictor):
     r = client.get("/")
     assert r.status_code == 200
     assert r.context['result'] is None
     assert r.context['players'] == ["Medvedev D.", "Struff J.L."]
 
 
-def test_predict_page_shows_prediction(client, monkeypatch):
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+def test_predict_page_shows_prediction(client, match_predictor):
     r = client.get("/?a=D.+Medvedev+RUS&b=Struff%2C+J.&surface=Clay&date=2026-10-12")
 
     assert r.status_code == 200
@@ -128,26 +127,22 @@ def test_predict_page_shows_prediction(client, monkeypatch):
     assert "Medvedev D." in html and "12.10.2026" in html and "nur 3 Matches" in html
 
 
-def test_predict_page_auto_surface_from_tournament(client, monkeypatch):
-    fake = FakeMatchPredictor()
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: fake)
+def test_predict_page_auto_surface_from_tournament(client, match_predictor):
     r = client.get("/?a=Medvedev+D.&b=Struff+J.L.&t=Internazionali+BNL+d%27Italia")
 
     assert r.context['surface'] == "Auto"
-    assert fake.calls == [(None, "Internazionali BNL d'Italia")]
+    assert match_predictor.calls == [(None, "Internazionali BNL d'Italia")]
     assert "Clay (aus Turnier)" in r.content.decode()
 
 
-def test_predict_page_unknown_player_suggests(client, monkeypatch):
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+def test_predict_page_unknown_player_suggests(client, match_predictor):
     r = client.get("/?a=Strufff&b=Medvedev+D.")
 
     assert r.context['result'] is None
     assert r.context['errors'] == [{'name': "Strufff", 'suggestions': ["Struff J.L."]}]
 
 
-def test_predict_page_same_player(client, monkeypatch):
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+def test_predict_page_same_player(client, match_predictor):
     r = client.get("/?a=Medvedev+D.&b=D.+Medvedev")
     assert r.context['result'] is None
     assert r.context['errors'][0]['same'] is True
@@ -165,17 +160,14 @@ def test_predict_page_without_model(client, monkeypatch):
     assert "python -m src.models.gbdt" in r.content.decode()
 
 
-def test_paper_page_is_gone(client, monkeypatch):
-    """Paper-Trading liegt seit #94 auf dem Tag betting-frozen: keine Seite, kein Link in der Navigation."""
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
-    assert client.get("/scraper/paper/").status_code == 404
+@pytest.mark.parametrize("url, label", [
+    # Paper-Trading liegt seit #94 auf dem Tag betting-frozen
+    pytest.param("/scraper/paper/", "Paper-Trading", id="paper-94"),
+    # Die Fußball-Ansicht ist seit #92 entfernt
+    pytest.param("/scraper/scrape-odds/", "Fußball", id="soccer-92"),
+])
+def test_removed_page_is_gone(client, match_predictor, url, label):
+    """Entfernte Seiten: keine Seite, kein Link in der Navigation."""
+    assert client.get(url).status_code == 404
     html = client.get("/").content.decode()
-    assert "Paper-Trading" not in html and "/scraper/paper/" not in html
-
-
-def test_soccer_view_is_gone(client, monkeypatch):
-    """Die Fußball-Ansicht ist seit #92 entfernt: keine Seite, kein Link in der Navigation."""
-    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
-    assert client.get("/scraper/scrape-odds/").status_code == 404
-    html = client.get("/").content.decode()
-    assert "Fußball" not in html and "/scraper/scrape-odds/" not in html
+    assert label not in html and url not in html

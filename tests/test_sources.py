@@ -1,9 +1,13 @@
 """Tests für Download-Auswertung und Zusammenführung (ohne Netz, ohne pandas)."""
 import os
+from collections import Counter
+
+import pytest
 
 from src.names import candidate_keys
 from src.sources import build, espn, tuk
 from src.sources.common import round_code, status_from_score
+from src.sources.places import tourney_country
 
 
 def _competitor(name, won, games, tiebreaks=None):
@@ -66,18 +70,17 @@ def test_espn_parse():
     assert (rows['4']['status'], rows['4']['score']) == ('W/O', 'W/O')
 
 
-def test_round_codes():
-    assert round_code(1, 4) == 'R128'
-    assert round_code(4, 4) == 'R16'
-    assert round_code(1, 2) == 'R32'
-    assert tuk._round('2nd Round', 2) == 'R16'
-    assert tuk._round('The Final', 2) == 'F'
+@pytest.mark.parametrize('fn, args, code', [
+    (round_code, (1, 4), 'R128'), (round_code, (4, 4), 'R16'), (round_code, (1, 2), 'R32'),
+    (tuk._round, ('2nd Round', 2), 'R16'), (tuk._round, ('The Final', 2), 'F'),
+])
+def test_round_codes(fn, args, code):
+    assert fn(*args) == code
 
 
-def test_status_from_score():
-    assert status_from_score('6-4 3-1 RET') == 'RET'
-    assert status_from_score('W/O') == 'W/O'
-    assert status_from_score('6-4 6-4') == 'completed'
+@pytest.mark.parametrize('score, status', [('6-4 3-1 RET', 'RET'), ('W/O', 'W/O'), ('6-4 6-4', 'completed')])
+def test_status_from_score(score, status):
+    assert status_from_score(score) == status
 
 
 def test_candidate_keys():
@@ -168,43 +171,53 @@ def test_build_learns_aliases_but_keeps_different_players_apart():
     assert stats['duplicates'] == 1 and stats['espn'] == 1 and stats['tuk'] == 1
 
 
-def test_same_player_rules():
-    sp = build._same_player
-    assert sp('Aleksandr Shevchenko', 'Alexander Shevchenko')
-    assert sp('Coleman Wong', 'Chak Lam Coleman Wong')
-    assert sp('Daniel Merida', 'Daniel Merida Aguilar')
-    assert sp('SoonWoo Kwon', 'Soon Woo Kwon')
-    assert sp('Mpetshi G.', 'Giovanni Mpetshi Perricard')
-    assert sp('Zhang Zh.', 'Zhang Zhizhen')
-    assert not sp('Arthur Fils', 'Arthur Fery')
-    assert not sp('Eduardo Nava', 'Emilio Nava')
-    assert not sp('Alexander Zverev', 'Alexander Bublik')
-    assert not sp('Daniel Altmaier', 'Adolfo Daniel Vallejo')
-    assert not sp('Jing Jing Lu', 'Jia Jing Lu')  # zwei Spielerinnen, kein Teilname
+@pytest.mark.parametrize('a, b, same', [
+    ('Aleksandr Shevchenko', 'Alexander Shevchenko', True), ('Coleman Wong', 'Chak Lam Coleman Wong', True),
+    ('Daniel Merida', 'Daniel Merida Aguilar', True), ('SoonWoo Kwon', 'Soon Woo Kwon', True),
+    ('Mpetshi G.', 'Giovanni Mpetshi Perricard', True), ('Zhang Zh.', 'Zhang Zhizhen', True),
+    ('Arthur Fils', 'Arthur Fery', False), ('Eduardo Nava', 'Emilio Nava', False),
+    ('Alexander Zverev', 'Alexander Bublik', False), ('Daniel Altmaier', 'Adolfo Daniel Vallejo', False),
+    pytest.param('Jing Jing Lu', 'Jia Jing Lu', False, id='zwei Spielerinnen, kein Teilname'),
+    # Issue #40: tennis-data kürzt bei gleichem Nachnamen und Initial weiter aus
+    ('Wang Xin.', 'Xin Yu Wang', True), ('Wang Xin.', 'Wang Xinyu', True),
+    ('Wang Xiy.', 'Xiyu Wang', True), ('Blanch Dar.', 'Darwin Blanch', True),
+    # das Kürzel unterscheidet Spieler mit gleichem Nachnamen und Initial
+    ('Wang Xin.', 'Xiyu Wang', False), ('Wang Xiy.', 'Xin Yu Wang', False),
+    ('Blanch Dar.', 'Dali Blanch', False), ('Pliskova Ka.', 'Kristyna Pliskova', False),
+    ('Wang Xin.', 'Wang Xiy.', False),
+    pytest.param('Wang X.', 'Wang Xin.', True, id='kürzeres Kürzel widerspricht nicht'),
+    # gleiche Namensteile, andere Reihenfolge oder Trennung
+    ('Wang Xinyu', 'Xin Yu Wang', True), ('Ma YeXin', 'Yexin Ma', True),
+    ('Wang Xinyu', 'Xiyu Wang', False),
+])
+def test_same_player_rules(a, b, same):
+    assert bool(build._same_player(a, b)) is same
+
+
+def _clean(rows):
+    stats = Counter()
+    return build.clean(rows, stats), stats
 
 
 def test_clean():
-    from collections import Counter
     base = dict(source='sackmann', tourney_id='t1', tourney_date='20240101', round='R32', score='6-4 6-4')
     rows = [
         {**base, 'winner_name': 'A', 'loser_name': 'B', 'surface': 'Clay', 'B365W': 1.5, 'B365L': 2.6, 'PSW': 0.97, 'PSL': 29.0},
         {**base, 'winner_name': 'A', 'loser_name': 'B', 'surface': 'Clay'},          # exaktes Duplikat
         {**base, 'winner_name': 'C', 'loser_name': 'D', 'surface': '', 'AvgW': 1.2}, # Quote ohne Gegenquote
     ]
-    stats = Counter()
-    out = build.clean(rows, stats)
+    out, stats = _clean(rows)
     assert len(out) == 2
     assert (out[0]['B365W'], out[0]['PSW'], out[0]['PSL']) == (1.5, None, None)
     assert out[1]['surface'] == 'Hard' and out[1]['AvgW'] is None
     assert stats == Counter(clean_duplicates=1, clean_surface_filled=1, clean_odds_removed=2)
 
 
-def test_manual_alias_and_jr():
+def test_manual_alias():
     sackmann = [_row('sackmann', 'Tomas Barrios Vera', 'Eric Jr. Olivarez', '20260101', surface='Hard', tourney_name='X')]
     tuk_rows = [_row('tuk', 'Barrios M.', 'Alexander Blockx', '20260901', '20260901', surface='Hard', tourney_name='US Open')]
     rows, _ = build.build(sackmann, tuk_rows, [])
     assert rows[-1]['winner_name'] == 'Tomas Barrios Vera'
-    assert build._is_full('Eric Jr. Olivarez') and not build._is_full('Zhang Zh.')
 
 
 def test_espn_parse_wta():
@@ -215,7 +228,6 @@ def test_espn_parse_wta():
 
 
 def test_clean_exchange_and_max_odds():
-    from collections import Counter
     base = dict(source='tuk', tourney_id='t1', tourney_date='20260301', round='R32', surface='Hard')
     rows = [
         # Exchange fast ohne Marge: plausibel; Max-Kurse knapp unter 100 % (Bestkurse über alle Bücher): plausibel
@@ -225,8 +237,7 @@ def test_clean_exchange_and_max_odds():
         {**base, 'winner_name': 'C', 'loser_name': 'D', 'score': '6-3', 'BFEW': 1.1, 'BFEL': 2.0,
          'MaxW': 3.0, 'MaxL': 3.0},
     ]
-    stats = Counter()
-    out = build.clean(rows, stats)
+    out, stats = _clean(rows)
     assert (out[0]['BFEW'], out[0]['MaxL']) == (1.52, 2.85)
     assert (out[1]['BFEW'], out[1]['BFEL'], out[1]['MaxW'], out[1]['MaxL']) == (None, None, None, None)
     assert stats['clean_odds_removed'] == 2
@@ -316,13 +327,13 @@ def test_build_attaches_player_metadata():
     assert rg['tourney_ioc'] == 'FRA' and rg['loser_hand'] == 'R'
 
 
-def test_tourney_country():
-    from src.sources.places import tourney_country
-    assert tourney_country('Rolex Shanghai Masters', 'Shanghai', 'China PR') == 'CHN'
-    assert tourney_country('Indian Wells Masters') == 'USA'
-    assert tourney_country('Monte Carlo Masters') == 'MON'
-    assert tourney_country('BNP Paribas Masters', 'Paris') == 'FRA'
-    assert tourney_country('Davis Cup WG R1: CZE vs AUS') == ''
+@pytest.mark.parametrize('args, ioc', [
+    (('Rolex Shanghai Masters', 'Shanghai', 'China PR'), 'CHN'), (('Indian Wells Masters',), 'USA'),
+    (('Monte Carlo Masters',), 'MON'), (('BNP Paribas Masters', 'Paris'), 'FRA'),
+    (('Davis Cup WG R1: CZE vs AUS',), ''),
+])
+def test_tourney_country(args, ioc):
+    assert tourney_country(*args) == ioc
 
 
 # ---------------------------------------------------------------- Issue #40: Kurzformen und andere Schreibweisen
@@ -331,24 +342,13 @@ def _names(rows):
     return {n for r in rows for n in (r['winner_name'], r['loser_name'])}
 
 
-def test_long_abbreviations_are_short_forms():
-    # tennis-data kürzt bei gleichem Nachnamen und Initial weiter aus
-    for name in ('Wang Xin.', 'Wang Xiy.', 'Blanch Dar.', 'Wongteanchai Vara.', 'Herbert P.H', 'Zhang Zh.'):
-        assert not build._is_full(name), name
-    for name in ('Xin Yu Wang', 'Wang Xinyu', 'Eric Jr. Olivarez', 'Daniil Medvedev'):
-        assert build._is_full(name), name
-
-    sp = build._same_player
-    assert sp('Wang Xin.', 'Xin Yu Wang') and sp('Wang Xin.', 'Wang Xinyu')
-    assert sp('Wang Xiy.', 'Xiyu Wang') and sp('Blanch Dar.', 'Darwin Blanch')
-    # das Kürzel unterscheidet Spieler mit gleichem Nachnamen und Initial
-    assert not sp('Wang Xin.', 'Xiyu Wang') and not sp('Wang Xiy.', 'Xin Yu Wang')
-    assert not sp('Blanch Dar.', 'Dali Blanch') and not sp('Pliskova Ka.', 'Kristyna Pliskova')
-    assert not sp('Wang Xin.', 'Wang Xiy.')
-    assert sp('Wang X.', 'Wang Xin.')  # ein kürzeres Kürzel widerspricht nicht
-    # gleiche Namensteile, andere Reihenfolge oder Trennung
-    assert sp('Wang Xinyu', 'Xin Yu Wang') and sp('Ma YeXin', 'Yexin Ma')
-    assert not sp('Wang Xinyu', 'Xiyu Wang')
+# tennis-data kürzt bei gleichem Nachnamen und Initial weiter aus (Paare dazu in test_same_player_rules)
+@pytest.mark.parametrize('name, full', [
+    *[(n, False) for n in ('Wang Xin.', 'Wang Xiy.', 'Blanch Dar.', 'Wongteanchai Vara.', 'Herbert P.H', 'Zhang Zh.')],
+    *[(n, True) for n in ('Xin Yu Wang', 'Wang Xinyu', 'Eric Jr. Olivarez', 'Daniil Medvedev')],
+])
+def test_long_abbreviations_are_short_forms(name, full):
+    assert bool(build._is_full(name)) is full
 
 
 def test_registry_uses_prefix_and_reference_spelling():
