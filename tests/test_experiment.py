@@ -1,0 +1,241 @@
+"""
+Tests für den Experiment-Runner (#37): Varianten-Namen, Annahmeregel, Holdout-Sperre, Log und Doku-Tabelle,
+Score-Maske, Cache der Feature-Tabelle und unverändertes Standard-gbdt. Synthetische Daten.
+"""
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.evaluation import backtest, experiment, metrics
+from src.evaluation.predictors import make_predictors, playable, prepare_matches
+from tests.test_evaluation import synthetic_matches
+
+
+def _table(main=(-0.002, -0.003, -0.001, '12/16'), challenger=(0.0, -0.001, 0.001), itf=(0.0, -0.001, 0.001),
+           model='gbdt:seed=1'):
+    rows = []
+    for scope, vals in (('alle', main), ('main', main), ('challenger', challenger), ('itf', itf)):
+        diff, lo, hi = vals[:3]
+        rows.append({'scope': scope, 'model': model, 'n': 1000, 'mean_diff': diff, 'ci_low': lo, 'ci_high': hi,
+                     'quarters_better': vals[3] if len(vals) > 3 else '8/16'})
+    return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------------------ Varianten-Namen
+
+def test_parse_variant_and_params():
+    from src.models.gbdt import GBDTParams, make_params, parse_variant, split_overrides
+
+    assert parse_variant('gbdt') == ((), {})
+    assert parse_variant('elo2') is None
+    assert parse_variant('gbdt:seed=1:num_leaves=31:objective=xentropy') == (
+        (), {'seed': 1, 'num_leaves': 31, 'objective': 'xentropy'})
+    with pytest.raises(ValueError, match='Feature-Gruppe'):
+        parse_variant('gbdt.serve')  # Gruppen kommen mit #47
+    with pytest.raises(ValueError):
+        parse_variant('gbdt:seed')
+
+    params, extra, pred = split_overrides({'seed': 2, 'max_bin': 63, 'seeds': 3, 'half_life': 2.5})
+    assert params == {'seed': 2} and extra == {'max_bin': 63}
+    assert pred == {'n_seeds': 3, 'half_life_years': 2.5}
+    p = make_params({'seed': 2, 'max_bin': 63})
+    assert p.seed == 2 and p.extra == {'max_bin': 63} and p.lgb()['max_bin'] == 63
+    assert make_params() == GBDTParams()
+
+
+def test_make_predictors_variants():
+    preds = make_predictors(['gbdt', 'gbdt:seed=1:seeds=2', 'gbdt:num_leaves=7'], gbdt_overrides={'seed': 5,
+                                                                                                  'max_bin': 31})
+    base, seed1, leaves = [p for p in preds if p.name.startswith('gbdt')]
+    assert base.params.seed == 0 and base.params.extra == {}  # --params gilt nie für die Basis
+    assert seed1.params.seed == 1 and seed1.n_seeds == 2 and seed1.params.extra == {'max_bin': 31}
+    assert leaves.params.seed == 5 and leaves.params.num_leaves == 7
+    assert base.shared is seed1.shared is leaves.shared
+    with pytest.raises(ValueError):
+        make_predictors(['gbdt.nope'])
+
+
+# ------------------------------------------------------------------ Annahmeregel
+
+def test_decide_accepts_clear_improvement():
+    decision, failed = experiment.decide(_table(), 'gbdt:seed=1')
+    assert failed == [] and decision.startswith('angenommen')
+    assert 'Punkt 5' in decision  # live-Verfügbarkeit prüft niemand automatisch
+
+
+@pytest.mark.parametrize('kwargs, rule', [
+    ({'main': (-0.002, -0.004, 0.0001, '12/16')}, '1'),     # KI schließt 0 ein
+    ({'main': (0.001, 0.0005, 0.002, '12/16')}, '1'),       # schlechter
+    ({'main': (-0.002, -0.003, -0.001, '10/16')}, '2'),     # 10/16 < 2/3
+    ({'itf': (0.002, 0.001, 0.003)}, '3'),                  # ITF signifikant schlechter
+    ({'challenger': (0.002, 0.0005, 0.003)}, '3'),
+    ({'main': (-0.0003, -0.0005, -0.0001, '12/16')}, '4'),  # unter der Rauschgrenze
+])
+def test_decide_rejects(kwargs, rule):
+    decision, failed = experiment.decide(_table(**kwargs), 'gbdt:seed=1')
+    assert decision == 'verworfen'
+    assert any(f.startswith(rule) for f in failed), failed
+
+
+def test_decide_rule_boundaries_and_prerun():
+    # genau zwei Drittel reichen, ein insignifikant schlechteres Level stört nicht
+    decision, _ = experiment.decide(_table(main=(-0.002, -0.003, -0.001, '8/12'), itf=(0.001, -0.0005, 0.002)),
+                                    'gbdt:seed=1')
+    assert decision.startswith('angenommen')
+    # ohne Quartals-Refit nur ein Vorlauf
+    assert experiment.decide(_table(), 'gbdt:seed=1', refit='year')[0].startswith('Vorlauf: angenommen')
+    assert experiment.decide(_table(main=(0.001, 0, 0.002)), 'gbdt:seed=1', refit='year')[0] == 'Vorlauf: verworfen'
+
+
+# ------------------------------------------------------------------ Kommandozeile
+
+def test_holdout_needs_confirm(capsys):
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '37', '--window', 'holdout'])
+    assert '--confirm' in capsys.readouterr().err
+    args = experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '37', '--window', 'holdout', '--confirm'])
+    assert experiment.WINDOWS[args.window] == experiment.HOLDOUT
+    assert experiment.WINDOWS['dev'] == experiment.DEV == (2021, 2024)
+
+
+def test_args_validation():
+    args = experiment.parse_args(['--variants', 'gbdt,gbdt:seed=1', '--issue', '37', '--params', 'max_bin=63',
+                                  '--mask-scores', 'itf,challenger=0.35'])
+    assert args.overrides == {'max_bin': 63} and args.mask == {'itf': 1.0, 'challenger': 0.35}
+    for bad in (['--variants', 'gbdt'], ['--variants', 'elo2'], ['--variants', 'gbdt:seed=1', '--params', 'x'],
+                ['--variants', 'gbdt:seed=1', '--mask-scores', 'itf=2']):
+        with pytest.raises(SystemExit):
+            experiment.parse_args(bad + ['--issue', '37'])
+
+
+# ------------------------------------------------------------------ Log und Doku
+
+def test_log_and_doc_table(tmp_path):
+    log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
+    start, end = experiment.LOG_MARKERS
+    doc.write_text(f"# Kopf\n\n{start}\nalt\n{end}\n\nFuß\n", encoding='utf-8')
+    table = _table(main=(0.0004, -0.0002, 0.001, '7/16'))
+    table.loc[len(table)] = {'scope': 'main, scharfer Preis', 'model': 'gbdt:seed=1', 'n': 400, 'mean_diff': 0.0007,
+                             'ci_low': -0.001, 'ci_high': 0.002, 'quarters_better': '6/16'}
+    decisions = {'gbdt:seed=1': experiment.decide(table, 'gbdt:seed=1')}
+    meta = {'datum': '2026-12-11', 'commit': 'abc1234', 'issue': 37, 'tour': 'atp', 'fenster': 'dev 2021–2024',
+            'refit': 'quarter', 'cpu_s': 5400, 'uhr_s': 1800, 'notiz': ''}
+    rows = experiment.log_rows(table, ['gbdt:seed=1'], decisions, meta)
+    experiment.append_log(rows, log)
+    experiment.append_log(rows, log)  # Kopfzeile nur einmal
+    csv = pd.read_csv(log)
+    assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
+    assert csv.loc[0, 'entscheidung'] == 'verworfen' and csv.loc[0, 'n_scharf'] == 400
+    assert csv.loc[0, 'dll_main'] == pytest.approx(0.0004)
+
+    experiment.update_doc(log, doc)
+    text = doc.read_text(encoding='utf-8')
+    assert text.startswith('# Kopf') and text.rstrip().endswith('Fuß') and 'alt' not in text
+    line = [l for l in text.splitlines() if 'abc1234' in l][0]
+    assert '11.12.2026' in line and '`gbdt:seed=1`' in line and '+0,0004' in line and '[−0,0002, +0,0010]' in line
+    assert 'verworfen (1:' in line and '90 min' in line
+    experiment.update_doc(log, doc)  # wiederholbar
+    assert doc.read_text(encoding='utf-8').count('abc1234') == 2
+
+
+def test_repo_doc_has_markers():
+    text = open(experiment.DOC_PATH, encoding='utf-8').read()
+    assert all(m in text for m in experiment.LOG_MARKERS)
+
+
+# ------------------------------------------------------------------ Score-Maske
+
+def test_mask_scores():
+    raw = synthetic_matches(years=(2020, 2021), per_month=20, n_players=20)
+    raw['level'] = np.where(np.arange(len(raw)) % 2, 'itf', 'challenger')
+    raw['minutes'] = 90.0
+    assert experiment.mask_scores(raw, {}, 2021) is raw
+    out = experiment.mask_scores(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    year = raw['tourney_date'].str[:4].astype(int)
+    played = raw['score'] != 'W/O'
+    itf, ch = (raw['level'] == 'itf') & played, (raw['level'] == 'challenger') & played
+    assert out.loc[itf & (year == 2021), 'score'].isna().all()
+    assert out.loc[itf & (year == 2021), 'minutes'].isna().all()
+    assert out.loc[year == 2020, 'score'].notna().all()        # Historie bleibt
+    assert (out.loc[raw['score'] == 'W/O', 'score'] == 'W/O').all()
+    share = out.loc[ch & (year == 2021), 'score'].isna().mean()
+    assert 0.3 < share < 0.7
+    again = experiment.mask_scores(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    assert again['score'].isna().equals(out['score'].isna())   # gleiche Matches in jedem Lauf
+    assert raw['score'].notna().all()                          # Eingabe unverändert
+
+
+# ------------------------------------------------------------------ gbdt im Lauf
+
+@pytest.fixture(scope='module')
+def small_matches():
+    pytest.importorskip('lightgbm')
+    return prepare_matches(synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30))
+
+
+def _shrink(preds):
+    for p in preds:
+        if hasattr(p, 'shared'):
+            p.min_train, p.params.max_rounds = 500, 60
+    return preds
+
+
+def test_default_gbdt_unchanged(small_matches):
+    """Standard-gbdt über make_predictors liefert dieselben Vorhersagen wie der direkte Fit wie vor #37."""
+    from src.models.gbdt import FEATURES, fit_on_history, gbdt_table
+
+    preds = _shrink(make_predictors(['gbdt', 'gbdt:seed=3'], gbdt_refit='year'))
+    out = backtest.walk_forward(small_matches, preds, 2020, 2020, log=lambda *a: None)
+    base = next(p for p in preds if p.name == 'gbdt')
+    assert base.features == FEATURES and base.model.features == FEATURES
+
+    table = gbdt_table(small_matches).set_index('match_id')
+    table = table[~table.index.duplicated()]
+    hist = small_matches[(small_matches['date'] < '2020-01-01') & playable(small_matches)]
+    rows = table.loc[hist['match_id']]
+    ref = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], base.params)
+    expected = ref.predict(table.loc[out['match_id']])
+    np.testing.assert_allclose(out['p_gbdt'].to_numpy(), expected, rtol=0, atol=1e-12)
+    assert not np.allclose(out['p_gbdt'], out['p_gbdt:seed=3'])
+
+
+def test_run_tour_cache_and_probe(small_matches, tmp_path, monkeypatch):
+    """Probelauf (Variante = anderer Seed) gibt eine Entscheidung, der zweite Lauf baut die Tabelle nicht neu."""
+    import src.models.gbdt as gbdt
+
+    raw = synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30)
+    built = []
+    original = gbdt.gbdt_table
+    monkeypatch.setattr(gbdt, 'gbdt_table', lambda *a, **k: built.append(1) or original(*a, **k))
+    monkeypatch.setattr(experiment, 'make_predictors', lambda *a, **k: _shrink(make_predictors(*a, **k)))
+    stamp = tmp_path / 'matches.csv'
+    stamp.write_text('x')
+    key = {'matches': str(stamp), 'code': 'test'}
+    monkeypatch.setattr(gbdt.SharedTable, '__init__', _with_root(gbdt.SharedTable.__init__, tmp_path))
+
+    for _ in range(2):
+        preds, table, _ = experiment.run_tour(raw, ['gbdt:seed=1'], (2020, 2020), refit='year', cache_key=key,
+                                              n_boot=100, log=lambda *a: None)
+    assert len(built) == 1
+    assert {'alle', 'main'} <= set(table['scope'])
+    decision, failed = experiment.decide(table, 'gbdt:seed=1', refit='year')
+    assert decision == 'Vorlauf: verworfen' and failed  # ein anderer Seed ist keine Verbesserung
+    assert preds['p_gbdt:seed=1'].notna().mean() > 0.95
+
+
+def _with_root(init, root):
+    def wrapped(self, *a, **k):
+        k.setdefault('cache_root', str(root))
+        init(self, *a, **k)
+    return wrapped
+
+
+def test_compare_to_base_columns(small_matches):
+    preds = _shrink(make_predictors(['gbdt', 'gbdt:seed=2'], gbdt_refit='year'))
+    out = backtest.walk_forward(small_matches, preds, 2020, 2020, log=lambda *a: None)
+    table = metrics.compare_to_base(out, ['gbdt', 'gbdt:seed=2'], n_boot=100)
+    row = table[table['scope'] == 'alle'].iloc[0]
+    assert row['mean_diff'] == pytest.approx(row['ll_model'] - row['ll_gbdt'])
+    assert row['ci_low'] <= row['mean_diff'] <= row['ci_high']
+    assert row['quarters_better'].endswith('/4')
+    assert 'main, scharfer Preis' in set(table['scope'])

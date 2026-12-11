@@ -90,3 +90,11 @@ besser ist.
 | 08.12.2026 | #76 | 2d3d2a5 | WTA | spätere Runde nie vor der früheren (Leck behoben) | 2025–2026, Refit jährlich | 4.757 | 0,5567 (+0,0001) | | +0,0005 auf 0,0148 | [+0,0105, +0,0191] | | übernommen (Leck, nicht verhandelbar) |
 
 Die beiden Zeilen vom 08.12. sind Datenkorrekturen, keine Modell-Experimente, und auf 2025–2026 gemessen, nicht auf dem Dev-Fenster. „alle Level“ ist der Log Loss von gbdt mit der Änderung gegenüber dem Stand davor, „Haupttour scharf“ die Änderung des Gaps gbdt − Markt. Bei #40 ändert sich auch die Stichprobe (mehr Matches mit Quote). Details in `docs/BASELINE.md`.
+
+### Mit dem Experiment-Runner
+
+Erzeugt von `python -m src.evaluation.experiment` aus `docs/experiments/log.csv`, nicht von Hand bearbeiten.
+„n" ist die Zahl der Matches auf der Haupttour, „CPU" die CPU-Zeit des ganzen Laufs je Tour.
+
+<!-- experiment-log:start -->
+<!-- experiment-log:end -->

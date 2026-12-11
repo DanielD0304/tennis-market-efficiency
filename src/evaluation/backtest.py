@@ -232,8 +232,8 @@ def main(argv=None):
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
     ap.add_argument('--end', type=int, default=default_config.test_year)
     ap.add_argument('--models', default='market,rank,elo,elo2,gbdt,stack',
-                    help="Kommagetrennt: market, rank, elo, elo2, gbdt, transformer, blend, blend_<modell>, "
-                         "stack, stack_bands, stack_tf")
+                    help="Kommagetrennt: market, rank, elo, elo2, gbdt, gbdt.<gruppe>:<key>=<wert> (Varianten, "
+                         "siehe models/gbdt.py), transformer, blend, blend_<modell>, stack, stack_bands, stack_tf")
     ap.add_argument('--gbdt-refit', default='quarter', help="month | quarter | year")
     ap.add_argument('--warmup', type=int, default=1, help="Jahre vor --start, die schon mitlaufen (für Stack/Blend)")
     ap.add_argument('--freq', default='month', help="month | week | quarter | year (oder Pandas-Alias)")
@@ -264,6 +264,11 @@ def main(argv=None):
         predictions, names, predictors = run(df[df['tour'] == tour], args.models.split(','), args.start, args.end,
                                              freq=args.freq, model_path=args.model_path, warmup=args.warmup,
                                              gbdt_refit=args.gbdt_refit, with_predictors=True)
+        variants = [n for n in names if n != 'gbdt' and n.split('.')[0].split(':')[0] == 'gbdt']
+        if variants and 'gbdt' in names:
+            print("\n=== gbdt-Varianten gegen gbdt (alle Level, negativ = besser als gbdt) ===")
+            print(_fmt(metrics.compare_to_base(predictions, ['gbdt'] + variants, n_boot=args.bootstrap,
+                                               seed=args.seed)))
         predictions = filter_levels(predictions, args.level.split(','))
         print(f"Ausgewertet: Level {args.level}, {len(predictions)} Matches")
         report(predictions, names, bet_model=args.bet_model, venues=venues, staking=staking,
