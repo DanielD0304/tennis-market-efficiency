@@ -2,11 +2,13 @@
 Tests für die Quelle TennisMyLife (src/sources/tml.py) und ihre Einbindung in build.py.
 Ohne Netz. Alle Zeilen sind erfunden: die echten Dateien dürfen laut Nutzungsbedingungen nicht weitergegeben werden.
 """
-import csv
 import os
 import time
 
+import pytest
+
 from src.sources import build, tml
+from tests._rows import match_row, write_csv
 
 HEADER = ['tourney_id', 'tourney_name', 'surface', 'draw_size', 'tourney_level', 'indoor', 'tourney_date',
           'match_num', 'winner_id', 'winner_seed', 'winner_entry', 'winner_name', 'winner_hand', 'winner_ht',
@@ -33,11 +35,7 @@ def _line(tid, name, level, day, w, l, rnd='R32', score='6-4 6-4', indoor='O', s
 
 
 def _write(path, rows):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=HEADER)
-        w.writeheader()
-        w.writerows(rows)
+    write_csv(path, rows, HEADER)
 
 
 def _files(tmp_path):
@@ -70,8 +68,13 @@ def _files(tmp_path):
     return d
 
 
-def test_load_maps_to_common_schema(tmp_path, monkeypatch):
+@pytest.fixture
+def tml_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(tml, 'DIR', _files(tmp_path))
+    return tml.DIR
+
+
+def test_load_maps_to_common_schema(tml_dir):
     rows = tml.load([2025, 2026], tour='atp', levels=('main', 'challenger', 'itf'))
     by = {(r['tourney_name'], r['round']): r for r in rows}
     assert len(rows) == 7  # 2 + W/O + Quali + 2 Challenger + 1 laufend, das Doppel und die Zeile ohne Datum fehlen
@@ -141,22 +144,18 @@ def test_download_refreshes_and_keeps_old_file_on_error(tmp_path, monkeypatch):
 
 
 def _sack(w, l, day, name='Roland Garros', **kw):
-    return {'tour': 'atp', 'level': 'main', 'tourney_id': f'S-{name}', 'tourney_name': name, 'surface': 'Clay',
-            'tourney_level': 'G', 'tourney_date': day, 'match_date': day, 'match_num': 1, 'round': 'R32',
-            'winner_name': w, 'loser_name': l, 'score': '6-1 6-1', 'status': 'completed', 'source': 'sackmann', **kw}
+    return match_row('sackmann', w, l, day, f'S-{name}', name, surface='Clay', tourney_level='G', match_num=1,
+                     round='R32', score='6-1 6-1', **kw)
 
 
 def _other(source, w, l, day, name, **kw):
-    return {'tour': 'atp', 'level': 'main', 'tourney_id': f'{source}-x', 'tourney_name': name, 'tourney_date': day,
-            'match_date': day, 'match_num': 0, 'round': '', 'best_of': 3, 'winner_name': w, 'loser_name': l,
-            'score': '', 'status': 'completed', 'source': source, **kw}
+    return match_row(source, w, l, day, f'{source}-x', name, match_num=0, round='', best_of=3, score='', **kw)
 
 
-def test_build_uses_tml_after_sackmann(tmp_path, monkeypatch):
-    monkeypatch.setattr(tml, 'DIR', _files(tmp_path))
+def test_build_uses_tml_after_sackmann(tml_dir):
     tml_rows = tml.load([2026], tour='atp', levels=('main', 'challenger'))
     # Vor dem Sackmann-Ende: dasselbe Match wie bei Sackmann (dort ohne Stats) und eins, das Sackmann nicht kennt
-    _write(os.path.join(str(tmp_path), '2025.csv'), [
+    _write(os.path.join(tml_dir, '2025.csv'), [
         _line('2026-520', 'Roland Garros', 'G', '20260528', 'Nia Xi', 'Oda Omikron', 'R32', surface='Clay'),
         _line('2026-520', 'Roland Garros', 'G', '20260526', 'Pam Pi', 'Rae Rho', 'R64', surface='Clay'),
     ])
@@ -202,13 +201,16 @@ def test_build_uses_tml_after_sackmann(tmp_path, monkeypatch):
     assert first['court'] == 'Outdoor' and by[('Ann Alpha', 'Cid Gamma')]['court'] == 'Indoor'
 
 
+@pytest.mark.parametrize('row, days', [
+    pytest.param({'source': 'tml', 'tourney_date': '20260912', 'match_date': '20260916'}, 4, id='exact'),
+    pytest.param({'source': 'tml', 'tourney_date': '20260921', 'match_date': '20260921'}, 17, id='start_only'),
+])
+def test_window_width(row, days):
+    lo, hi = build._window(row)
+    assert (hi - lo).days == days
+
+
 def test_window_for_start_date_only_rows():
-    exact = {'source': 'tml', 'tourney_date': '20260912', 'match_date': '20260916'}
-    start_only = {'source': 'tml', 'tourney_date': '20260921', 'match_date': '20260921'}
-    lo, hi = build._window(exact)
-    assert (hi - lo).days == 4
-    lo, hi = build._window(start_only)
-    assert (hi - lo).days == 17
     assert not build._start_date_only({'source': 'espn', 'tourney_date': '20260921', 'match_date': '20260921'})
     # Qualifikation: Datum = Start des Hauptfelds, gespielt in der Woche davor
     quali = {'source': 'tml', 'tourney_date': '20260629', 'match_date': '20260629', 'round': 'Q1'}
