@@ -105,6 +105,7 @@ def test_later_round_without_date_does_not_leak():
     qf = t[t['round'] == 'QF'].iloc[0]
     assert qf[f"n_matches_{'a' if qf['player_a'] == 'A' else 'b'}"] == 2
 
+
 def test_helpers_moved_from_preprocessing():
     """Die aus preprocessing.py umgezogenen Helfer (#91) verhalten sich wie vorher."""
     assert age_years('20000110', pd.Timestamp('2024-01-10')) == pytest.approx(24.0, abs=1e-3)

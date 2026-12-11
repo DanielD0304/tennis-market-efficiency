@@ -157,9 +157,7 @@ Bis November 2026 (Issue #40) galten Kürzel mit mehr als zwei Buchstaben als vo
 zu ihrem Match: Vor dem Sackmann-Ende fehlten die Quoten, danach stand jedes Match doppelt im Datensatz, einmal mit
 einer Spielerin ohne Historie, und genau diese Zeile trug die Quote.
 
-Für Matches ohne Stats (tennis-data, ESPN) sind die Stat-Features 0 und `has_stats` ist 0. Im
-Training werden die Stats zufällig bei 15 % der Historien-Matches entfernt (`stats_dropout`), damit
-das Modell damit umgehen kann. Die ATP-Seite selbst blockt automatisierte Abrufe (Cloudflare) und
+Matches aus tennis-data und ESPN haben keine Aufschlag-Stats. Die ATP-Seite selbst blockt automatisierte Abrufe (Cloudflare) und
 wird deshalb nicht genutzt.
 
 Lizenz der Sackmann-Daten: CC BY-NC-SA 4.0 (nur nicht-kommerziell), Daten von Jeff Sackmann.

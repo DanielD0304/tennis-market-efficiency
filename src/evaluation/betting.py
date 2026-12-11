@@ -2,7 +2,7 @@
 Generische Wett-Simulation: simulate(predictions, strategy, venue, staking).
 
 Strategien und Staking sind Parameter-Objekte statt kopierter Schleifen. Die alten Strategien
-aus main.py lassen sich so abbilden:
+aus dem früheren main.py (Transformer, Branch transformer-legacy) lassen sich so abbilden:
     Filtered Betting  -> Favorite(model, min_odds=1.30)
     Pure Value        -> Value(model, min_ev=0.0)
     Sniper            -> ConfidenceBand(model, 0.65, 0.80)
@@ -213,7 +213,7 @@ def simulate(predictions, strategy, venue: Venue, staking=Flat(), bankroll=1000.
 
 
 def default_strategies(model):
-    """Die alten Strategien aus main.py plus „Sharp vs. Rest“ (Markt als Wahrheit)."""
+    """Die alten Strategien aus dem früheren main.py plus „Sharp vs. Rest“ (Markt als Wahrheit)."""
     return [BetterRank(), Favorite(model, 1.30), Value(model, 0.0), ConfidenceBand(model, 0.65, 0.80),
             Value('market', 0.02)]
 
