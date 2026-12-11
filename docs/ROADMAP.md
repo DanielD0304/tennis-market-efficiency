@@ -47,7 +47,7 @@ Gap stehen in [`BASELINE.md`](BASELINE.md#diagnose-vom-15112026).
 | Kalibrierung ist kein Hebel | Platt-Steigung von gbdt 0,95 bis 1,02 auf allen Leveln, Mittel mit elo2 bringt nichts (Experiment-Log) | |
 | gbdt nutzt keine Aufschlag- und Return-Werte | vier Feature-Gruppen liegen ungemessen auf `claude/gbdt-features` | #47 |
 | Paper-Trading v1 | 434 Modell-Wetten, CLV −4,9 %, erwarteter Edge +11 %, also NO-GO | #27 |
-| Betrieb | Paper-Loop und Nightly standen seit dem Repo-Umzug am 15.11., seit 27.11. bewusst aus, seit #94 aus `main` entfernt | #35 |
+| Betrieb | Paper-Loop und Nightly standen seit dem Repo-Umzug am 15.11., Skripte repariert (PR #78), seit 27.11. bewusst aus, seit #94 aus `main` entfernt (Tag `betting-frozen`), #35 liegt seit dem 11.12. in M4 | #35 |
 
 Die wichtigste Einsicht: Der größte gemessene Hebel liegt in den Daten seit Juni 2026, nicht im Modell. Deshalb
 kommt M1 vor M2.

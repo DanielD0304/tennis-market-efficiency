@@ -1,0 +1,2 @@
+datum,commit,issue,tour,variante,fenster,refit,n,n_main,n_scharf,dll_alle,dll_main,dll_main_scharf,ki_low,ki_high,quartale,entscheidung,gruende,cpu_s,uhr_s,notiz
+2026-12-11,b283256,37,atp,gbdt:seed=1,dev 2021–2024,quarter,115073,16977,10295,-0.000066,-0.000127,-0.000062,-0.000518,0.000249,8/16,verworfen,"1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005",21726,1747,Probelauf: nur anderer Seed
