@@ -124,4 +124,7 @@ Erzeugt von `python -m src.evaluation.experiment` aus `docs/experiments/log.csv`
 „n" ist die Zahl der Matches auf der Haupttour, „CPU" die CPU-Zeit des ganzen Laufs je Tour.
 
 <!-- experiment-log:start -->
+| Datum | Issue | Commit | Tour | Variante | Fenster, Refit | n (Haupttour) | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung | CPU |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 11.12.2026 | #37 | d6e3555 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
 <!-- experiment-log:end -->
