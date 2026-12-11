@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 DE_BET_TAX = 0.053
-POLYMARKET_FEE = 0.05  # Rate neuer Sport-Märkte, Live gilt die Rate im Snapshot, fetch_current meldet eine andere
+POLYMARKET_FEE = 0.05  # Rate neuer Sport-Märkte, Live gilt die Rate im Snapshot (Collector auf Tag betting-frozen)
 # Spielbeginn (UTC) -> Rate. Die Rate hängt am Markt und kommt mit seiner Erstellung (sports_fees_v2 ab 28.03.2026, v3 ab
 # 10.07.2026), die Historie kennt aber nur den Spielbeginn. Trifft 99,92 % der 44.772 Tennis-Märkte laut Gamma (31.10.2026).
 POLYMARKET_FEE_SINCE = (('2026-03-30 12:00', 0.03), ('2026-07-10 18:00', POLYMARKET_FEE))

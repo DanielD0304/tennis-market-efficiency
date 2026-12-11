@@ -2,8 +2,6 @@ import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
-from playwright.sync_api import sync_playwright
-
 # Ohne normalen User-Agent blockt Tipico Headless-Browser
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
@@ -52,6 +50,10 @@ def scrape_website(site, n_outcomes):
     Liefert eine Liste von (teams, odds, source): die ersten zwei Teams/Spieler eines Events
     und die ersten n_outcomes Quoten (1X2 bei Fußball, Sieger bei Tennis).
     """
+    # Playwright ist seit #94 nicht mehr in requirements.txt (nur noch für die Seiten Value Bets und Fußball):
+    # pip install playwright && playwright install chromium
+    from playwright.sync_api import sync_playwright
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, channel=BROWSER_CHANNEL)
         page = browser.new_page(locale="de-DE", user_agent=USER_AGENT)

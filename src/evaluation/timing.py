@@ -458,7 +458,7 @@ def load_linked(venues, predictions, root=None, log=print):
     for venue in venues:
         hist = read_history(venue, root or HISTORY_DIR)
         if hist.empty:
-            log(f"{venue}: keine Historie (python -m src.odds.collect --history)")
+            log(f"{venue}: keine Historie (python -m src.odds.history)")
             continue
         missing = [c for c in columns('24h', venue)[:2] + columns('open', venue)[:2]
                    if c not in hist.columns or hist[c].isna().all()]

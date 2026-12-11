@@ -175,52 +175,9 @@ def test_predict_page_without_model(client, monkeypatch):
     assert "python -m src.models.gbdt" in r.content.decode()
 
 
-def test_paper_page_renders_empty(client, monkeypatch, tmp_path):
-    from src.paper import store
-    monkeypatch.setattr(store, "BETS_PATH", str(tmp_path / "bets.parquet"))
-    r = client.get("/scraper/paper/")
-    assert r.status_code == 200
-    assert r.context['decision']['go'] is False
-    assert "Noch keine Paper-Wetten" in r.content.decode()
-
-
-def test_paper_page_renders_bets(client, monkeypatch, tmp_path):
-    import pandas as pd
-    from src.paper import store
-    path = str(tmp_path / "bets.parquet")
-    monkeypatch.setattr(store, "BETS_PATH", path)
-    now = pd.Timestamp("2026-10-25 12:00", tz="UTC")
-    rows = []
-    for i, status in enumerate(['won', 'lost', 'void', 'open']):
-        rows.append({'bet_id': f'b{i}', 'created_utc': now, 'strategy': 'sharp' if i % 2 else 'modell',
-                     'venue': 'kalshi', 'event_id': f'e{i}', 'level': 'challenger', 'player_a': 'A A', 'player_b': 'B B',
-                     'side': 'a', 'player': 'A A', 'start_time_utc': now if i < 3 else pd.NaT, 'odds': 2.1,
-                     'net_odds': 2.05, 'p': 0.55, 'edge': 0.12, 'stake': 10.0, 'stake_flat': 10.0, 'status': status,
-                     'settled_utc': now if status != 'open' else pd.NaT,
-                     'profit': {'won': 10.5, 'lost': -10.0}.get(status, 0.0), 'clv': 0.03 if status != 'open' else None})
-    store.save_bets(pd.DataFrame(rows))
-    r = client.get("/scraper/paper/")
-    html = r.content.decode()
-    assert r.status_code == 200
-    assert "<polyline" in html and "NO-GO" in html
-    assert len(r.context['open_bets']) == 1 and len(r.context['settled_bets']) == 3
-    r = client.get("/scraper/paper/?strategy=sharp")
-    assert r.context['strategy'] == 'sharp' and len(r.context['settled_bets']) == 1
-
-
-def test_paper_page_go_no_go_per_segment(client, monkeypatch, tmp_path):
-    import pandas as pd
-    from src.paper import store
-    monkeypatch.setattr(store, "BETS_PATH", str(tmp_path / "bets.parquet"))
-    now = pd.Timestamp("2026-10-25 12:00", tz="UTC")
-    rows = [{'bet_id': f'b{i}', 'created_utc': now, 'strategy': 'modell', 'segment': segment, 'venue': 'polymarket',
-             'event_id': f'e{i}', 'level': 'itf', 'player_a': 'A A', 'player_b': 'B B', 'side': 'a', 'player': 'A A',
-             'start_time_utc': now, 'odds': 2.1, 'net_odds': 2.05, 'p': 0.55, 'edge': 0.12, 'stake': 10.0,
-             'stake_flat': 10.0, 'status': 'won', 'settled_utc': now, 'profit': 10.5, 'profit_flat': 10.5, 'clv': 0.03}
-            for i, segment in enumerate(['polymarket itf 0.5-1.5h', 'polymarket itf 0.5-1.5h', None])]
-    store.save_bets(pd.DataFrame(rows))
-    r = client.get("/scraper/paper/")
-    html = r.content.decode()
-    assert [s['name'] for s in r.context['segments']] == ['polymarket itf 0.5-1.5h']
-    assert r.context['segments'][0]['stats']['settled'] == 2
-    assert "Je Segment der Modell-Strategie" in html and html.count("polymarket itf 0.5-1.5h") >= 3
+def test_paper_page_is_gone(client, monkeypatch):
+    """Paper-Trading liegt seit #94 auf dem Tag betting-frozen: keine Seite, kein Link in der Navigation."""
+    monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
+    assert client.get("/scraper/paper/").status_code == 404
+    html = client.get("/").content.decode()
+    assert "Paper-Trading" not in html and "/scraper/paper/" not in html
