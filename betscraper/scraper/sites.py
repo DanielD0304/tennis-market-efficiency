@@ -20,14 +20,6 @@ class Site:
     team_selector: str = None
 
 
-FOOTBALL_SITES = [
-    Site('tipico', "https://sports.tipico.de/de/heute/fussball",
-         "a[data-testid=eventRowContainer][data-listitem=list-item-soccer]",
-         "button[data-fs=odds-button]"),
-    Site('bwin', "https://sports.bwin.de/de/sports/fu%C3%9Fball-4",
-         "ms-event.grid-event", ".option-indicator", ".participant"),
-]
-
 TENNIS_SITES = [
     Site('tipico', "https://sports.tipico.de/de/heute/tennis",
          "a[data-testid=eventRowContainer][data-listitem=list-item-tennis]",
@@ -47,10 +39,10 @@ def parse_odd(text):
 
 def scrape_website(site, n_outcomes):
     """
-    Liefert eine Liste von (teams, odds, source): die ersten zwei Teams/Spieler eines Events
-    und die ersten n_outcomes Quoten (1X2 bei Fußball, Sieger bei Tennis).
+    Liefert eine Liste von (spieler, odds, source): die ersten zwei Spieler eines Events
+    und die ersten n_outcomes Quoten (Sieger-Markt, also 2).
     """
-    # Playwright ist seit #94 nicht mehr in requirements.txt (nur noch für die Seiten Value Bets und Fußball):
+    # Playwright ist seit #94 nicht mehr in requirements.txt (nur noch für die Seite Value Bets):
     # pip install playwright && playwright install chromium
     from playwright.sync_api import sync_playwright
 

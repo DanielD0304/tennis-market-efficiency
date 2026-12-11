@@ -25,7 +25,7 @@ tennis_transformer/
 │   └── sources/             # Sackmann-Archiv, tennis-data.co.uk, ESPN + Zusammenführung
 ├── betscraper/              # Django-App: Quoten scrapen & Value Bets anzeigen
 │   ├── scraper/sites.py     # Seiten-Konfiguration (Tipico, bwin) + Playwright-Scraper
-│   ├── dataProcessing/      # Buchmacher-Marge, Value-Bet-Berechnung
+│   ├── dataProcessing/      # Quoten zusammenführen (TennisMatch), Value Bets, Predictor-Cache
 │   └── manage.py
 ├── requirements.txt
 └── README.md
@@ -80,7 +80,7 @@ Hinweise:
 - Die Spieler-Historien kommen aus `data/matches.csv` (siehe „Datenquellen“), inklusive aller
   bereits gespielten Runden eines laufenden Turniers.
 - ATP- und WTA-Hauptturniere werden erkannt; Challenger, ITF und Doppel bekommen keine Vorhersage.
-- Die alte Fußball-Ansicht (1X2-Quoten + Marge) gibt es weiter unter `/scraper/scrape-odds/`.
+- Die alte Fußball-Ansicht (`/scraper/scrape-odds/`) ist seit #92 entfernt.
 
 ## Features
 

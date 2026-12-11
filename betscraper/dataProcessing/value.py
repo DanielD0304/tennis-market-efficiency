@@ -1,5 +1,25 @@
-from betObjekts.tennismatch import tennis_match
+from dataclasses import dataclass
+
 from src.names import display_name, player_key
+
+
+@dataclass
+class TennisMatch:
+    """Ein Match mit der jeweils besten Quote je Spieler: {'name', 'odd', 'source'}."""
+    player1: dict
+    player2: dict
+    # Wird vom Modell gefüllt (Prediction aus src/predict.py)
+    prediction: object = None
+
+    def update_odds(self, player1_odd, player2_odd, source):
+        for side, odd in ((self.player1, player1_odd), (self.player2, player2_odd)):
+            if odd > side['odd']:
+                side['odd'] = odd
+                side['source'] = source
+
+    def bet_share(self):
+        """Summe der impliziten Wahrscheinlichkeiten der besten Quoten (< 1 = Surebet)."""
+        return 1 / self.player1['odd'] + 1 / self.player2['odd']
 
 
 def aggregate_tennis(events):
@@ -18,7 +38,8 @@ def aggregate_tennis(events):
 
         key = frozenset((k1, k2))
         if key not in matches:
-            matches[key] = (k1, tennis_match(display_name(p1), odd1, display_name(p2), odd2, source))
+            matches[key] = (k1, TennisMatch({'name': display_name(p1), 'odd': odd1, 'source': source},
+                                            {'name': display_name(p2), 'odd': odd2, 'source': source}))
             continue
 
         first_key, match = matches[key]
