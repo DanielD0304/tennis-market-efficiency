@@ -11,7 +11,7 @@ Sackmann-Archivs kommen ATP-Haupttour, Challenger und WTA-Haupttour mit Stats vo
 (sources/tml.py, nur nicht-kommerzielle Nutzung), ITF und WTA 125 aus den abgerechneten Polymarket-/Kalshi-Märkten
 (data/odds/history, siehe sources/markets.py), sofern die Historie geladen ist.
 
-Ohne pandas/torch lauffähig. Der MatchPredictor ruft update() automatisch auf,
+Ohne pandas lauffähig. Der MatchPredictor ruft update() automatisch auf,
 wenn der letzte Refresh älter als 24 Stunden ist.
 """
 import argparse

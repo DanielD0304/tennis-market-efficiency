@@ -250,7 +250,7 @@ def test_unknown_model():
     with pytest.raises(ValueError):
         make_predictors(['market', 'stack'])  # ohne Basismodell
     with pytest.raises(ValueError):
-        make_predictors(['market', 'elo2', 'stack_tf'])  # Transformer fehlt
+        make_predictors(['market', 'elo2', 'stack_tf'])  # Transformer gibt es nicht mehr
 
 
 def test_report_runs(predictions):
@@ -384,41 +384,3 @@ def test_strategies_choose_sides():
     np.testing.assert_array_equal(band, [1, -1, 0, 0])
     rank = betting.BetterRank().choose(p, ga, gb, ga, gb, ra, rb)
     np.testing.assert_array_equal(rank, [1, -1, 0, 1])
-
-
-# --------------------------------------------------------------- Transformer
-
-def test_transformer_adapter_symmetric(tmp_path):
-    """Zufällig initialisiertes Modell: p liegt in (0, 1) und passt zur A/B-Orientierung."""
-    import torch
-
-    from src.config import TrainingConfig
-    from src.model import Model
-    from src.evaluation.predictors import TransformerPredictor
-
-    from src.model import save_checkpoint
-
-    cfg = TrainingConfig(train_years_end=2018, val_year=2019)
-    torch.manual_seed(0)
-    model_path = tmp_path / "best_model.pt"
-    save_checkpoint(Model(cfg.d_model, cfg.num_heads, cfg.num_layers, cfg.input_dim, cfg.max_len,
-                          cfg.output_dim, cfg.extra_dim), str(model_path), temperature=1.7, extra_dim=cfg.extra_dim)
-
-    raw = synthetic_matches(years=(2019, 2020), per_month=30)
-    results = []
-    for seed in (1, 2):
-        m = prepare_matches(raw, seed=seed)
-        tf = TransformerPredictor(cfg, str(model_path))
-        tf.prepare(m)
-        window = m[m['year'] == 2020]
-        with pytest.raises(AssertionError):
-            tf.predict(m[m['year'] == 2019])  # Trainings- und Validierungsjahre sind tabu
-        assert tf.temperature == pytest.approx(1.7)
-        results.append(window.assign(p=tf.predict(window)).set_index('match_id'))
-    a, b = results[0], results[1].loc[results[0].index]
-    ok = a['p'].notna()
-    assert ok.sum() > 100
-    assert ((a['p'][ok] > 0) & (a['p'][ok] < 1)).all()
-    flipped = a['player_a'] != b['player_a']
-    np.testing.assert_allclose(a['p'][ok & flipped], 1 - b['p'][ok & flipped], atol=1e-6)
-    np.testing.assert_allclose(a['p'][ok & ~flipped], b['p'][ok & ~flipped], atol=1e-6)

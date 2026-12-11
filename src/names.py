@@ -9,7 +9,7 @@ Formate, die vorkommen:
 
 Schlüssel ist (nachname, erster buchstabe des vornamens), alles klein, ohne Akzente,
 Apostrophe, Bindestriche und Leerzeichen im Nachnamen ('carrenobusta', 'p').
-Bewusst ohne pandas/torch, damit Scraper und Daten-Update es auch nutzen können.
+Bewusst ohne pandas, damit Scraper und Daten-Update es auch nutzen können.
 """
 
 import re
