@@ -173,7 +173,7 @@ def test_paper_page_is_gone(client, monkeypatch):
     assert "Paper-Trading" not in html and "/scraper/paper/" not in html
 
 
-def test_football_page_is_gone(client, monkeypatch):
+def test_soccer_view_is_gone(client, monkeypatch):
     """Die Fußball-Ansicht ist seit #92 entfernt: keine Seite, kein Link in der Navigation."""
     monkeypatch.setattr(predictor_views, "get_predictor", lambda: FakeMatchPredictor())
     assert client.get("/scraper/scrape-odds/").status_code == 404
