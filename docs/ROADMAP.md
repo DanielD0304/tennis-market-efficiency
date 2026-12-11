@@ -66,8 +66,8 @@ Der erste Plan (`docs/ROI_PLAN.md`, Oktober 2026, bis #95 im Repo, in der Git-Hi
   etwas, der Yield erst nach Tausenden. Schwellen und Segmente werden nur walk-forward gewählt, nie auf dem Testjahr.
 - **Kriterium für echtes Geld** aus dem Plan, bis #27 ein Protokoll festlegt: mindestens 300 Papierwetten, CLV im
   Mittel über +2 %, untere Grenze der Yield-KI über 0 nach Steuer und Gebühren. Vorher rechtlich prüfen, ob Polymarket
-  und Kalshi aus Deutschland nutzbar sind (Kalshi im Wesentlichen nur USA), und die RET-Regeln jedes Anbieters in den
-  AGB nachlesen.
+  und Kalshi aus Deutschland nutzbar sind (Kalshi im Wesentlichen nur USA). Unabhängig vom Plan verlangt die Doku der
+  Venues ([`DETAILS.md`](DETAILS.md#evaluation)), vor echtem Einsatz die RET-Regeln jedes Anbieters in den AGB zu prüfen.
 
 ## Milestones
 
