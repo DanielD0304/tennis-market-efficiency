@@ -1,5 +1,5 @@
-from dataProcessing.predictor import get_predictor
-from dataProcessing.value import add_predictions, aggregate_tennis, value_bets
+from data_processing.predictor import get_predictor
+from data_processing.value import add_predictions, aggregate_tennis, value_bets
 from django.shortcuts import render
 
 from .sites import TENNIS_SITES, scrape_all_sites

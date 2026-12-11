@@ -341,7 +341,7 @@ class MatchPredictor:
 
     def predict_proba(self, match):
         """
-        Einheitliches Interface für betscraper und Backtest: match = {'player_a', 'player_b', optional
+        Einheitliches Interface für Dashboard und Backtest: match = {'player_a', 'player_b', optional
         'surface', 'date', 'tournament', 'best_of'} -> P(player_a gewinnt), None wenn unbekannt.
         """
         pred = self.predict(match['player_a'], match['player_b'], surface=match.get('surface'),

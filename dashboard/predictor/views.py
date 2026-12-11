@@ -1,6 +1,6 @@
 from datetime import date
 
-from dataProcessing.predictor import get_predictor
+from data_processing.predictor import get_predictor
 from django.shortcuts import render
 
 SURFACES = ['Hard', 'Clay', 'Grass', 'Carpet']

@@ -68,7 +68,7 @@ python -m src.evaluation.backtest --level all ...   # alle Level auswerten (Stan
 python -m src.models.gbdt --tour atp                # Live-Modell trainieren (auch --tour wta)
 python -m src.odds.history                          # Polymarket-/Kalshi-Historie nachladen (einmalig, für #64)
 python -m src.evaluation.timing                     # Timing-Backtest (nur nach #64)
-cd betscraper && python manage.py runserver         # Dashboard
+cd dashboard && python manage.py runserver          # Dashboard
 ```
 
 Ein Walk-forward über mehrere Jahre mit gbdt dauert lange. Im Hintergrund starten, `--no-refresh` setzen, wenn
@@ -84,7 +84,7 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Messung | `src/evaluation/` (`backtest.py`, `predictors.py`, `metrics.py`, `betting.py`, `venues.py`, `timing.py`, `sharp.py`) |
 | Quoten | `src/odds/` (Historie, Matching, Schema, Report); Collector und Paper-Trading auf Tag `betting-frozen` (#94) |
 | Live | `src/predict.py` |
-| Dashboard | `betscraper/` (Django) |
+| Dashboard | `dashboard/` (Django) |
 | Legacy | Der Transformer ist entfernt (#91), der letzte Stand liegt auf dem Branch `transformer-legacy` |
 
 Offene Vorarbeit: Branch `claude/gbdt-features` (Feature-Gruppen `serve`, `form`, `elox`, `market` und der

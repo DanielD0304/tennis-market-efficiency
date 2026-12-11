@@ -21,8 +21,8 @@ nur auf Papier. Die Architektur ist offen: Es bleibt, was out-of-sample am beste
 | Elo ist simpel: K = 32 fix, kein Untergrund-Elo | `src/elo.py` | Ein gutes Elo (K fällt mit der Anzahl Matches, Untergrund-Mix) ist in der Literatur der stärkste Einzel-Prädiktor. |
 | Das Modell ist nicht symmetrisch: p(A,B) ≠ 1 − p(B,A) | `src/model.py` | Billiger Gewinn: beide Reihenfolgen mitteln. |
 | Nur ATP, Top-200-Filter; WTA fehlt | `src/sources/*`, `preprocessing.py:306` | WTA hat mehr Quoten-Ineffizienz. tennis-data und Sackmann haben WTA-Daten. |
-| Live muss der Untergrund manuell gewählt werden | `betscraper/predictor/views.py`, README | Fehlerquelle. `build._tourney_lookup` kann den Untergrund schon aus dem Turniernamen ableiten. |
-| Live wird nur gegen Tipico und bwin gerechnet | `betscraper/scraper/sites.py`, `dataProcessing/value.py` | 5,3 % Wettsteuer und Limits. Kein Vergleich mit Sharp-Quoten oder Prediction Markets. |
+| Live muss der Untergrund manuell gewählt werden | `dashboard/predictor/views.py`, README | Fehlerquelle. `build._tourney_lookup` kann den Untergrund schon aus dem Turniernamen ableiten. |
+| Live wird nur gegen Tipico und bwin gerechnet | `dashboard/scraper/sites.py`, `data_processing/value.py` | 5,3 % Wettsteuer und Limits. Kein Vergleich mit Sharp-Quoten oder Prediction Markets. |
 
 ### Zentrale Erkenntnis zur Strategie
 
@@ -86,7 +86,7 @@ Matchdaten (`src/sources/`):
 Quoten (neu, entscheidend):
 7. **`src/odds/` – Snapshot-Collector:** Ein Job läuft alle 15–30 Minuten und schreibt
    `data/odds_snapshots.parquet` (Zeitstempel, Venue, Match, Seite, Preis, Liquidität):
-   - DE-Soft: bestehende Scraper `betscraper/scraper/sites.py` wiederverwenden (nur aufrufen und loggen)
+   - DE-Soft: bestehende Scraper `dashboard/scraper/sites.py` wiederverwenden (nur aufrufen und loggen)
    - Sharp: The Odds API (Region `eu`/`uk` liefert Pinnacle, Betfair Exchange u. a.; der freie Tarif
      reicht für den Anfang) **oder** die Betfair Exchange API (Konto nötig)
    - **Polymarket:** öffentliche Gamma-API (Märkte suchen) + CLOB `prices-history` (auch historisch!)
@@ -110,12 +110,12 @@ Erwartung: Stufe 1 oder 2 schlägt den Transformer bei diesen Datenmengen (~20�
 wahrscheinlich. Wenn der Transformer im Stack kein Gewicht bekommt, fliegt er aus dem Live-Pfad. Im
 Repo und in der UI bleibt er erhalten.
 
-`predict.MatchPredictor` bekommt ein Interface `predict_proba(match) -> p`, damit `betscraper` und
+`predict.MatchPredictor` bekommt ein Interface `predict_proba(match) -> p`, damit `dashboard` und
 der Backtest jedes Modell gleich benutzen.
 
 ## Phase 4 – Wettstrategie und Staking
 
-In `betscraper/dataProcessing/value.py` + `src/evaluation/betting.py`:
+In `dashboard/data_processing/value.py` + `src/evaluation/betting.py`:
 1. **Line Shopping über alle Venues:** pro Seite den besten *Netto*-Preis nach Steuer und Gebühr.
 2. **Strategie A („Sharp vs. Rest“):** Edge = p_fair(Pinnacle/Betfair) × Netto-Quote − 1 > Schwelle.
 3. **Strategie B („Modell im Blend“):** Edge mit p_stack, nur wenn auch das Vorzeichen von A passt.
@@ -147,10 +147,10 @@ In `betscraper/dataProcessing/value.py` + `src/evaluation/betting.py`:
 
 - Ändern: `src/elo.py`, `src/preprocessing.py`, `src/loss.py`/`src/train.py`, `src/model.py`,
   `src/predict.py`, `src/sources/{common,tuk,sackmann,espn,build}.py`, `main.py`,
-  `betscraper/dataProcessing/value.py`, `requirements.txt` (+ lightgbm, pyarrow)
+  `dashboard/data_processing/value.py`, `requirements.txt` (+ lightgbm, pyarrow)
 - Neu: `src/evaluation/`, `src/odds/`, `src/models/{gbdt,stack}.py`, `src/paper/`
 - Wiederverwenden: `src/names.py` (Namens-Matching für Quellen und Venues),
-  `build._tourney_lookup` (Untergrund/Level), `betscraper/scraper/sites.py` (Soft-Book-Scraper),
+  `build._tourney_lookup` (Untergrund/Level), `dashboard/scraper/sites.py` (Soft-Book-Scraper),
   `update_data.is_stale` (Refresh-Logik)
 
 ## Verifikation
