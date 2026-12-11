@@ -45,7 +45,7 @@ Gerechnet auf `data/eval/timing_predictions.parquet` (Walk-forward 2024–2026) 
 | Kalibrierung ist kein Hebel | Platt-Steigung von gbdt 0,95 bis 1,02 auf allen Leveln, Mittel mit elo2 bringt 0 | |
 | gbdt nutzt keine Aufschlag- und Return-Werte | vier Feature-Gruppen liegen ungemessen auf `claude/gbdt-features` | #47 |
 | Paper-Trading v1 | 434 Modell-Wetten, CLV −4,9 %, erwarteter Edge +11 %, also NO-GO | #27 |
-| Betrieb | Paper-Loop und Nightly stehen seit dem Repo-Umzug am 15.11. | #35 |
+| Betrieb | Paper-Loop und Nightly stehen seit dem Repo-Umzug am 15.11. Skripte repariert (PR #78), die Aufgaben bleiben nach der Entscheidung vom 27.11. aus, #35 liegt deshalb seit dem 11.12. in M4 | #35 |
 
 Die wichtigste Einsicht: Der größte gemessene Hebel liegt in den Daten seit Juni 2026, nicht im Modell. Deshalb
 kommt M1 vor M2.

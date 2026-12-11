@@ -79,7 +79,9 @@ unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als
 
 **Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
 
-**Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit.
+**Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit. Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster
+2021–2024 mit quartalsweisem Refit, Basis und einer Variante: ATP 362 CPU-Minuten, 29 Minuten Uhrzeit (11.12.2026,
+erster Lauf, Feature-Tabelle neu gebaut). Mit `--gbdt-refit year` als Vorlauf deutlich weniger.
 
 ## Was nicht erlaubt ist
 
@@ -126,5 +128,5 @@ Erzeugt von `python -m src.evaluation.experiment` aus `docs/experiments/log.csv`
 <!-- experiment-log:start -->
 | Datum | Issue | Commit | Tour | Variante | Fenster, Refit | n (Haupttour) | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung | CPU |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 11.12.2026 | #37 | d6e3555 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
+| 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
 <!-- experiment-log:end -->
