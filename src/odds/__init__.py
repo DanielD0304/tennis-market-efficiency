@@ -1,8 +1,10 @@
 """
-Quoten-Snapshots mit Zeitstempel und historische Prediction-Market-Preise (ROI-Plan Phase 2, Punkte 7–8).
+Prediction-Market-Preise (Polymarket, Kalshi): Historie laden und lesen, Matching gegen matches.csv, Auswertung.
+Grundlage für den Timing-Backtest (#64).
 
-    python -m src.odds.collect             # alle Venues einmal abfragen, Snapshots anhängen
-    python -m src.odds.collect --loop 20   # alle 20 Minuten
-    python -m src.odds.collect --history   # historische Polymarket- und Kalshi-Preise laden
-    python -m src.odds.report              # Kalibrierung der PM-Closing-Preise
+    python -m src.odds.history   # historische Polymarket- und Kalshi-Preise nachladen
+    python -m src.odds.report    # Kalibrierung der PM-Closing-Preise
+
+Der Collector für Live-Snapshots (Polymarket, Kalshi, Odds API, Soft-Books) und das Paper-Trading liegen seit #94
+auf dem Tag betting-frozen.
 """

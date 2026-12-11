@@ -458,7 +458,7 @@ def load_linked(venues, predictions, root=None, log=print):
     for venue in venues:
         hist = read_history(venue, root or HISTORY_DIR)
         if hist.empty:
-            log(f"{venue}: keine Historie (python -m src.odds.collect --history)")
+            log(f"{venue}: keine Historie (python -m src.odds.history)")
             continue
         missing = [c for c in columns('24h', venue)[:2] + columns('open', venue)[:2]
                    if c not in hist.columns or hist[c].isna().all()]
@@ -522,10 +522,10 @@ def main(argv=None):
                                min_volume={'kalshi': args.min_volume_kalshi, 'polymarket': args.min_volume_pm},
                                n_boot=args.bootstrap, with_blend=not args.no_blend)
     os.makedirs(OUT_DIR, exist_ok=True)
-    table.to_parquet(TABLE_PATH, index=False)  # die Segmente mit Kandidat/GO nimmt src/paper (Modell-Strategie)
+    table.to_parquet(TABLE_PATH, index=False)  # Segmente mit Kandidat/GO (las das Paper-Trading, Tag betting-frozen)
     bets.to_parquet(os.path.join(OUT_DIR, "timing_bets.parquet"), index=False)
     with open(BLEND_PATH, "w", encoding="utf-8") as f:
-        json.dump(weights, f, indent=1)  # für src/paper (Modell-Strategie im Blend mit dem Preis)
+        json.dump(weights, f, indent=1)  # Blend-Gewichte (las das Paper-Trading, Tag betting-frozen)
     with open(os.path.join(OUT_DIR, "timing.md"), "w", encoding="utf-8") as f:
         f.write(markdown(table, [c for c in SHOW if c in table.columns]) + "\n")
     pd.set_option('display.width', 250)

@@ -59,7 +59,7 @@ LOG_COLUMNS = ['datum', 'commit', 'issue', 'tour', 'variante', 'fenster', 'refit
                'cpu_s', 'uhr_s', 'notiz']
 
 # Quelldateien, aus denen die Feature-Tabelle entsteht (Teil des Cache-Schlüssels)
-TABLE_CODE = ['features.py', 'feature_groups.py', 'elo.py', 'preprocessing.py', 'score.py', 'chronology.py',
+TABLE_CODE = ['features.py', 'feature_groups.py', 'elo.py', 'score.py', 'chronology.py',
               'data_loader.py', os.path.join('evaluation', 'predictors.py'), os.path.join('models', 'gbdt.py')]
 
 

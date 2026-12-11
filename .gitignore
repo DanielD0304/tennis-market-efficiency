@@ -72,5 +72,5 @@ Thumbs.db
 .claude/worktrees/
 .claude/settings.local.json
 
-# betscraper (Django)
+# Dashboard (Django)
 db.sqlite3

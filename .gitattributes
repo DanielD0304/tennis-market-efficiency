@@ -1,4 +1,4 @@
-# Windows-Skripte brauchen CRLF, sonst verschluckt cmd.exe Zeilen (scripts/windows, #35)
+# Windows-Skripte brauchen CRLF, sonst verschluckt cmd.exe Zeilen (scripts/windows, #35; seit #94 auf dem Tag betting-frozen)
 *.cmd text eol=crlf
 *.bat text eol=crlf
 *.ps1 text eol=crlf

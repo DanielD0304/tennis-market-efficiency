@@ -5,6 +5,9 @@ Pro Match eine Zeile mit Eröffnung (erster Preis) und Closing (letzter Preis vo
 Matchbeginn) aus Sicht von Spieler A, dazu das Ergebnis aus der Markt-Auflösung.
 Gespeichert unter data/odds/history/{venue}.parquet. Ein zweiter Lauf lädt nur neue Märkte.
 
+    python -m src.odds.history                          # beide Venues nachladen (einmalig, kein Loop)
+    python -m src.odds.history --levels main,challenger # Kalshi ohne ITF
+
 Grenzen (ehrlich):
 - „Matchbeginn“ ist die geplante Startzeit der Venue. Tennis beginnt oft später (Order of Play
   „not before“), das Closing ist dann etwas älter als der echte Schlusskurs. Liegt die Startzeit

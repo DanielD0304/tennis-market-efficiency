@@ -169,7 +169,7 @@ def report(min_volume=0.0, history_root=HISTORY_DIR, snapshot_root=SNAPSHOT_DIR,
     frames = {v: read_history(v, history_root) for v in VENUES}
     frames = {v: df for v, df in frames.items() if len(df)}
     if not frames:
-        log("Keine Historie gefunden. Erst laden: python -m src.odds.collect --history")
+        log("Keine Historie gefunden. Erst laden: python -m src.odds.history")
         return {}
 
     log("=== Historische Match-Märkte ===")

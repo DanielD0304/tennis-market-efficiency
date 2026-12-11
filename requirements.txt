@@ -3,6 +3,5 @@ numpy
 requests
 openpyxl
 django
-playwright
 pyarrow
 lightgbm

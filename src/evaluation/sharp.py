@@ -13,8 +13,8 @@ anderen desselben Zeitpunkts zählt dabei nicht (_drop_outliers).
 
 Verknüpfung: Dasselbe Match bei verschiedenen Venues wird über build.MatchIndex (Namen + Datum) erkannt
 (link_events), die Snapshots über die Zeit mit merge_asof: ein Preis zählt nur, wenn er höchstens WINDOW
-(5 Minuten) vom Sharp-Snapshot entfernt ist (align). Polymarket und Kalshi fragt deshalb jeder Lauf der Odds API mit ab
-(odds/collect.py).
+(5 Minuten) vom Sharp-Snapshot entfernt ist (align). Polymarket und Kalshi fragte deshalb jeder Lauf der Odds API mit ab
+(odds/collect.py, seit #94 auf dem Tag betting-frozen; neue Snapshots entstehen in main nicht mehr).
 Staking: Viertel-Kelly mit Deckel (2 % der Bankroll), p vorher Richtung des Venue-Preises geschrumpft
 (shrink_to_market); Flat läuft zum Vergleich mit.
 Marge: Power-Methode (predictors.power_fair), wie in den Backtests.

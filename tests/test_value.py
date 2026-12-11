@@ -1,4 +1,4 @@
-from dataProcessing.value import add_predictions, aggregate_tennis, value_bets
+from data_processing.value import add_predictions, aggregate_tennis, value_bets
 from src.predict import Prediction
 
 
