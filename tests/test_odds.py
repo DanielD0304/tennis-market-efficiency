@@ -33,6 +33,15 @@ def snap(**kw):
     return Snapshot(**{**base, **kw})
 
 
+def hist_row(**kw):
+    return {c: None for c in history.COLUMNS} | kw
+
+
+def _write_old_day(root, snaps, drop):
+    """Tagesdatei im alten Format, ohne die Spalten `drop`."""
+    to_frame(snaps).drop(columns=drop).to_parquet(os.path.join(root, f"{TS:%Y-%m-%d}.parquet"), index=False)
+
+
 # ------------------------------------------------------------ Preis <-> Quote
 
 def test_price_odds_conversion():
@@ -61,7 +70,7 @@ def test_old_snapshot_files_have_no_fee_rate(tmp_path):
     """Tagesdateien von vor der Spalte laden weiter, neue Snapshots hängen sich dahinter."""
     root = str(tmp_path / 'snaps')
     os.makedirs(root)
-    to_frame([snap()]).drop(columns=['fee_rate']).to_parquet(os.path.join(root, f"{TS:%Y-%m-%d}.parquet"), index=False)
+    _write_old_day(root, [snap()], ['fee_rate'])
     assert load_snapshots(root=root)['fee_rate'].isna().all()
     append_snapshots([snap(event_id='2', fee_rate=0.05)], root)
     assert list(load_snapshots(root=root).sort_values('event_id')['fee_rate'].fillna(-1)) == [-1, 0.05]
@@ -138,8 +147,8 @@ def test_old_parquet_files_without_depth_stay_readable(tmp_path):
     """Tagesdateien von vor der Tiefe: Laden geht, auch gemischt mit neuen Dateien, Anhängen behält die alten Zeilen."""
     root = str(tmp_path)
     book = dump_levels([(0.41, 5.0), (0.42, 100.0)])
-    old = to_frame([snap(best_bid_a=0.39, best_ask_a=0.41), snap(event_id='2', best_ask_a=0.43)])
-    old.drop(columns=['asks_a', 'asks_b']).to_parquet(os.path.join(root, '2026-10-25.parquet'), index=False)
+    old = [snap(best_bid_a=0.39, best_ask_a=0.41), snap(event_id='2', best_ask_a=0.43)]
+    _write_old_day(root, old, ['asks_a', 'asks_b'])
 
     df = load_snapshots(root=root)
     assert len(df) == 2 and df['asks_a'].isna().all() and df['asks_b'].isna().all()
@@ -286,8 +295,7 @@ def test_kalshi_history_row():
 
 
 def test_save_history_dedupes(tmp_path):
-    row = {c: None for c in history.COLUMNS}
-    row.update(venue='kalshi', event_id='E1', start_time_utc=TS, close_price_a=0.4, n_points=3, winner='a')
+    row = hist_row(venue='kalshi', event_id='E1', start_time_utc=TS, close_price_a=0.4, n_points=3, winner='a')
     history.save_history('kalshi', [row], str(tmp_path))
     df = history.save_history('kalshi', [{**row, 'close_price_a': 0.5}], str(tmp_path))
     assert len(df) == 1 and df['close_price_a'].iloc[0] == 0.5
@@ -351,11 +359,11 @@ def test_report_on_small_history(tmp_path):
         p = 0.2 + 0.6 * (i % 10) / 9
         tag = chr(97 + i // 26) + chr(97 + i % 26)  # Ziffern zählen im Namensvergleich nicht
         for venue in ('polymarket', 'kalshi'):
-            rows.append({c: None for c in history.COLUMNS} | {
-                'venue': venue, 'event_id': f'{venue}{i}', 'player_a': f'Anton Alpha{tag}',
-                'player_b': f'Bert Beta{tag}', 'start_time_utc': TS + timedelta(days=i), 'tour': 'atp',
-                'close_price_a': p, 'open_price_a': 0.5, 'close_1h_price_a': p, 'volume': 100.0,
-                'n_points': 5, 'winner': 'a' if i % 3 else 'b'})
+            rows.append(hist_row(
+                venue=venue, event_id=f'{venue}{i}', player_a=f'Anton Alpha{tag}',
+                player_b=f'Bert Beta{tag}', start_time_utc=TS + timedelta(days=i), tour='atp',
+                close_price_a=p, open_price_a=0.5, close_1h_price_a=p, volume=100.0,
+                n_points=5, winner='a' if i % 3 else 'b'))
     for venue in ('polymarket', 'kalshi'):
         history.save_history(venue, [r for r in rows if r['venue'] == venue], str(tmp_path))
     out = report.report(history_root=str(tmp_path), snapshot_root=str(tmp_path / 's'), matches=[],
@@ -368,10 +376,10 @@ def test_report_on_small_history(tmp_path):
 def test_vs_pinnacle():
     rows = []
     for i, (price, winner) in enumerate([(0.30, 'b'), (0.40, 'a'), (0.35, 'b')]):
-        rows.append({c: None for c in history.COLUMNS} | {
-            'venue': 'kalshi', 'event_id': f'K{i}', 'player_a': 'Jerome Kym', 'player_b': 'Arthur Rinderknech',
-            'start_time_utc': utc('2026-10-25T11:00:00Z'), 'close_price_a': price, 'close_1h_price_a': price,
-            'close_bid_a': price - 0.01, 'close_ask_a': price + 0.01, 'winner': winner})
+        rows.append(hist_row(
+            venue='kalshi', event_id=f'K{i}', player_a='Jerome Kym', player_b='Arthur Rinderknech',
+            start_time_utc=utc('2026-10-25T11:00:00Z'), close_price_a=price, close_1h_price_a=price,
+            close_bid_a=price - 0.01, close_ask_a=price + 0.01, winner=winner))
     df = pd.DataFrame(rows)
     df['close_bid_a'] = df['close_bid_a'].astype(float)
     df['close_ask_a'] = df['close_ask_a'].astype(float)
