@@ -328,6 +328,17 @@ von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Mode
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
+**Diagnose** (`src/evaluation/diagnose.py`, #39): Wo sitzt der Gap zum Markt? Liest eine Vorhersage-Datei des
+Backtests und schreibt `data/eval/diagnose.md`: Gap und Anteil am Gap je Schnitt (Uneinigkeit zwischen Modell und
+Markt, Pause, Aktivität und Karriere-Matches aus `data/matches.csv`, Runde, Turnierstufe, Untergrund, Favoriten-Band,
+Jahr, Marktquelle), Platt-Steigung je Tour und Level und die 50 Matches mit dem größten Verlust gegen den Markt mit
+Daten-Flags. `--compare` zeigt dieselben Schnitte als Differenz zu einer zweiten Datei.
+
+```bash
+python -m src.evaluation.diagnose --predictions data/eval/predictions.parquet --model gbdt
+python -m src.evaluation.diagnose --predictions neu.parquet --compare alt.parquet
+```
+
 **Stand (Backtest 2020–2026, ATP-Haupttour mit scharfem Preis, November 2026):** Jede Stufe schlägt die vorige
 (Log Loss: rank 0,6376 → elo 0,6172 → elo2 0,6081 → gbdt 0,5998). Kein Modell und kein Stack senkt den Log Loss des
 Markts (0,5891) signifikant, der Stack landet genau auf dem Markt. Go/No-Go überall **NO-GO**. Zahlen, alle Level und
