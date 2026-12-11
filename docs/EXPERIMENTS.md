@@ -50,9 +50,9 @@ Eine Variante wird nur übernommen, wenn alle Punkte gelten:
 Gilt 1 bis 4 nur für eine Tour, wird die Variante nur dort übernommen. Mehrere kleine Änderungen, die einzeln
 unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als Bündel neu gemessen.
 
-**Rauschgrenze:** noch nicht gemessen (#36). Anhaltspunkt: Das Mitteln von drei Seeds ändert den Log Loss um 0,0001.
+**Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
 
-**Laufzeit eines Experiments:** noch nicht gemessen (#36).
+**Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit.
 
 ## Was nicht erlaubt ist
 
@@ -84,4 +84,9 @@ besser ist.
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | | | |
+| 08.12.2026 | #40 | 93deb08 | ATP | Namensabgleich (Kurzformen, Schreibweisen, Ergebnis-Abgleich) | 2025–2026, Refit jährlich | 4.985 | 0,5765 (±0,0000) | | +0,0007 auf 0,0085 | [+0,0044, +0,0126] | | übernommen (Datenkorrektur, kein Modell-Experiment) |
+| 08.12.2026 | #76 | 2d3d2a5 | ATP | spätere Runde nie vor der früheren (Leck behoben) | 2025–2026, Refit jährlich | 4.985 | 0,5767 (+0,0002) | | +0,0007 auf 0,0092 | [+0,0049, +0,0135] | | übernommen (Leck, nicht verhandelbar) |
+| 08.12.2026 | #40 | 93deb08 | WTA | Namensabgleich (Kurzformen, Schreibweisen, Ergebnis-Abgleich) | 2025–2026, Refit jährlich | 4.757 | 0,5566 (−0,0005) | | +0,0017 auf 0,0143 | [+0,0099, +0,0188] | | übernommen (Datenkorrektur, kein Modell-Experiment) |
+| 08.12.2026 | #76 | 2d3d2a5 | WTA | spätere Runde nie vor der früheren (Leck behoben) | 2025–2026, Refit jährlich | 4.757 | 0,5567 (+0,0001) | | +0,0005 auf 0,0148 | [+0,0105, +0,0191] | | übernommen (Leck, nicht verhandelbar) |
+
+Die beiden Zeilen vom 08.12. sind Datenkorrekturen, keine Modell-Experimente, und auf 2025–2026 gemessen, nicht auf dem Dev-Fenster. „alle Level“ ist der Log Loss von gbdt mit der Änderung gegenüber dem Stand davor, „Haupttour scharf“ die Änderung des Gaps gbdt − Markt. Bei #40 ändert sich auch die Stichprobe (mehr Matches mit Quote). Details in `docs/BASELINE.md`.

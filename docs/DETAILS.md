@@ -328,9 +328,10 @@ von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Mode
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
-**Stand (Backtest 2020–2026, PR #10):** Jede Stufe schlägt die vorige (ATP-Log-Loss: rank 0,6320 →
-elo 0,6283 → elo2 0,6232 → gbdt 0,6089). Kein Modell und kein Stack senkt den Log Loss des Markts
-(0,5891) signifikant, das Go/No-Go lautet überall **NO-GO**.
+**Stand (Backtest 2020–2026, ATP-Haupttour mit scharfem Preis, November 2026):** Jede Stufe schlägt die vorige
+(Log Loss: rank 0,6376 → elo 0,6172 → elo2 0,6081 → gbdt 0,5998). Kein Modell und kein Stack senkt den Log Loss des
+Markts (0,5891) signifikant, der Stack landet genau auf dem Markt. Go/No-Go überall **NO-GO**. Zahlen, alle Level und
+Rauschgrenze: [`BASELINE.md`](BASELINE.md).
 
 | Datei | Inhalt |
 |---|---|

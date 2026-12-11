@@ -13,17 +13,20 @@ an artifact of illiquid markets.
 
 ## Results
 
-Walk-forward backtest 2020–2026, ATP, log loss (lower is better):
+Walk-forward backtest 2020–2026, ATP main tour with a sharp price (16,494 matches), log loss (lower is better):
 
 | Predictor | Log loss |
 |---|---|
-| Rank logistic | 0.6320 |
-| Elo | 0.6283 |
-| Elo2 (538-style K, surface mix) | 0.6232 |
-| LightGBM (`gbdt`) | 0.6089 |
-| **Market (Pinnacle, margin removed)** | **0.5891** |
+| Rank logistic | 0.6376 |
+| Elo | 0.6172 |
+| Elo2 (538-style K, surface mix) | 0.6081 |
+| LightGBM (`gbdt`) | 0.5998 |
+| Stack (market + Elo2 + gbdt) | 0.5891 |
+| **Market (Pinnacle / Betfair Exchange, margin removed)** | **0.5891** |
 
-No model or stack lowers the market's log loss significantly (go/no-go: NO-GO everywhere).
+gbdt is 0.011 behind the market (95 % CI 0.008 to 0.013), in every single year. The stack lands exactly on the market:
+the model adds nothing the closing price does not already know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026
+with the current pipeline, details, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
 
 Timing backtest on Polymarket/Kalshi (venue × level × entry time × model, after fees and spread, Holm-corrected,
 robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidates, 11 with too few bets and
