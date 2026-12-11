@@ -19,12 +19,10 @@ jobs:
       - name: Abhängigkeiten installieren
         run: |
           python -m pip install --upgrade pip
-          # CPU-Variante von torch (die Standard-Wheels ziehen CUDA mit, mehrere GB)
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt pytest
 
       - name: Syntax-Check
-        run: python -m compileall -q src betscraper main.py preprocess_data.py
+        run: python -m compileall -q src betscraper
 
       - name: Django-Check
         working-directory: betscraper

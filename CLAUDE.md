@@ -82,7 +82,7 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Quoten | `src/odds/` (Collector, Historie, Schema) |
 | Live und Paper | `src/predict.py`, `src/paper/` |
 | Dashboard | `betscraper/` (Django) |
-| Legacy | Transformer: `src/model.py`, `train.py`, `preprocessing.py`, `dataset.py`, `main.py` (nicht weiterentwickeln, #26) |
+| Legacy | Der Transformer ist entfernt (#91), der letzte Stand liegt auf dem Branch `transformer-legacy` |
 
 Offene Vorarbeit: Branch `claude/gbdt-features` (Feature-Gruppen `serve`, `form`, `elox`, `market` und der
 Vergleich `metrics.compare_to_base`), siehe #37 und #47.

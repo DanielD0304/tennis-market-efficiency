@@ -46,7 +46,7 @@
 
 {% if model_error %}
     <div class="error">
-        <strong>Modell nicht verfügbar.</strong> Erst trainieren mit <code>python main.py</code> (im Repo-Root), dann Server neu starten.<br>
+        <strong>Modell nicht verfügbar.</strong> Erst trainieren mit <code>python -m src.models.gbdt --tour atp</code> (und <code>--tour wta</code>, im Repo-Root), dann Server neu starten.<br>
         <code class="muted">{{ model_error }}</code>
     </div>
 {% endif %}

@@ -1,16 +1,12 @@
 """
-Smoke-Test für MatchPredictor mit synthetischen Matchdaten (Schema von data/matches.csv)
-und zufällig initialisiertem Modell. Prüft, dass die Pipeline (Historie -> Features -> Modell)
-durchläuft und konsistente Werte liefert.
+Smoke-Test für MatchPredictor mit synthetischen Matchdaten (Schema von data/matches.csv). Prüft, dass die Pipeline
+(Stand aufbauen -> Modell) durchläuft und konsistente Werte liefert.
 """
 import random
 
 import pandas as pd
 import pytest
-import torch
 
-from src.config import default_config
-from src.model import Model
 from src.predict import MatchPredictor
 
 PLAYERS = ["Daniil Medvedev", "Jan-Lennard Struff", "Jiri Lehecka", "Nuno Borges",
@@ -45,28 +41,22 @@ def fake_matches(years=(2024, 2025), with_stats_until=2024):
 
 
 @pytest.fixture(scope="module")
-def predictor(tmp_path_factory):
-    torch.manual_seed(0)
-    cfg = default_config
-    model = Model(cfg.d_model, cfg.num_heads, cfg.num_layers, cfg.input_dim, cfg.max_len, cfg.output_dim)
-    model_path = tmp_path_factory.mktemp("model") / "best_model.pt"
-    torch.save(model.state_dict(), model_path)
-    return MatchPredictor(matches=fake_matches(), model_path=str(model_path), model="transformer")
+def predictor():
+    return MatchPredictor(matches=fake_matches(), model="elo2")
 
 
 def test_history_built(predictor):
-    assert set(predictor.history) == set(PLAYERS)
+    assert set(predictor.matches) == set(PLAYERS)
     # 80 gespielte Matches, der Walkover zählt nicht
-    assert sum(len(h) for h in predictor.history.values()) == 2 * 80
+    assert sum(len(h) for h in predictor.matches.values()) == 2 * 80
 
 
-def test_has_stats_feature(predictor):
-    hist = predictor.history["Daniil Medvedev"]
-    with_stats = [m['has_stats'] for m in hist if m['_date_obj'].year == 2024]
-    without = [m['has_stats'] for m in hist if m['_date_obj'].year == 2025]
-    assert with_stats and set(with_stats) == {1}
-    assert without and set(without) == {0}
-    assert all(m['aces'] == 0 for m in hist if m['_date_obj'].year == 2025)
+def test_has_stats_flag(predictor):
+    hist = predictor.matches["Daniil Medvedev"]
+    with_stats = [m['has_stats'] for m in hist if m['date'].year == 2024]
+    without = [m['has_stats'] for m in hist if m['date'].year == 2025]
+    assert with_stats and set(with_stats) == {True}
+    assert without and set(without) == {False}
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -89,7 +79,7 @@ def test_prediction_is_valid_and_symmetric(predictor):
 
     assert 0.0 < ab.prob_a < 1.0
     assert ab.prob_a + ab.prob_b == pytest.approx(1.0)
-    # A/B-Reihenfolge wird gemittelt -> Ergebnis unabhängig von der Reihenfolge
+    # Ergebnis unabhängig von der Reihenfolge
     assert ab.prob_a == pytest.approx(ba.prob_b, abs=1e-6)
 
 
@@ -98,16 +88,11 @@ def test_unknown_player_gives_none(predictor):
     assert predictor.predict("Daniil Medvedev", "Medvedev D.") is None
 
 
-def test_missing_model_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        MatchPredictor(matches=fake_matches(), model_path=str(tmp_path / "fehlt.pt"), model="transformer")
-
-
 def test_player_info(predictor):
     info = predictor.player_info("Daniil Medvedev", surface="Hard", n_last=5)
 
     assert info['name'] == "Daniil Medvedev"
-    assert info['n_matches'] == len(predictor.history["Daniil Medvedev"])
+    assert info['n_matches'] == len(predictor.matches["Daniil Medvedev"])
     assert len(info['last']) == 5
     # neuestes Match zuerst
     assert info['last'][0]['date'] >= info['last'][-1]['date']
@@ -134,23 +119,6 @@ def test_h2h_record_is_consistent(predictor):
 def test_search(predictor):
     assert predictor.search("medv")[0] == "Daniil Medvedev"
     assert "Jan-Lennard Struff" in predictor.search("Jan-Lennard Strufff")
-
-
-def test_stats_dropout(predictor):
-    import pandas as pd
-    from src.dataset import DataSet
-    from src.preprocessing import FEATURE_NAMES, STAT_FEATURES
-
-    sample = predictor._sample("Daniil Medvedev", "Jan-Lennard Struff", "Hard", pd.Timestamp("2026-01-01"))
-    cols = [FEATURE_NAMES.index(f) for f in STAT_FEATURES + ['has_stats']]
-    won = FEATURE_NAMES.index('won')
-
-    full = DataSet([sample])[0]['player_a_recent']
-    dropped = DataSet([sample], stats_dropout=1.0)[0]['player_a_recent']
-    assert full[:, cols].abs().sum() > 0
-    assert dropped[:, cols].abs().sum() == 0
-    # nur die Stats verschwinden, Ergebnis/ELO usw. bleiben
-    assert torch.equal(full[:, won], dropped[:, won])
 
 
 def test_surface_lookup_from_tournament(predictor):
@@ -184,25 +152,6 @@ def test_predict_proba_interface(predictor):
     q = predictor.predict_proba({'player_a': "Jan-Lennard Struff", 'player_b': "Daniil Medvedev", 'surface': "Hard"})
     assert 0 < p < 1 and p == pytest.approx(1 - q, abs=1e-6)
     assert predictor.predict_proba({'player_a': "Daniil Medvedev", 'player_b': "Unbekannt X."}) is None
-
-
-def test_transformer_checkpoint_with_temperature(tmp_path):
-    """Neuer Checkpoint (Elo2-Input + Temperatur): höhere Temperatur zieht p Richtung 0,5."""
-    from src.model import save_checkpoint
-    cfg = default_config
-    torch.manual_seed(1)
-    model = Model(cfg.d_model, cfg.num_heads, cfg.num_layers, cfg.input_dim, cfg.max_len, cfg.output_dim,
-                  cfg.extra_dim)
-    probs = []
-    for t in (1.0, 4.0):
-        path = tmp_path / f"m{t}.pt"
-        save_checkpoint(model, str(path), temperature=t, extra_dim=cfg.extra_dim)
-        pred = MatchPredictor(matches=fake_matches(), model_path=str(path), model="transformer")
-        assert pred.temperature == t
-        probs.append(pred.predict("Daniil Medvedev", "Jan-Lennard Struff", surface="Hard").prob_a)
-    assert abs(probs[1] - 0.5) == pytest.approx(abs(probs[0] - 0.5) / 4, rel=0.05)
-    ba = pred.predict("Jan-Lennard Struff", "Daniil Medvedev", surface="Hard")
-    assert ba.prob_a == pytest.approx(1 - probs[1], abs=1e-6)
 
 
 def test_live_model_elo2():
@@ -297,7 +246,6 @@ def test_live_gbdt_state_like_feature_table(tmp_path):
     ref = FeatureBuilder()
     feature_table(prepare_matches(df), ref)
     assert _feature_state(pred.features) == _feature_state(ref)
-    assert not pred.history  # Transformer-Historie nur für das Transformer-Modell
 
 
 @pytest.fixture

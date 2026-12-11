@@ -12,15 +12,17 @@ gebaut, danach fließt das Ergebnis in den Stand ein. tests/test_features.py erz
 """
 import math
 from collections import defaultdict, deque
-from functools import partial
+from functools import lru_cache, partial
 
 import numpy as np
 import pandas as pd
 
 from .elo import is_retired
-from .preprocessing import (FATIGUE_WINDOWS, MINUTES_PER_GAME, _num, _score, _text, age_years, is_home,
-                            is_walkover)
+from .score import parse_score
 
+# Fehlt die Spielzeit (tennis-data, ESPN), wird sie für die Müdigkeit aus den Games geschätzt
+MINUTES_PER_GAME = 4.4
+FATIGUE_WINDOWS = (7, 14)
 FORM_WINDOW = 10      # letzte N Matches für Form-Werte
 SURFACE_WINDOW = 20   # letzte N Matches auf dem Untergrund
 MAX_FATIGUE_DAYS = max(FATIGUE_WINDOWS)
@@ -34,6 +36,46 @@ PLAYER_FEATURES = [
 MATCH_FEATURES = ['best_of_5', 'indoor', 'surf_hard', 'surf_clay', 'surf_grass', 'surf_carpet',
                   'h2h_wins_a', 'h2h_wins_b', 'h2h_pct_a', 'elo_prob_a']
 KEY_COLUMNS = ['match_id', 'date', 'year', 'tour', 'player_a', 'player_b', 'label', 'status']
+
+
+def is_walkover(row):
+    """Kampflose Siege sind keine gespielten Matches und fließen nicht in Historie/ELO ein."""
+    return str(row.get('status', '')) == 'W/O' or 'W/O' in str(row.get('score', ''))
+
+
+@lru_cache(maxsize=200_000)
+def _score(score):
+    return parse_score(score)
+
+
+def _num(value, default=0.0):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return default if math.isnan(v) else v
+
+
+def _text(value):
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return ''
+    return str(value)
+
+
+def is_home(ioc, tourney_ioc):
+    return 1 if ioc and tourney_ioc and ioc == tourney_ioc else 0
+
+
+def age_years(dob, current_date):
+    """Alter am Matchtag in Jahren (None, wenn das Geburtsdatum fehlt)."""
+    dob = _text(dob)[:8]
+    if len(dob) != 8 or current_date is None or pd.isna(current_date) or not dob.isdigit():
+        return None
+    try:
+        born = pd.Timestamp(f"{dob[:4]}-{dob[4:6]}-{dob[6:8]}")
+    except ValueError:
+        return None
+    return (current_date - born).days / 365.25
 
 
 # Ein gemeinsames partial statt lambda: der Stand ist picklebar (Cache in predict.py), und das Objekt steht nur einmal drin

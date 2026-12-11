@@ -9,7 +9,8 @@ instructive result is how one apparent edge (+23.8 % yield, Polymarket ITF, 1 h 
 an artifact of illiquid markets.
 
 > The repository started as a learning project ("predict matches with a transformer", hence the name) and
-> grew into an evaluation framework. The transformer is the earliest stage and is no longer the focus.
+> grew into an evaluation framework. The transformer encoder (written from scratch in PyTorch) was removed from
+> `main`; its last state lives on the branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
 ## Results
 
@@ -38,8 +39,7 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
   ITF): Sackmann archive, TennisMyLife (match stats after the archive ends in June 2026, non-commercial use only),
   tennis-data.co.uk, ESPN, Polymarket and Kalshi resolutions. Name matching,
   de-duplication, chronological ordering (`src/sources/`, `src/names.py`).
-- **Models:** Elo2, LightGBM, a transformer encoder written from scratch, and a logistic stack with the market
-  (`src/elo.py`, `src/models/`, `src/model.py`).
+- **Models:** Elo2, LightGBM and a logistic stack with the market (`src/elo.py`, `src/models/`).
 - **Evaluation:** walk-forward with leakage asserts, log loss / Brier / ECE, paired bootstrap and
   Diebold-Mariano against the market, bet simulation per venue with taxes and fees, Kelly staking
   (`src/evaluation/`).

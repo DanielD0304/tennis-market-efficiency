@@ -1,5 +1,5 @@
 """
-Datenquellen für Matchdaten. Alles hier kommt ohne pandas/torch aus, damit der
+Datenquellen für Matchdaten. Alles hier kommt ohne pandas aus, damit der
 tägliche Download überall läuft (auch wo kompilierte Pakete blockiert sind).
 
     sackmann  Historie mit Aufschlag-Stats (Archiv-Mirror, fester Commit)

@@ -10,7 +10,7 @@ AUTO = 'Auto'
 
 def predict_match(request):
     """
-    Interface zum Transformer: zwei Spieler + Untergrund (oder Auto über das Turnier) + Datum
+    Interface zum Live-Modell (config.live_model): zwei Spieler + Untergrund (oder Auto über das Turnier) + Datum
     -> Siegwahrscheinlichkeit, faire Quoten, H2H und aktuelle Form beider Spieler.
     """
     player_a = request.GET.get('a', '').strip()
