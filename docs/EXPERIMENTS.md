@@ -25,17 +25,44 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
 
 1. **Vorher aufschreiben** (im Issue): Hypothese, erwartete Größe, welche Schnitte der Diagnose (#39) sich bewegen
    sollen.
-2. **Variante bauen**, ohne das Standardmodell zu ändern (`gbdt.<gruppe>`, siehe `src/feature_groups.py` auf dem
-   Branch `claude/gbdt-features` bzw. nach #37 auf `main`).
+2. **Variante bauen**, ohne das Standardmodell zu ändern: `gbdt.<gruppe>` für Zusatz-Features
+   (`src/feature_groups.py`, die Gruppen kommen mit #47), `gbdt:<key>=<wert>` für Einstellungen.
 3. **Vorlauf** mit jährlichem Refit (`--gbdt-refit year`), um grobe Fehler billig zu finden.
 4. **Messung** mit quartalsweisem Refit auf dem Dev-Fenster, beide Touren, Variante gegen Basis auf derselben
    Stichprobe (gepaarter Bootstrap).
 5. **Entscheidung** nach der Annahmeregel.
 6. **Eintrag** im Log unten, Ergebnis ins Issue, bei Annahme: Standardmodell, Live-Pfad und Live-Modell nachziehen.
 
-Bis der Befehl aus #37 existiert, läuft die Messung über
-`python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,elo2,gbdt,<variante>`
-und die Tabelle `metrics.compare_to_base` vom Branch `claude/gbdt-features`.
+### Befehl (#37)
+
+```bash
+python -m src.evaluation.experiment --variants gbdt.serve,gbdt.serve.form --issue 47            # Messung, beide Touren
+python -m src.evaluation.experiment --tour atp --variants gbdt.serve --issue 47 --gbdt-refit year  # Vorlauf
+python -m src.evaluation.experiment --variants gbdt:num_leaves=31 --params max_bin=63 --issue 52  # Einstellungen
+python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
+```
+
+- Rechnet je Tour einen Walk-forward über das Dev-Fenster mit `market`, `gbdt` und den Varianten, druckt die Tabelle
+  von `metrics.compare_to_base` (gepaarter Bootstrap auf derselben Stichprobe, je Level, „main, scharfer Preis") und
+  die Entscheidung nach der Annahmeregel. Je Tour und Variante kommt eine Zeile in `docs/experiments/log.csv`, die
+  Tabelle unten wird daraus neu erzeugt. `--no-log` für Probeläufe.
+- Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
+  `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
+  `--params key=value` gilt für alle Varianten, nie für die Basis.
+- `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
+- `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
+- `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).
+- Die Feature-Tabelle liegt im Cache (`data/cache/gbdt_table.pkl`, Schlüssel: Stempel von `data/matches.csv`, Hash des
+  Codes, der sie baut, Tour, Jahre, Gruppen, Maske). Ein zweites Experiment auf demselben Stand baut sie nicht neu.
+  Die Daten werden nur mit `--refresh` aktualisiert.
+- Fenster und Rauschgrenze stehen als `DEV`, `HOLDOUT` und `NOISE_LL` nur in `src/evaluation/experiment.py`.
+
+So setzt der Befehl die Annahmeregel um (`experiment.decide`): Punkt 1, 2 und 4 auf der Haupttour mit allen Matches
+(nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die Quartale in Punkt 2 sind die
+Quartale der Haupttour, „zwei Drittel" heißt mindestens 2/3 (z.B. 8 von 12). Punkt 3 prüft Challenger und ITF der
+gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0005 (untere Grenze aus #36).
+Punkt 5 prüft niemand automatisch: Erfüllt eine Variante 1 bis 4, steht „angenommen, wenn live verfügbar (Punkt 5)"
+im Log.
 
 ## Annahmeregel
 

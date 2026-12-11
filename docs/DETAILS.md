@@ -328,6 +328,17 @@ von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Mode
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
+**Experimente** (`src/evaluation/experiment.py`, #37): Änderungen am Modell werden als gbdt-Variante gegen das
+Standardmodell gemessen, nach dem Protokoll in `docs/EXPERIMENTS.md`. Ein Variantenname ist
+`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, Einstellungen von `GBDTParams`
+oder dem Predictor). Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (`SharedTable`), die der Runner
+in `data/cache/` ablegt. Auch der Backtest kennt die Varianten und druckt dann `metrics.compare_to_base`.
+
+```bash
+python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
+python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
+```
+
 **Stand (Backtest 2020–2026, ATP-Haupttour mit scharfem Preis, November 2026):** Jede Stufe schlägt die vorige
 (Log Loss: rank 0,6376 → elo 0,6172 → elo2 0,6081 → gbdt 0,5998). Kein Modell und kein Stack senkt den Log Loss des
 Markts (0,5891) signifikant, der Stack landet genau auf dem Markt. Go/No-Go überall **NO-GO**. Zahlen, alle Level und
