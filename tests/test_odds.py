@@ -213,6 +213,16 @@ def test_kalshi_winner():
     assert kalshi.winner_of({'result': 'scalar'}) is None
 
 
+def test_kalshi_order_follows_first_competitor():
+    """load_kalshi ordnet die Märkte nach dem first competitor des Milestones, ohne ihn wie geliefert."""
+    a, b = fixture('kalshi_markets_historical.json')['markets']
+    milestone = {'details': {'first_competitor_id': b['custom_strike']['tennis_competitor']}}
+    assert [m['yes_sub_title'] for m in kalshi.order_markets([a, b], milestone)] == [
+        'Aleksandar Kovacevic', 'Luca Van Assche']
+    assert [m['yes_sub_title'] for m in kalshi.order_markets([a, b])] == ['Luca Van Assche', 'Aleksandar Kovacevic']
+    assert kalshi.order_markets([a, {'ticker': 'ohne-spieler'}, b], {}) == [a, b]
+
+
 def test_kalshi_milestones_tour_level_and_event():
     """Echte Milestones (ATP und ITF Herren/Damen): Tour, Level und Match-Event, wie load_kalshi sie braucht."""
     stones = fixture('kalshi_milestones.json')['milestones'] + fixture('kalshi_milestones_itf.json')['milestones']

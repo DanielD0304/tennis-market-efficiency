@@ -78,7 +78,7 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 pip install -r requirements.txt
 python -m src.update_data                      # build data/matches.csv (not part of the repo)
 python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt
-python -m pytest                               # 234 tests
+python -m pytest                               # 235 tests
 ```
 
 Data and model files are created locally under `data/` and `models/` and are not committed.
