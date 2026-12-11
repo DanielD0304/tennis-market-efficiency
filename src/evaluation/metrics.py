@@ -99,8 +99,10 @@ def cluster_keys(frame, kind=DEFAULT_CLUSTER):
                       zerfällt in zwei Wochen, ITF-Turniere gleichen Namens in aufeinanderfolgenden Wochen bleiben
                       getrennt.
       'player_week':  Matches hängen zusammen, wenn sie in derselben Kalenderwoche einen Spieler teilen
-                      (Zusammenhangskomponenten). Zum Vergleich: meist wie Turnier × Woche, verbindet aber
-                      Qualifikation und Hauptfeld oder zwei Turniere desselben Spielers in einer Woche.
+                      (Zusammenhangskomponenten). Zum Vergleich, nicht vorsichtiger: verbindet zwar zwei
+                      Turniere desselben Spielers in einer Woche, zerlegt große Turniere aber feiner (frühe
+                      Runden ohne gemeinsamen Spieler in der Woche bleiben getrennt; ATP 2020–2026: 1.726
+                      Komponenten gegen 516 Turnierwochen).
       None / 'match': jedes Match ein eigener Cluster (naiver Bootstrap).
     Fehlt ein Schlüssel (Turniername, Datum, Spieler), bildet das Match einen eigenen Cluster.
     """

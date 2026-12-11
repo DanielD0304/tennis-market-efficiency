@@ -116,6 +116,8 @@ Gerechnet am 11.12.2026 auf gespeicherten Walk-forward-Vorhersagen, ohne neuen B
 mit `cluster=None` (naiv, jedes Match einzeln), `'tourney_week'` (Standard seit #85) und `'player_week'`, je 2.000
 Ziehungen, Seed 0, Haupttour mit scharfem Preis.
 
+Befehl: `python -m src.evaluation.block_ci data/bench/out/baseline_atp.parquet data/bench/out/baseline_wta.parquet --by-year`
+
 - ATP: `data/bench/out/baseline_atp.parquet` = Lauf der Baseline oben (2020–2026, Refit je Quartal), 16.494 Matches.
 - WTA: `data/bench/out/baseline_wta.parquet`, Lauf vom 09.12.2026 mit demselben Verfahren (2020–2026, Refit je Quartal,
   Rohdaten vom 15.11.2026, `main` nach #72 und #77), 15.295 Matches. Die übrigen WTA-Tabellen (je Jahr, alle Level)

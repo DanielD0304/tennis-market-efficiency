@@ -140,3 +140,29 @@ def test_experiment_cli_cluster_option():
     assert experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '85', '--cluster', 'none']).cluster == 'none'
     with pytest.raises(SystemExit):
         experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '85', '--cluster', 'surface'])
+
+
+def test_compare_to_base_block_per_scope():
+    """Annahmeregel: Cluster je Scope richtig geschnitten (main und itf getrennt), Block-KI breiter als naiv."""
+    rng = np.random.default_rng(5)
+    n_t, size = 120, 8
+    t = np.repeat(np.arange(n_t), size)
+    level = np.where(t % 3 == 0, 'itf', 'main')            # 40 ITF- und 80 Haupttour-Turniere
+    p_base = rng.uniform(0.3, 0.7, n_t * size)
+    label = (rng.random(n_t * size) < p_base).astype(int)
+    shift = rng.normal(0, 0.15, n_t)[t]                       # Fehler der Variante je Turnier
+    p_var = np.clip(p_base + np.where(label == 1, shift, -shift), 0.02, 0.98)
+    pred = pd.DataFrame({'tour': 'atp', 'tourney_name': [f"T{i}" for i in t], 'level': level,
+                         'date': pd.Timestamp('2023-01-02') + pd.to_timedelta(t // 4 * 7, unit='D'),
+                         'player_a': [f"a{i}" for i in range(n_t * size)], 'player_b': 'b', 'label': label,
+                         'status': '', 'market_source': 'ps', 'p_market': p_base, 'p_gbdt': p_base, 'p_var': p_var})
+    block = metrics.compare_to_base(pred, ['gbdt', 'var'], n_boot=500).set_index('scope')
+    naive = metrics.compare_to_base(pred, ['gbdt', 'var'], n_boot=500, cluster=None).set_index('scope')
+    assert block.loc['alle', 'n_clusters'] == n_t
+    assert block.loc['main', 'n_clusters'] == 80 and block.loc['itf', 'n_clusters'] == 40
+    assert block.loc['main, scharfer Preis', 'n_clusters'] == 80
+    assert naive.loc['main', 'n_clusters'] == 80 * size
+    for scope in ('alle', 'main', 'itf'):
+        assert block.loc[scope, 'mean_diff'] == pytest.approx(naive.loc[scope, 'mean_diff'])
+        assert (block.loc[scope, 'ci_high'] - block.loc[scope, 'ci_low']) > \
+               (naive.loc[scope, 'ci_high'] - naive.loc[scope, 'ci_low'])
