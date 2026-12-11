@@ -25,13 +25,13 @@ Walk-forward backtest 2020–2026, ATP main tour with a sharp price (16,494 matc
 | Stack (market + Elo2 + gbdt) | 0.5891 |
 | **Market (Pinnacle / Betfair Exchange, margin removed)** | **0.5891** |
 
-gbdt is 0.011 behind the market (95 % CI 0.008 to 0.013), in every single year. The stack lands exactly on the market:
+gbdt stays significantly behind the market in every single year. The stack lands exactly on the market:
 the model adds nothing the closing price does not already know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026
-with the current pipeline, details, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
+with the current pipeline; gap per year with confidence intervals, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
 
 Timing backtest on Polymarket/Kalshi (venue × level × entry time × model, after fees and spread, Holm-corrected,
 robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidates, 11 with too few bets and
-12 not tradable. Details: [`docs/ERGEBNISSE_PHASE45.md`](docs/ERGEBNISSE_PHASE45.md) (German).
+12 not tradable. Details: [`docs/DETAILS.md`](docs/DETAILS.md#ergebnis-des-timing-backtests-stand-30102026) (German).
 
 ## What the project covers
 
@@ -67,7 +67,7 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 - Polymarket charges a taker fee of rate × p × (1 − p) per share on top of the price, with the rate set per market
   (none until March 2026, 0.03 until 10 July, then 0.05). The timing backtest applies it by match date and paper
   trading by market; the segment counts above come from a run before that. With the fee all four paper segments
-  stay candidates (no GO), see `docs/ERGEBNISSE_PHASE45.md`.
+  stay candidates (no GO), see `docs/DETAILS.md`, "Ergebnis des Timing-Backtests".
 - Bootstrap intervals treat bets as independent; bets from the same day or tournament are correlated.
 - Sackmann data is licensed CC BY-NC-SA 4.0 (non-commercial). Whether Polymarket or Kalshi may be used from
   your jurisdiction is up to you to check. This is not financial or legal advice.
@@ -88,7 +88,7 @@ Data and model files are created locally under `data/` and `models/` and are not
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): goals, key metrics, milestones and decisions (German). Work is tracked in
   the GitHub issues, one overview issue per milestone
 - [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md): how model changes are measured, and the log of experiments (German)
+- [`docs/BASELINE.md`](docs/BASELINE.md): current numbers of all models against the market, the only place for
+  log loss and gap figures besides the table above and the experiment log (German)
 - [`docs/DETAILS.md`](docs/DETAILS.md): full technical documentation (German): architecture, data sources,
-  evaluation, venues, market history, timing backtest
-- [`docs/ROI_PLAN.md`](docs/ROI_PLAN.md): original plan and findings (German)
-- [`docs/ERGEBNISSE_PHASE45.md`](docs/ERGEBNISSE_PHASE45.md): timing backtest and go/no-go results (German)
+  evaluation, venues, market history, timing backtest and its go/no-go results

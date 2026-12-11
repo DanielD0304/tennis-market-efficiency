@@ -122,3 +122,55 @@ Gemessen am 8.12.2026 auf dem Entwicklungsrechner (16 Kerne, 14,8 GB RAM):
 Die Uhrzeit ist nur aussagekräftig, wenn der Rechner wach bleibt und genug Speicher frei ist. Mit Browser und
 Claude-App lagert ein Lauf aus und braucht dann ein Vielfaches (Issue #80). Die ATP-Baseline lief 12,5 Stunden, mit
 Ruhezustand und Auslagern dazwischen.
+
+## Ältere Messungen (übernommen, nicht neu gemessen)
+
+Zahlen, die bis #95 in `ROADMAP.md`, `DETAILS.md` und `ERGEBNISSE_PHASE45.md` standen. Sie stammen aus älteren
+Ständen von Code und Daten, sind mit den Tabellen oben nicht direkt vergleichbar und werden hier nur gesammelt, damit
+jede Zahl an einer Stelle steht.
+
+### Diagnose vom 15.11.2026
+
+Gerechnet auf `data/eval/timing_predictions.parquet` (Walk-forward 2024–2026, Vorhersagen vom 27.10.2026, vor #40 und
+#76) und `data/matches.csv`. Gap = Log Loss gbdt minus Markt, Haupttour mit scharfem Preis.
+
+| Messung | Wert | Issue |
+|---|---|---|
+| Gap ATP-Haupttour 2024–2026 | 0,0079 | #36 |
+| Gap WTA-Haupttour 2024–2026 | 0,0122 (2026 allein 0,0184) | #36 |
+| Log Loss gbdt, ATP alle Level 2024–2026 | 0,5723 | #36 |
+| Alte README-Tabelle (PR #10) gegen damaligen Stand | gbdt 0,6089 gegen Markt 0,5891; damals aktuell ATP 0,6027 gegen 0,5948 | #36 |
+| Phantom-Spieler (`Wang Xin.`, `Osorio M.`) | fünf Namen tragen 16 % des WTA-Gaps 2024–2026 und ein Drittel des Gaps 2026 | #40 |
+| Modell und Markt weit auseinander (über 15 Punkte) | 3 bis 5 % der Matches tragen 34 bis 39 % des Gaps | #39, #49 |
+| Nach 14 bis 30 Tagen Pause | Gap ATP 0,0127 gegen 0,0069, WTA 0,0246 gegen 0,0093 | #48 |
+| Erste Runde R128 | Gap ATP 0,0105, WTA 0,0157 | #51 |
+
+### Timing-Backtest: Log Loss der Marktpreise
+
+Lauf vom 30.10.2026 (Daten bis 29.10., `python -m src.evaluation.timing --models elo2,gbdt`), Ergebnis und Regeln in
+[`DETAILS.md`](DETAILS.md#ergebnis-des-timing-backtests-stand-30102026).
+
+| Venue | −24 h | −1 h | Closing |
+|---|---:|---:|---:|
+| Polymarket | 0,602 | 0,571 | 0,563 |
+| Kalshi | 0,585 | 0,561 | 0,560 |
+
+- Ein älterer Stand (bis #95 in `DETAILS.md`, Stichprobe dort nicht angegeben) nannte für Polymarket 0,658 zur Eröffnung
+  gegen 0,569 im Closing.
+- Modell gegen Preis (`ll_diff` = Log Loss Modell − Log Loss Preis zum Zeitpunkt t): Ab −24 h ist der Preis auf jedem
+  Level mindestens so gut wie jedes Modell allein, ab −1 h überall klar besser. Nur zur Eröffnung ist das Modell besser,
+  dort ist der Preis aber kein Kurs. Der Blend gewinnt meist nur wenige Tausendstel, bei ITF etwas mehr (Kalshi −6 h
+  −0,016, Polymarket −6 h −0,006).
+- Polymarket ITF, Preis −1 h, je Monat: 05/2026 0,551, 06 0,533, 07 0,535, 08 0,560, 09 0,575, 10 0,566.
+- Polymarket ITF −1 h ab August 2026 ohne Kalshi-Gegenstück (1.312 Märkte): Preis 0,684 (ln 2 = 0,693), gbdt 0,600.
+  Mit Kalshi-Gegenstück: Preis 0,516 bis 0,541, gbdt 0,560 bis 0,580. In liquiden Märkten mit Preisen um 0,5
+  (Kalshi-Gegenstück mit ≥ 100 Kontrakten, PM-Volumen über 2.000 $, 298 Märkte): Preis 0,693, gbdt 0,731.
+
+### Marge-Methoden im Vergleich
+
+Gemessen auf Kopien der Daten vom 31.10.2026, Begründung der Wahl in [`DETAILS.md`](DETAILS.md#sharp-vs-rest-srcevaluationsharppy).
+
+- Power minus Shin, Log Loss auf 49.703 Pinnacle-Matches (2015 bis Januar 2026, ohne W/O), in 10⁻⁴: alle Matches −0,04
+  [−0,82, +0,90]; ab Quote 4,25 auf beendeten Matches −4,9 [−8,5, −1,3], mit Aufgaben −2,0 [−5,3, +1,4].
+- `odds/report.vs_pinnacle`, Polymarket gegen Pinnacle-Closing (808 Matches), Log-Loss-Differenz proportional
+  −0,0070 [−0,0142, −0,0002], mit Power −0,0059 [−0,0132, +0,0010].

@@ -1,9 +1,12 @@
 # Technische Details (Langfassung)
 
-Diese Datei ist die ausführliche Dokumentation. Die Kurzfassung steht in der [README](../README.md).
+Diese Datei ist die ausführliche Dokumentation. Die Kurzfassung steht in der [README](../README.md), Ziele und
+Entscheidungen in [`ROADMAP.md`](ROADMAP.md). Zahlen zu Log Loss und Gap stehen nur in [`BASELINE.md`](BASELINE.md)
+und im Log von [`EXPERIMENTS.md`](EXPERIMENTS.md), hier wird darauf verwiesen.
 
 Ursprünglich ein Lernprojekt, um Tennis-Ergebnisse mit einem Transformer-Modell vorherzusagen. Der Transformer
-(Encoder from scratch, PyTorch) ist seit #91 aus `main` entfernt, sein letzter Stand liegt auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
+(Encoder from scratch, PyTorch) ist seit #91 aus `main` entfernt. Sein letzter Stand mit Architektur, Training,
+Lernkurve und den alten Ergebnissen liegt auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 Live-Modell ist `gbdt` (LightGBM), Messlatte ist der Markt (siehe „Evaluation“).
 
 ## Projektstruktur
@@ -86,8 +89,7 @@ Hinweise:
 ## Features
 
 Die Features für `gbdt` baut `src/features.py` (`feature_table`, Gruppen und Spalten dort). Jedes Feature sieht
-nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das. Die Sequenz-Features des
-Transformers (39 pro Match) stehen auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
+nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
 ## Datenquellen
 
@@ -177,27 +179,6 @@ Lizenz der Sackmann-Daten: CC BY-NC-SA 4.0 (nur nicht-kommerziell), Daten von Je
 `src/config.py` enthält nur noch, was Backtest und Live-Vorhersage teilen: `data_years_start` (ab hier werden
 Matches geladen), `test_year` (Standard-Ende des Backtests) und `live_model` (`gbdt` oder `elo2`).
 
-## Lernkurve & Herausforderungen
-
-Dieses Projekt entstand als Lern- und Portfolio-Projekt. Im Verlauf gab es zahlreiche Herausforderungen und Verbesserungen:
-
-### Data Pipeline
-- **NaN/Fehlende Werte:** Ursprünglich führten fehlende oder ungültige Werte in den Features zu NaN-Losses. Lösung: Robustes Data Cleaning und Imputation mit `-1` als Sentinel.
-- **ZeroDivisionError:** Division durch Null bei Feature-Berechnung (z.B. Aufschlagquoten) wurde durch explizite Checks verhindert.
-- **Data Leakage (Year-Split):** Initial wurden Daten zufällig gesplittet. Lösung: Chronologischer Split nach Jahren (zu dem Zeitpunkt: Train ≤2022, Val 2023, Test 2024; heute ≤2023 / 2024 / 2025).
-- **Missing Tournament Information:** Ursprünglich wurden alle Matches vom gleichen Turniertag mit `<` ausgeschlossen, was wichtige Vorrunden-Matches ignorierte. Problem: Alle Matches eines Turniers haben das gleiche `tourney_date`. Lösung: Matches vom gleichen Turnier (`tourney_id`) werden jetzt inkludiert, da sie zeitlich vor dem aktuellen Match stattfanden (Vorrunde → Finale). Kein Data Leakage, da nur frühere Runden berücksichtigt werden.
-- **Noise Reduction (Top 150 & Aktivität):** Matches auf niedrigerem Niveau (Challenger/Futures) oder von inaktiven Spielern erzeugten zu viel Rauschen ("Noise"). Lösung: Strikte Filterung (damals) – Ein Match wird nur trainiert/getestet, wenn beide Spieler in den Top 150 stehen UND beide mindestens 5 Spiele in den letzten 3 Monaten absolviert haben.
-- **Hybrid-Datenquelle (Stats + Odds)**: Für eine echte ROI-Berechnung fehlten kompatible Daten. Jeff Sackmann liefert Stats (aber keine Quoten), Wettanbieter liefern Quoten, deswegen wurde als neue zusätzlich auswählbare Datenquelle http://www.tennis-data.co.uk benutzt.
-
-### Transformer-Architektur und Training
-Die Abschnitte zu Architektur ([CLS]-Token, Segment-Embeddings), Training (Checkpointing, Early Stopping) und Loss
-stehen mit dem Code auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
-
-### Code Quality
-- **Hardcoded Values:** Ursprünglich waren Werte wie `input_dim=6` und `max_len=15` fest im Code. Lösung: Zentrale Config-Datei mit allen Hyperparametern.
-- **Kritischer Data Leakage Fix (Tournament Level):** Nach Initial-Training mit 98%+ Accuracy wurde ein **kritischer Bug** entdeckt: Das aktuelle Match war in seiner eigenen Historie enthalten! Das Modell sah das Ergebnis (`won=1/0`) als erstes Feature im `player_recent`-Vektor und "schummelte". Lösung: Striktes Filtern mit `match_num` - nur Matches mit `match_num < current_match_num` vom gleichen Turnier werden inkludiert. Das aktuelle Match ist definitiv NICHT mehr in der Historie. Nach dem Fix fiel die Accuracy realistisch auf **64.66%** (Test Accuracy, Epoch 5).
-- **Preprocessing-Optimierung (Single-Pass O(N)):** Ursprüngliche Implementation hatte O(N²) Komplexität durch wiederholte Filteroperationen für jedes Match. Neue Implementation nutzt einen Single-Pass-Algorithmus mit `defaultdict`, der die Historie inkrementell aufbaut: Nur eine Iteration über alle Matches mit O(N) Zeitkomplexität. Dies reduziert die Preprocessing-Zeit um ~95% (27.672 Matches in Sekunden statt Minuten).
-
 ## Evaluation
 
 Alle Auswertungen laufen über `src/evaluation/`. Messlatte ist der **Markt**: die Pinnacle-Quote ohne
@@ -215,7 +196,7 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 | Predictor | Datei | Modell |
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
-| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2. Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026; ATP 2024–2026: Log Loss 0,5745 → 0,5723, Haupttour gegen den Markt unverändert), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
+| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2. Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
 | `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend
@@ -224,10 +205,8 @@ von Anfang an Trainingsdaten haben. Live nutzt `predict.MatchPredictor` das Mode
 `gbdt`, das beste Einzelmodell im Backtest 2020–2026. Vorher einmal `python -m src.models.gbdt --tour atp`
 und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
-**Stand (Backtest 2020–2026, ATP-Haupttour mit scharfem Preis, November 2026):** Jede Stufe schlägt die vorige
-(Log Loss: rank 0,6376 → elo 0,6172 → elo2 0,6081 → gbdt 0,5998). Kein Modell und kein Stack senkt den Log Loss des
-Markts (0,5891) signifikant, der Stack landet genau auf dem Markt. Go/No-Go überall **NO-GO**. Zahlen, alle Level und
-Rauschgrenze: [`BASELINE.md`](BASELINE.md).
+**Stand:** Jede Stufe schlägt die vorige, aber kein Modell und kein Stack senkt den Log Loss des Markts signifikant,
+Go/No-Go überall **NO-GO**. Zahlen je Jahr und Level, Rauschgrenze und Befehl: [`BASELINE.md`](BASELINE.md).
 
 | Datei | Inhalt |
 |---|---|
@@ -261,15 +240,15 @@ echten Preise. Ihr Preis ist ein Proxy aus Pinnacle, deshalb sind sie im Output 
 tennis-data-Quoten sind Schlussquoten, was den erreichbaren Preis überschätzt. CLV ist im Output
 vorgesehen, bleibt aber leer, bis es Quoten-Snapshots mit Zeitstempel gibt.
 
-**Strategien** (`betting.py`, die alten Schleifen des Transformer-Skripts als Parameter):
+**Strategien** (`betting.py`, Strategien als Parameter-Objekte):
 
-| Strategie | Alt | Regel |
-|---|---|---|
-| `Favorite(model, min_odds=1.30)` | Filtered Betting | Auf den Favoriten des Modells ab Mindestquote |
-| `Value(model, min_ev=0.0)` | Pure Value | Seite mit höherem EV = p · Netto-Quote − 1, wenn > Schwelle |
-| `ConfidenceBand(model, 0.65, 0.80)` | Sniper | Favorit, wenn sein p im Band liegt |
-| `BetterRank()` | Baseline | Immer auf den besser platzierten Spieler |
-| `Value('market', 0.02)` | neu | „Sharp vs. Rest“: faire Pinnacle-Wahrscheinlichkeit gegen den Preis der Venue |
+| Strategie | Regel |
+|---|---|
+| `Favorite(model, min_odds=1.30)` | Auf den Favoriten des Modells ab Mindestquote |
+| `Value(model, min_ev=0.0)` | Seite mit höherem EV = p · Netto-Quote − 1, wenn > Schwelle |
+| `ConfidenceBand(model, 0.65, 0.80)` | Favorit, wenn sein p im Band liegt |
+| `BetterRank()` | Immer auf den besser platzierten Spieler |
+| `Value('market', 0.02)` | „Sharp vs. Rest“: faire Pinnacle-Wahrscheinlichkeit gegen den Preis der Venue |
 
 Staking: `Flat(10)` oder `Kelly(fraction=0.25, cap=0.02)` (fraktionales Kelly auf die aktuelle
 Bankroll, gedeckelt). Kennzahlen: Anzahl Wetten (und voids), Trefferquote, Ø-Quote, Yield mit
@@ -280,12 +259,6 @@ Markt den Log Loss des Markts allein **signifikant senkt** (obere KI-Grenze der 
 Bootstrap-p und Diebold-Mariano-p < 0,05). Die CLI gibt das Urteil pro Modell aus und bei einem GO die
 Segmente (Quotenbereich, Turnierstufe, Untergrund). Ein Yield ohne KI oder auf wenigen hundert
 Wetten ist kein Beleg.
-
-## Ergebnisse
-
-Maßgeblich sind die Walk-forward-Zahlen in [`BASELINE.md`](BASELINE.md). Die alten Transformer-Ergebnisse (fester
-Split, Accuracy statt Log Loss, Wett-Simulation nur auf Bet365 ohne Konfidenzintervall, statistisch nicht belastbar)
-stehen mit dem Code auf dem Branch [`transformer-legacy`](https://github.com/DanielD0304/tennis_transformer/tree/transformer-legacy).
 
 ## Prediction-Market-Historie (`src/odds/`)
 
@@ -307,12 +280,12 @@ Ablage (unter `data/`, nicht im Repo):
 **Collector eingefroren (#94):** Der Collector für Live-Snapshots (`odds/collect.py`: Polymarket mit Orderbuch, Kalshi,
 The Odds API mit Pinnacle/Betfair, Tipico/bwin über Playwright), die Live-Abfragen in `polymarket.py`/`kalshi.py` und
 die Startskripte für die Aufgabenplanung (`scripts/windows/`) sind aus `main` gelöscht. Der letzte Stand mit Doku
-liegt auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen). Wieder in Betrieb erst nach einem GO im Backtest (Entscheidungen in `docs/ROADMAP.md`).
+liegt auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen). Wieder in Betrieb erst nach einem GO im Backtest (Entscheidungen in [`ROADMAP.md`](ROADMAP.md)).
 
 ## Timing-Backtest (`src/evaluation/timing.py`)
 
 Frage: Lohnt sich ein früher Einstieg bei Polymarket oder Kalshi, wenn das eigene Modell vom Preis abweicht?
-Frühe PM-Preise sind deutlich ungenauer als das Closing (Log Loss Eröffnung 0,658 gegenüber 0,569).
+Frühe Preise sind ungenauer als das Closing (Log Loss je Zeitpunkt: [`BASELINE.md`](BASELINE.md#timing-backtest-log-loss-der-marktpreise)).
 
 ```bash
 python -m src.odds.history --levels main,challenger,itf             # Historie inkl. Preise bei -24 h/-6 h/-1 h
@@ -343,17 +316,79 @@ python -m src.evaluation.timing --models elo2 --venues kalshi --levels challenge
   (je ≥ 30 Wetten) liegt die KI-Untergrenze einzeln über 0, und kein Quartal hat mehr als 60 % der Wetten.
   Die Polymarket-Eröffnung gilt als nicht handelbar und zählt nicht zum Mehrfachtest: Ohne Orderbuch-Tiefe ist ihr
   Gewinn ein Artefakt, bei Kalshi mit echtem Ask verliert dieselbe Strategie.
-- **Ergebnis (30.10.2026): kein GO**, siehe [`docs/ERGEBNISSE_PHASE45.md`](docs/ERGEBNISSE_PHASE45.md). Das GO
-  des Laufs vom 27.10. (Polymarket ITF −1 h) war ein Artefakt dünner Märkte im Oktober 2026.
+- **Ergebnis (30.10.2026): kein GO**, siehe [nächster Abschnitt](#ergebnis-des-timing-backtests-stand-30102026).
 - Ablage: `data/eval/timing.{parquet,md}` und `timing_bets.parquet`. Dazu `timing_blend.json`
   (Blend-Gewichte für das Paper-Trading).
 
+## Ergebnis des Timing-Backtests (Stand 30.10.2026)
+
+Kurzfassung der früheren `docs/ERGEBNISSE_PHASE45.md` (bis #95, volle Fassung mit allen 120 Segmenten in der
+Git-Historie: `git show betting-frozen:docs/ERGEBNISSE_PHASE45.md`). Lauf vom 30.10.2026, Daten bis 29.10., Walk-forward
+01/2024 bis 10/2026, Flat-Einsatz, Polymarket-Spread 2 %, Kalshi zum Ask mit Gebühr ab 100 gehandelten Kontrakten.
+Log Loss der Preise und Modelle: [`BASELINE.md`](BASELINE.md#timing-backtest-log-loss-der-marktpreise).
+
+**Kein GO.** Von 120 Einzel-Segmenten (Venue × Level × Zeitpunkt × Modell) sind 91 NO-GO, 6 Kandidaten, 11 haben zu
+wenig Wetten und 12 sind nicht handelbar (Polymarket-Eröffnung). Kalshi (vollständig, 63.431 Märkte von 02/2025 bis
+10/2026, inklusive ITF) ist überall NO-GO, ab −6 h liegen gbdt und elo2 auf allen Leveln zwischen −6,5 und −28 %.
+Die Haupttour ist überall NO-GO. Die sechs Kandidaten, alle Polymarket:
+
+| Segment | Modell | Wetten | Yield [95-%-KI] | Warum kein GO |
+|---|---|---:|---|---|
+| ITF −6 h | `blend_gbdt` | 1.696 | +18,9 % | 99 % der Wetten in einem Quartal, dünne Märkte (unten) |
+| ITF −1 h | `blend_gbdt` | 1.921 | +21,4 % [+15,2, +27,8] | 97 % im Oktober 2026; mit liquidem Kalshi-Gegenstück −4,9 % (491 Wetten) |
+| ITF Closing | `blend_gbdt` | 1.386 | +10,0 % | 100 % in einem Quartal, CLV −2,7 % |
+| Challenger −24 h | `blend_gbdt` | 298 | +13,8 % [−0,9, +28,4] | nur eines von drei Quartalen einzeln bestätigt |
+| Challenger −24 h | `elo2` | 1.406 | +6,1 % [−2,1, +14,5] | kein Quartal bestätigt, verschwindet bei 4 % Spread |
+| Challenger −24 h | `blend_elo2` | 99 | +31,5 % | ein Quartal, wenige Wetten |
+
+**Artefakt 1, das GO vom 27.10.:** Polymarket ITF −1 h, `blend_gbdt`, +23,8 % [+17,1, +31,0] auf 1.669 Wetten, CLV
+nur +2,0 %. 1.618 Wetten lagen im Oktober 2026, PM-ITF-Märkte tragen erst ab August eine Tour. Zur selben Zeit brach
+die Preisqualität ein (Preise −1 h von genau 0,5: 1 bis 2 % von Mai bis Juli, 24 % im September). Aufgeteilt nach dem
+Kalshi-Gegenstück desselben Matches:
+
+| Kalshi-Gegenstück | Wetten | Yield | Trefferquote | CLV |
+|---|---:|---:|---:|---:|
+| ≥ 100 Kontrakte bis −1 h | 406 | −1,8 % | 50 % | −1,9 % |
+| < 100 Kontrakte | 639 | +9,6 % | 54 % | −0,4 % |
+| keines | 624 | +55,0 % | 72 % | +6,9 % |
+
+Ohne Kalshi-Gegenstück ist der PM-Preis −1 h fast ein Münzwurf (39 % der Preise zwischen 0,46 und 0,54), mit liquidem
+Gegenstück folgt er Kalshi (Korrelation 0,99). Dieselbe Strategie bei Kalshi: −9,8 % [−27,8, +10,4] auf 464 Wetten.
+Der Blend folgt dem Preis (Gewicht Preis 0,90, Modell 0,19, gefittet auf den Quartalen davor). Steht der Preis ohne
+Information bei 0,5, entscheidet das Modell: Der Gewinn misst Modell gegen Münzwurf, nicht Modell gegen Markt. gbdt
+allein bringt im selben Segment +0,6 % [−4,1, +5,6]. Preise nahe 0,5 sind dabei nicht das Problem, in liquiden
+Märkten sind es echte enge Matches. Das Problem ist der fehlende Handel, und den kennt die PM-Historie nicht.
+
+**Artefakt 2, die Eröffnung:** Polymarket zur Eröffnung +25 bis +33 % Yield. 42 % der ersten PM-Preise sind genau 0,5
+(Mittelpreis eines leeren Orderbuchs), und auch der erste echte Kurs ist ohne Orderbuch-Tiefe nicht handelbar. Bei
+Kalshi mit echtem Ask verliert dieselbe Strategie (Challenger, gbdt −8,6 % [−15,4, −1,9]). Die PM-Eröffnung zählt
+deshalb nicht zum Mehrfachtest (`timing.NOT_TRADABLE`).
+
+**Folgen für die Regeln** (`timing.add_decision`): GO verlangt zusätzlich in mindestens zwei Quartalen mit je ≥ 30
+Wetten eine KI-Untergrenze > 0 und kein Quartal mit mehr als 60 % der Wetten. Erst die zweite Bedingung stoppt das GO
+vom 27.10., die 47 Q3-Wetten stammen aus denselben dünnen Märkten. Weil PM ITF nur August bis Oktober umfasst, braucht
+ein GO dort weitere Quartale.
+
+**Sensitivität:** Mit 4 % Spread kein GO, die Challenger-Kandidaten bei −24 h verschwinden. Ein Filter auf das
+PM-Gesamtvolumen (≥ 500 $) macht gbdt bei ITF −1 h nominal signifikant, mit negativem CLV: Das Gesamtvolumen enthält
+den Live-Handel und wählt Matches mit Außenseitersiegen aus, ein Blick in die Zukunft. Der Filter bleibt aus.
+
+**Polymarket-Taker-Gebühr** (seit 05.11.2026 im Backtest, Rate je Spieldatum, `venues.POLYMARKET_FEE_SINCE`, auf der
+Kette geprüft): Bei fester Schwelle streicht sie 29 bis 51 % der Wetten der vier Paper-Segmente mit `blend_gbdt`
+(Challenger −24 h, ITF −6 h, −1 h, Closing), der Yield der übrigen bleibt gleich oder steigt, der Gewinn in Einheiten
+sinkt von +45 / +308 / +397 / +160 auf +44 / +208 / +235 / +76. Mit je Quartal neu gewählter Schwelle springen
+Wettenzahl und Yield, das spricht für eine wacklige Schwellenwahl, nicht für einen größeren Vorteil. Weiter kein GO,
+alle vier bleiben Kandidat. Nicht gerechnet: das Rebate-Programm für Taker ab 28.05.2026.
+
+**Lücken:** PM-ITF-Märkte von Mai bis Juli haben keine Tour und fehlen. „Sharp vs. Rest“ war ohne Snapshots der Odds
+API nicht auswertbar (damals keine aktiven Tennis-Events). Die Kandidaten waren Material für das Paper-Trading, kein
+Grund für echtes Geld; Paper v1 endete als NO-GO (siehe [Paper-Trading](#paper-trading-eingefroren-tag-betting-frozen)).
+
 ## Sharp vs. Rest (`src/evaluation/sharp.py`)
 
-Strategie A aus dem ROI-Plan auf den Quoten-Snapshots: Die faire Wahrscheinlichkeit kommt von Pinnacle bzw.
+Strategie „Sharp vs. Rest“ auf den Quoten-Snapshots: Die faire Wahrscheinlichkeit kommt von Pinnacle bzw.
 Betfair Exchange ohne Marge. Seit #94 liegen Collector und Paper-Loop, die diese Strategie live ausführten, auf dem Tag
-`betting-frozen`; in `main` läuft sie nur noch auf vorhandenen Snapshots. Die Abschnitte unten zum Mitabfragen und zum
-Log der Paper-Runde beschreiben den Stand auf dem Tag.
+`betting-frozen`; in `main` läuft sie nur noch auf vorhandenen Snapshots.
 
 Die Marge entfernt die Power-Methode (`predictors.power_fair`): k so, dass (1/o_a)^k + (1/o_b)^k = 1, dann p = (1/o)^k.
 Seit November 2026 gilt das auch in den Backtests (Abschnitt „Marge in den Backtests“ unten). Die proportionale Methode
@@ -375,9 +410,8 @@ Tabelle zeigt, wie weit das mittlere p über der Siegquote der Außenseiter lieg
   Power: Quote 4,25 bis 7 +7,8 %, +2,1 %, −1,0 %, Quote 7 bis 10,5 +18,2 %, +5,5 %, −2,3 %. Die 88 Live-Paare desselben
   Zeitpunkts bis zum 31.10.2026 liegen näher an Shin (4,25 bis 7, n = 13: +5,0 %, −1,5 %, −5,1 %).
 - Shin ist bei zwei Ausgängen dasselbe wie additiv, also (1 + 1/o_a − 1/o_b) / 2, auf Betfair genau die Mitte. Über alle
-  Matches liegen Shin und Power beim Log Loss gleichauf (Differenz −0,04 × 10⁻⁴, 95-%-KI −0,82 bis +0,90). Ab Quote 4,25
-  ist Power auf den beendeten Matches besser (−4,9, KI −8,5 bis −1,3), mit Aufgaben nicht signifikant (−2,0, KI −5,3 bis
-  +1,4). Gewählt ist Power, weil der Fehler beim Außenseiter teurer ist: Ein Punkt Wahrscheinlichkeit sind bei Quote 10
+  Matches liegen Shin und Power beim Log Loss gleichauf, ab Quote 4,25 ist Power auf den beendeten Matches signifikant
+  besser, mit Aufgaben nicht (Werte: [`BASELINE.md`](BASELINE.md#marge-methoden-im-vergleich)). Gewählt ist Power, weil der Fehler beim Außenseiter teurer ist: Ein Punkt Wahrscheinlichkeit sind bei Quote 10
   rund 10 % Edge, bei Quote 1,1 rund 1 %. Gewählt nach Kalibrierung, nicht nach dem Paper-Gewinn, gefittet ist nichts.
 - Was keine der Methoden löst: Ab Quote 10,5 setzt auch Power den Außenseiter zu hoch an, die Schwelle von 2 % schützt
   dort nicht. Nahe 50:50 liegen alle rund einen Punkt zu niedrig, der Favorit also rund einen Punkt zu hoch.
@@ -403,8 +437,8 @@ deshalb nicht direkt vergleichbar. Gemessen auf Kopien der Daten vom 31.10.2026:
   vorhergesagt waren +10 bis +13 %. Das gilt in allen drei Perioden seit 2015 und bei ATP wie WTA.
 - **`clv_sharp`** fällt im Mittel über 60 Haupttour-Segmente von +3,2 % auf 0,0 %. Bei Polymarket ab Quote 10,5 von +15,9 %
   auf +6,2 %, bei Kalshi von −0,6 % auf −13,0 %.
-- **`vs_pinnacle`:** Polymarket gegen Pinnacle-Closing (808 Matches) Log-Loss-Differenz −0,0070 [−0,0142, −0,0002] /
-  −0,0059 [−0,0132, +0,0010], also nicht mehr signifikant besser.
+- **`vs_pinnacle`:** Polymarket ist gegen das Pinnacle-Closing mit Power nicht mehr signifikant besser (Werte:
+  [`BASELINE.md`](BASELINE.md#marge-methoden-im-vergleich)).
 - **Warum `fair_ps` proportional bleibt:** Kalshi und Polymarket bewerten Außenseiter höher als jede faire
   Pinnacle-Schätzung. Abweichung des Proxys vom echten Kalshi-Closing, Median, proportional / Power: Quote 4,25 bis 7
   +3,6 % / −3,5 %, 7 bis 10,5 +5,0 % / −10,3 %, ab 10,5 −1,2 % / −28,5 % (329, 114, 86 Märkte). Mit Power würden die
@@ -420,7 +454,7 @@ nur verknüpft, wenn sie höchstens 5 Minuten auseinanderliegen. Einsatz: Vierte
 Bankroll, p vorher zur Hälfte Richtung Venue-Preis geschrumpft. Flat läuft zum Vergleich mit. Ohne
 Sharp-Snapshots (Odds API) gibt es keine Signale.
 
-Polymarket zählt beim Line Shopping nur mit echtem Ask, siehe Paper-Trading: Die höchste Quote gewinnt, ein erfundener
+Polymarket zählt beim Line Shopping nur mit echtem Ask (Paper-Trading, Tag `betting-frozen`): Die höchste Quote gewinnt, ein erfundener
 Preis würde also gerade wegen seiner Quote gewählt. Aus demselben Grund scheiden Ausreißer vor dem Line Shopping aus. Eine
 Quote fällt weg, wenn sie mehr als 6 Punkte Wahrscheinlichkeit oder mehr als das 1,5-Fache über dem Median aller Quoten
 desselben Sharp-Zeitpunkts und derselben Seite liegt. Das gilt ab 6 Quoten, darunter trägt der Median nicht, weil sich
@@ -444,22 +478,8 @@ Edge und eine Wette, mit Power wären es immer noch 23 %.
 - Ob ein Buch aus Deutschland nutzbar ist, prüft sie auch nicht. 11 der 35 Bücher tragen ein anderes Land im Namen, eine
   Liste der nutzbaren Bücher gibt es noch nicht.
 
-Damit Polymarket und Kalshi im Fenster liegen, fragt jeder Lauf der Odds API sie mit ab (`--venues odds_api`, kein
-Kontingent, wenige Sekunden). Vorher hat sharp dort nie verglichen: Die 6 Odds-API-Läufe bis zum 30.10.2026 lagen 5,4
-bis 156 Minuten vom nächsten Polymarket-Snapshot entfernt, das ergab 0 von 3.247 Zeilen. Ein größeres Fenster löst das
-nicht:
-- 30 Minuten decken nur 4 der 6 Läufe ab (136 Zeilen), denn der Abstand hängt davon ab, ob gerade eine Paper-Runde lief.
-  Das Mitabfragen deckt alle 6 ab (174 Zeilen vor dem Start im Replay).
-- Der alte Preis kostet die Edge, um die es geht. Das typische Signal hatte mit der alten Marge 3,7 % Edge bei Quote 4,3,
-  ein Cent kostet dort 4,2 %, und von 12 Signalen im 30-Minuten-Fenster blieb mit einem Cent mehr nur eines. Mit Power sind
-  die Edges kleiner, der Cent wiegt also schwerer. In 20 bis 40 Minuten bewegen sich zwar 80 % der Kaufpreise um weniger
-  als einen Cent, aber jede fünfte Seite um mindestens einen.
-- Im Vergleich Kalshi-Mitte gegen Polymarket-Ask (eine Runde alt gegen frisch) sind 27 % (alter Kaufpreis, 37 Signale)
-  bzw. 31 % (alter fairer Preis, 45 Signale) der Signale zu frischen Preisen keine mehr. Mit echten Sharp-Preisen und der
-  alten Marge ist die Stichprobe klein: 12 von 13 Signalen tragen auch mit dem Kaufpreis rund 30 Minuten später.
-
-Jede Paper-Runde schreibt ins Log, womit sharp verglichen hat (`Sharp: 137 Vergleiche vor dem Start, davon Polymarket 4,
-Kalshi 4`).
+Das Mitabfragen von Polymarket und Kalshi bei jedem Lauf der Odds API, damit beide im 5-Minuten-Fenster liegen, und
+das Log der Paper-Runde gehören zum Collector und sind mit ihm auf dem Tag `betting-frozen` dokumentiert.
 
 ## Paper-Trading (eingefroren, Tag `betting-frozen`)
 
@@ -468,6 +488,6 @@ Polymarket-Taker-Gebühr, Abrechnung über die Markt-Auflösung, CLV, Go/No-Go j
 `/scraper/paper/` und die geplanten Aufgaben `TennisPaper`, `TennisOddsApi` und `TennisNightly` sind seit #94 aus
 `main` gelöscht. Code, Tests und die ausführliche Doku dieses Abschnitts liegen auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen).
 
-Stand bei der Auslagerung: Paper v1 ist NO-GO (434 Modell-Wetten, CLV −4,9 %, siehe `docs/ROADMAP.md`), seit dem
+Stand bei der Auslagerung: Paper v1 ist NO-GO (434 Modell-Wetten, CLV −4,9 %, siehe [`ROADMAP.md`](ROADMAP.md)), seit dem
 27.11.2026 lief nichts mehr. Die Wetten liegen weiter lokal in `data/paper/bets.parquet`. Zurück nach `main` erst
 nach einem GO im Backtest und mit Vorregistrierung nach #27.
