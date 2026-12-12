@@ -234,7 +234,8 @@ Go/No-Go überall **NO-GO**. Zahlen je Jahr und Level, Rauschgrenze und Befehl: 
 |---|---|
 | `predictors.py` | Pro Match `p` = P(Spieler A gewinnt). A ist per Hash der `match_id` (fester Seed) Sieger oder Verlierer, Quoten werden mitgedreht. Predictor: `market` (ohne Marge: Pinnacle → Betfair Exchange → Ø-Quote, Quelle in `market_source`), `rank` (logistisch auf log-Rang-Differenz), `elo` (bestehendes Elo), `elo2`, `gbdt`, `blend` (logistische Regression auf `logit(p_market)` + `logit(p_model)`), `stack` (siehe oben) |
 | `backtest.py` | Walk-forward (Standard monatlich, `--freq week/quarter/year`). Ein Predictor sieht beim Fit nur Matches mit Datum < Testfenster (Assert im Code). Ergebnis: `data/eval/predictions.parquet` |
-| `metrics.py` | Log Loss (Hauptmetrik), Brier, Accuracy, ECE, Kalibrierungstabelle, gepaarter Bootstrap und Diebold-Mariano-Test auf Log-Loss-Differenzen gegen den Markt |
+| `metrics.py` | Log Loss (Hauptmetrik), Brier, Accuracy, ECE, Kalibrierungstabelle, gepaarter Bootstrap und Diebold-Mariano-Test auf Log-Loss-Differenzen gegen den Markt, als Standard mit Clustern (Block-Bootstrap, cluster-robuster DM, #85) |
+| `block_ci.py` | Naives KI gegen Block-KI auf gespeicherten Vorhersagen (Quelle der Tabelle „Block-KI (#85)“ in `BASELINE.md`) |
 | `venues.py` | Venue-Profile: Preisquelle, Steuer/Gebühr, RET-Regel, max. Einsatz |
 | `betting.py` | `simulate(predictions, strategy, venue, staking)`: Strategien und Staking als Parameter-Objekte |
 
@@ -242,6 +243,25 @@ Go/No-Go überall **NO-GO**. Zahlen je Jahr und Level, Rauschgrenze und Befehl: 
 (Pinnacle oder Betfair Exchange), ohne W/O und mit einer Vorhersage von jedem angeforderten Modell.
 Modelle, die nur einen Teil der Matches vorhersagen, bekommen eine eigene Teilstichprobe, damit die
 Hauptstichprobe nicht schrumpft.
+
+**Konfidenzintervalle** (#85): Matches derselben Turnierwoche sind nicht unabhängig (ein Spieler, den das Modell
+falsch einschätzt, verliert in mehreren Runden). `paired_bootstrap(..., groups=)` zieht deshalb ganze Cluster mit
+Zurücklegen, der Mittelwert einer Ziehung ist Summe der Differenzen durch Zahl der Matches. `diebold_mariano(...,
+groups=)` rechnet die Varianz des Mittels aus den Clustersummen der Residuen (G/(G−1) · Σ_g e_g² / n²; mit einem Match
+je Cluster ist das die alte Formel). Die Cluster liefert `metrics.cluster_keys`:
+
+| `cluster` | Cluster |
+|---|---|
+| `tourney_week` (Standard) | Tour × Turniername × Kalenderwoche des Matchdatums (Montag). Ein Grand Slam mit echten Matchdaten sind zwei Cluster, ITF-Turniere gleichen Namens in aufeinanderfolgenden Wochen bleiben getrennt |
+| `player_week` (Vergleich) | Zusammenhangskomponenten: Matches hängen zusammen, wenn sie in derselben Woche einen Spieler teilen |
+| `None` / `none` | jedes Match einzeln (naiv, wie vor #85) |
+
+Fehlt ein Schlüssel (Turniername, Datum, Spieler), ist das Match ein eigener Cluster. Bei weniger als zwei Clustern
+sind KI und p-Werte NaN, Go/No-Go ist dann NO-GO. `significance_vs_market`, `segment_table` und `compare_to_base`
+nehmen `cluster=` (Standard `tourney_week`) und geben `n_clusters` aus, Backtest und Experiment-Runner haben
+`--cluster`. Gleicher Seed, gleiches Ergebnis. Der Wett-Bootstrap (`betting.bootstrap_yield`, #24), der Timing-Backtest
+und `odds/report.py` ziehen weiter einzelne Matches bzw. Wetten. Gemessene Verbreiterung: `BASELINE.md`, „Block-KI
+(#85)“.
 
 **Venues** (Steuer und Gebühr stecken in der Netto-Quote, mit der auch EV und Kelly rechnen):
 
@@ -278,7 +298,7 @@ Bankroll, gedeckelt). Kennzahlen: Anzahl Wetten (und voids), Trefferquote, Ø-Qu
 
 **Go/No-Go:** Ein Modell darf erst dann live Wetten auslösen, wenn sein Stack (oder Blend) mit dem
 Markt den Log Loss des Markts allein **signifikant senkt** (obere KI-Grenze der Log-Loss-Differenz < 0,
-Bootstrap-p und Diebold-Mariano-p < 0,05). Die CLI gibt das Urteil pro Modell aus und bei einem GO die
+Bootstrap-p und Diebold-Mariano-p < 0,05, beide seit #85 über Cluster Turnier × Woche). Die CLI gibt das Urteil pro Modell aus und bei einem GO die
 Segmente (Quotenbereich, Turnierstufe, Untergrund). Ein Yield ohne KI oder auf wenigen hundert
 Wetten ist kein Beleg.
 
