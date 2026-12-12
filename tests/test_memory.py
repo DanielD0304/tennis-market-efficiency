@@ -225,3 +225,30 @@ def test_experiment_main_frees_raw_frame(monkeypatch, tmp_path):
     assert [c['tour'] for c in calls] == ['wta']
     assert calls[0]['refresh'] is False
     assert alive == []
+
+
+@pytest.mark.parametrize('cluster', ['none', 'player_week'])
+def test_experiment_main_passes_cluster_to_compare(monkeypatch, tmp_path, cluster):
+    """--cluster kommt über load_prepared und run_tour_prepared bei compare_to_base an (Merge von #80 und #85)."""
+    from src.evaluation import experiment
+    import src.data_loader as data_loader
+
+    seen = []
+
+    def fake_load(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None):
+        df = _raw()
+        df['tour'] = tour
+        return df
+
+    def fake_compare(predictions, models, **kw):
+        seen.append(kw.get('cluster'))
+        raise _Stop
+
+    monkeypatch.setattr(data_loader, 'load_matches', fake_load)
+    monkeypatch.setattr(experiment, 'walk_forward', lambda *a, **kw: pd.DataFrame())
+    monkeypatch.setattr(experiment.metrics, 'compare_to_base', fake_compare)
+    with pytest.raises(_Stop):
+        experiment.main(['--variants', 'gbdt:seed=1', '--issue', '80', '--tour', 'wta', '--data-start', '2017',
+                         '--cluster', cluster, '--no-cache', '--no-log',
+                         '--log-path', str(tmp_path / 'log.csv'), '--doc-path', str(tmp_path / 'doc.md')])
+    assert seen == [cluster]
