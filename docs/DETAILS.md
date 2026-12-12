@@ -216,6 +216,52 @@ python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
 
+**Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
+privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
+unten), die Vorhersagen sind bitgleich.
+Was sich geändert hat:
+
+- `prepare_matches`, `feature_table`/`gbdt_table` und `elo2_features` lesen die Matches als Spalten-Arrays
+  (`data_loader.records`, nur die gebrauchten Spalten) statt mit `to_dict('records')` über alle Spalten. Die Listen
+  aus Dicts kosteten allein beim Bau der Feature-Tabelle rund 4,8 GB.
+- `gbdt_table` schreibt alle Features in ein vorab angelegtes Array (`gbdt.DTYPE`, ein Block), `GBDTPredictor` nimmt es
+  als Sicht und wählt Trainings- und Vorhersagezeilen über Positionen statt über `.loc`-Kopien. `GBDTModel` baut die
+  gespiegelte Trainingsmenge direkt in ein Array (`swap_plan`/`swap_into`) statt `concat(X, swap(X))` und gibt das
+  erste Modell samt gebinnter Daten vor dem Refit frei.
+- `prepare_matches(df, columns=MODEL_COLUMNS)` (Backtest, Runner, Live-Training) kopiert nur die Rohspalten, die
+  Features und Backtest-Ausgabe lesen, und lässt Rohquoten und Elo-Zwischenspalten am Ende fallen (101 → 57 Spalten).
+  Wer weitere Rohspalten braucht (z.B. Aufschlag-Statistiken für #47), ergänzt `predictors.MODEL_COLUMNS`.
+- `walk_forward` kopiert `matches` nicht mehr (flache Kopie).
+- Backtest-CLI und Runner laden je Tour über `backtest.load_prepared` (laden, beim Runner maskieren, `prepare_matches`)
+  und rechnen mit `run_prepared` bzw. `run_tour_prepared`. Der Rohframe lebt nur in `load_prepared` und ist vor dem
+  Walk-forward frei, wie in `memprofile`. Vorher hielt `backtest.main` den Rohframe und `experiment.main` beide Touren
+  plus die Kopie der Tour den ganzen Lauf über fest; ein `del df` in `run`/`run_tour` gab nichts frei, weil der
+  Aufrufer ihn noch hielt. Das waren (ATP, Daten 2015–2024, `memory_usage(deep=True)`, 12.12.2026) rund 160 MB im
+  Backtest und 470 MB im Runner zusätzlich zum gemessenen Peak. `tests/test_memory.py` prüft, dass zu Beginn des
+  Walk-forward kein Rohframe mehr lebt. `run(df, …)` und `run_tour(df, …)` auf Rohdaten bleiben für Tests und
+  `timing.py`, dort hält der Aufrufer den Rohframe.
+
+`gbdt.DTYPE` bleibt float64. float32 spart nur noch rund 0,35 GB, ändert aber das Binning von LightGBM und damit die
+Bäume (auf den Test-Matches bis 0,04 in p); ein Wechsel wäre ein Experiment nach `docs/EXPERIMENTS.md`. Für float32 liegen
+Wahrscheinlichkeits-Spalten auf einem Raster, damit die Spiegelung exakt bleibt (`gbdt.on_grid`).
+
+Je Schritt (ATP, 352.468 Matches, Spitzenspeicher privat, 11.12.2026):
+
+| Schritt | vor #80 Peak | CPU | nach #80 Peak | CPU |
+|---|---:|---:|---:|---:|
+| Laden (`load_matches`, ganze CSV) | 1,8 GB | 5 s | 1,8 GB | 4 s |
+| `prepare_matches` | 2,6 GB | 93 s | 1,4 GB | 24 s |
+| Feature-Tabelle (`gbdt_table`) | 6,0 GB | 259 s | 1,4 GB | 153 s |
+| ein gbdt-Fit (Historie bis 2023) | 5,9 GB | 920 s | 2,2 GB | 898 s |
+| restlicher Walk-forward (zwei Fits, 36 Fenster) | 6,5 GB | 2.308 s | 2,5 GB | 2.186 s |
+
+```bash
+python -m src.evaluation.memprofile --tour atp --start 2025 --end 2026 --refit year          # Schritte
+python -m src.evaluation.memprofile --tour atp --start 2025 --end 2026 --refit year --full \
+    --save data/bench/neu.parquet                                                           # plus ganzer Lauf
+python -m src.evaluation.memprofile --compare data/bench/alt.parquet data/bench/neu.parquet # Vorhersagen vergleichen
+```
+
 **Diagnose** (`src/evaluation/diagnose.py`, #39): Wo sitzt der Gap zum Markt? Liest eine Vorhersage-Datei des
 Backtests und schreibt `data/eval/diagnose.md`: Gap und Anteil am Gap je Schnitt (Uneinigkeit zwischen Modell und
 Markt, Pause, Aktivität und Karriere-Matches aus `data/matches.csv`, Runde, Turnierstufe, Untergrund, Favoriten-Band,
@@ -234,6 +280,7 @@ Go/No-Go überall **NO-GO**. Zahlen je Jahr und Level, Rauschgrenze und Befehl: 
 |---|---|
 | `predictors.py` | Pro Match `p` = P(Spieler A gewinnt). A ist per Hash der `match_id` (fester Seed) Sieger oder Verlierer, Quoten werden mitgedreht. Predictor: `market` (ohne Marge: Pinnacle → Betfair Exchange → Ø-Quote, Quelle in `market_source`), `rank` (logistisch auf log-Rang-Differenz), `elo` (bestehendes Elo), `elo2`, `gbdt`, `blend` (logistische Regression auf `logit(p_market)` + `logit(p_model)`), `stack` (siehe oben) |
 | `backtest.py` | Walk-forward (Standard monatlich, `--freq week/quarter/year`). Ein Predictor sieht beim Fit nur Matches mit Datum < Testfenster (Assert im Code). Ergebnis: `data/eval/predictions.parquet` |
+| `memprofile.py` | Spitzenspeicher und CPU-Zeit je Schritt des Walk-forward (#80), Vergleich zweier Vorhersage-Dateien |
 | `metrics.py` | Log Loss (Hauptmetrik), Brier, Accuracy, ECE, Kalibrierungstabelle, gepaarter Bootstrap und Diebold-Mariano-Test auf Log-Loss-Differenzen gegen den Markt, als Standard mit Clustern (Block-Bootstrap, cluster-robuster DM, #85) |
 | `block_ci.py` | Naives KI gegen Block-KI auf gespeicherten Vorhersagen (Quelle der Tabelle „Block-KI (#85)“ in `BASELINE.md`) |
 | `venues.py` | Venue-Profile: Preisquelle, Steuer/Gebühr, RET-Regel, max. Einsatz |

@@ -86,9 +86,28 @@ unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als
 
 **Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
 
-**Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit. Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster
-2021–2024 mit quartalsweisem Refit, Basis und einer Variante: ATP 362 CPU-Minuten, 29 Minuten Uhrzeit (11.12.2026,
-erster Lauf, Feature-Tabelle neu gebaut). Mit `--gbdt-refit year` als Vorlauf deutlich weniger.
+**Laufzeit eines Experiments**: immer als **CPU-Zeit plus Spitzenspeicher** angeben, nicht als Uhrzeit. Die Uhrzeit
+hängt davon ab, ob der Rechner schläft, auslagert oder ein zweiter Lauf parallel rechnet; der Runner und der Backtest
+drucken beides am Ende jeder Tour („Laufzeit …: x CPU-Minuten, …, Spitzenspeicher y GB“, Prozess-Peak, braucht
+`psutil`). Je Schritt misst `python -m src.evaluation.memprofile` (#80).
+
+ATP-Walk-forward 2025–2026, jährlicher Refit, Warm-up 1 Jahr, nur market + gbdt, Daten ab 2015 (352.468 Matches),
+gemessen am 11.12.2026 mit
+`python -m src.evaluation.memprofile --tour atp --start 2025 --end 2026 --refit year --full`:
+
+| Stand | Spitzenspeicher (privat) | CPU-Zeit | Uhrzeit |
+|---|---:|---:|---:|
+| vor #80 (a3998f8) | 6,5 GB | 3.588 s | 12 min |
+| nach #80 | 2,5 GB | 3.268 s | 9 min |
+
+Die Vorhersagen sind bitgleich (75.083 Matches, größte Abweichung in `p_gbdt` 0). Die CPU-Zeit streut zwischen
+Läufen stark (einzelne Schritte um 35 % bis Faktor 2), weil parallel ein zweiter Agent rechnete; belastbar sind
+Speicher und Bitgleichheit; den größten Teil nehmen die drei gbdt-Fits (je rund
+900 CPU-Sekunden auf 16 Kernen). Je Schritt in `docs/DETAILS.md` unter „Speicher des Walk-forward“.
+
+Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster 2021–2024 mit quartalsweisem Refit, Basis und einer Variante:
+ATP 362 CPU-Minuten (11.12.2026, erster Lauf, Feature-Tabelle neu gebaut, vor #80). Mit `--gbdt-refit year` als Vorlauf
+deutlich weniger.
 
 ## Was nicht erlaubt ist
 

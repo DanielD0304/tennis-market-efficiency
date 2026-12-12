@@ -35,8 +35,9 @@ import pandas as pd
 
 from .. import cache
 from . import metrics
-from .backtest import _fmt, walk_forward
-from .predictors import make_predictors, prepare_matches
+from .backtest import TOURS, _fmt, load_prepared, walk_forward
+from .memprofile import peak_text
+from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'log.csv')
@@ -154,14 +155,23 @@ def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, c
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
     """
+    matches = prepare_matches(mask_scores(df, mask or {}, window[0]), columns=MODEL_COLUMNS)
+    return run_tour_prepared(matches, variants, window, refit=refit, overrides=overrides, cache_key=cache_key,
+                             n_boot=n_boot, seed=seed, log=log, cluster=cluster)
+
+
+def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None, cache_key=None, n_boot=2000, seed=0,
+                      log=print, cluster=metrics.DEFAULT_CLUSTER):
+    """
+    Wie run_tour, aber auf vorbereiteten Matches (backtest.load_prepared, Maske schon angewandt). main nimmt diesen
+    Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
+    """
     start, end = window
-    df = mask_scores(df, mask or {}, start)
     predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides)
     gbdts = [p for p in predictors if hasattr(p, 'shared')]
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
-    matches = prepare_matches(df)
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
     table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed, cluster=cluster)
     return predictions, table, predictors
@@ -308,8 +318,6 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    from ..data_loader import load_matches
-
     args = parse_args(argv)
     window = WINDOWS[args.window]
     variants = [v for v in args.variant_list if v != 'gbdt']
@@ -327,24 +335,26 @@ def main(argv=None):
     if args.gbdt_refit != DECISION_REFIT:
         print(f"Refit {args.gbdt_refit}: Vorlauf, die Entscheidung fällt mit --gbdt-refit {DECISION_REFIT}.")
 
-    df_all = load_matches(first_year=args.data_start, last_year=window[1], refresh=args.refresh)
-    tours = sorted(df_all['tour'].unique()) if args.tour == 'all' else [args.tour]
+    # Je Tour laden, maskieren und vorbereiten; der Rohframe ist vor dem Walk-forward frei (#80)
+    tours = list(TOURS) if args.tour == 'all' else [args.tour]
     commit = git_commit()
-    for tour in tours:
+    for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask)
-        df = df_all[df_all['tour'] == tour].reset_index(drop=True)
-        _, table, _ = run_tour(df, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
-                               mask=args.mask, cache_key=key, n_boot=args.bootstrap, seed=args.seed,
-                               cluster=args.cluster)
+        matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
+                                transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
+        _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
+                                        cache_key=key, n_boot=args.bootstrap, seed=args.seed,
+                                        cluster=args.cluster)
+        del matches
         cpu, wall = time.process_time() - c0, time.time() - t0
         print("\n=== Varianten gegen gbdt (negativ = besser als gbdt) ===")
         print(_fmt(table))
         decisions = {v: decide(table, v, refit=args.gbdt_refit) for v in variants}
         for v, (decision, failed) in decisions.items():
             print(f"\n{v}: {decision}" + ''.join(f"\n  - {f}" for f in failed))
-        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit")
+        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit{peak_text()}")
         if args.no_log:
             continue
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
