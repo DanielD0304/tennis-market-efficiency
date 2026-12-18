@@ -2,7 +2,7 @@
 Experiment-Runner nach docs/EXPERIMENTS.md (#37): gbdt-Varianten gegen das Standardmodell auf dem Dev-Fenster,
 Annahmeregel, Eintrag ins Log.
 
-    python -m src.evaluation.experiment --tour atp --variants gbdt.serve,gbdt.serve.form --issue 47
+    python -m src.evaluation.experiment --tour atp --variants gbdt.form,gbdt.plain --issue 47
     python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --gbdt-refit year    # Vorlauf
     python -m src.evaluation.experiment --variants gbdt:num_leaves=31 --params max_bin=63 --issue 52
     python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
@@ -14,9 +14,16 @@ erzeugt.
 
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
   Varianten (unbekannte Schlüssel gehen über GBDTParams.extra an LightGBM), nie für die Basis.
+- Basis 'gbdt' ist das Standardmodell der Tour mit den Gruppen aus feature_groups.DEFAULT_GROUPS (seit #47: ATP und
+  WTA serve + elox). Gruppen im Variantennamen kommen dazu ('gbdt.form' = Standard + form), 'gbdt.plain...' rechnet
+  ohne die Standardgruppen ('gbdt.plain' = Modell vor #47). Log-Zeilen vor der Übernahme (#47, 18.12.2026) messen
+  gegen das Modell ohne Gruppen.
 - --gbdt-refit year ist ein Vorlauf: Die Entscheidung steht dann als 'Vorlauf: ...' im Log und zählt nicht.
 - --window holdout nur mit --confirm, mit Warnung und Vermerk im Log (Holdout nur zur Abnahme eines Milestones).
 - --mask-scores <level>[=<anteil>]: Ab Fensterbeginn fehlen die Scores dieser Level (wie live seit 06/2026, #42).
+- --mask-stats <level>[=<anteil>]: dasselbe für die Aufschlag-Stats (w_/l_-Spalten), für Punkt 5 der Annahmeregel bei
+  Gruppen, die Stats lesen (serve). Getroffen werden bei gleichem Anteil dieselben Matches wie bei --mask-scores.
+- Jede Log-Zeile trägt in 'basis' die Gruppen der Basis 'gbdt' (seit #47 nicht mehr leer, basis_label).
   Die Maske gilt für Basis und Varianten.
 - Die Feature-Tabelle liegt im Cache (src/cache.py): Ein zweites Experiment auf denselben Daten und demselben Code
   baut sie nicht neu.
@@ -37,7 +44,7 @@ from .. import cache
 from . import metrics
 from .backtest import TOURS, _fmt, load_prepared, walk_forward
 from .memprofile import peak_text
-from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
+from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches, tour_of
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'log.csv')
@@ -57,7 +64,9 @@ DECISION_REFIT = 'quarter'
 
 LOG_COLUMNS = ['datum', 'commit', 'issue', 'tour', 'variante', 'fenster', 'refit', 'n', 'n_main', 'n_scharf',
                'dll_alle', 'dll_main', 'dll_main_scharf', 'ki_low', 'ki_high', 'quartale', 'entscheidung', 'gruende',
-               'cpu_s', 'uhr_s', 'notiz']
+               'cpu_s', 'uhr_s', 'notiz', 'basis']
+# Basis der Log-Zeilen vor #47 (bis zur Übernahme der Standardgruppen am 18.12.2026): gbdt ohne Feature-Gruppen
+BASIS_PLAIN = 'gbdt ohne Gruppen'
 
 # Quelldateien, aus denen die Feature-Tabelle entsteht (Teil des Cache-Schlüssels)
 TABLE_CODE = ['features.py', 'feature_groups.py', 'matchup.py', 'elo.py', 'score.py', 'chronology.py',
@@ -107,7 +116,7 @@ def decide(table, model, refit=DECISION_REFIT, noise=NOISE_LL):
 
 # ------------------------------------------------------------------ Score-Maske (#42)
 
-def parse_mask(spec):
+def parse_mask(spec, option='--mask-scores'):
     """'itf,challenger=0.35' -> {'itf': 1.0, 'challenger': 0.35}; leer -> {}."""
     out = {}
     for item in (spec or '').split(','):
@@ -116,9 +125,19 @@ def parse_mask(spec):
         level, _, share = item.partition('=')
         share = float(share) if share.strip() else 1.0
         if not 0 < share <= 1:
-            raise ValueError(f"--mask-scores: Anteil {share} für {level} muss in (0, 1] liegen")
+            raise ValueError(f"{option}: Anteil {share} für {level} muss in (0, 1] liegen")
         out[level.strip()] = share
     return out
+
+
+def _mask_hits(df, mask, start_year):
+    """Zeilen, die eine Maske ab start_year trifft: je Level der Anteil, gewählt nur nach Turnier, Spielern und Datum."""
+    year = pd.to_numeric(df['tourney_date'].astype(str).str[:4], errors='coerce')
+    key = df[['tourney_id', 'tourney_date', 'winner_name', 'loser_name']].astype(str)
+    u = pd.util.hash_pandas_object(key, index=False).to_numpy() % 1_000_000 / 1_000_000
+    level = df['level'].fillna('main').replace('', 'main') if 'level' in df else pd.Series('main', index=df.index)
+    share = level.map(mask).fillna(0).to_numpy()
+    return (year >= start_year).to_numpy() & (u < share) & (df['score'].astype(str) != 'W/O').to_numpy()
 
 
 def mask_scores(df, mask, start_year):
@@ -129,33 +148,59 @@ def mask_scores(df, mask, start_year):
     if not mask:
         return df
     df = df.copy()
-    year = pd.to_numeric(df['tourney_date'].astype(str).str[:4], errors='coerce')
-    key = df[['tourney_id', 'tourney_date', 'winner_name', 'loser_name']].astype(str)
-    u = pd.util.hash_pandas_object(key, index=False).to_numpy() % 1_000_000 / 1_000_000
-    level = df['level'].fillna('main').replace('', 'main') if 'level' in df else pd.Series('main', index=df.index)
-    share = level.map(mask).fillna(0).to_numpy()
-    hit = (year >= start_year).to_numpy() & (u < share) & (df['score'].astype(str) != 'W/O').to_numpy()
+    hit = _mask_hits(df, mask, start_year)
     df.loc[hit, 'score'] = np.nan
     if 'minutes' in df:
         df.loc[hit, 'minutes'] = np.nan
     return df
 
 
+def mask_stats(df, mask, start_year):
+    """
+    Aufschlag-Stats (feature_groups.STAT_COLUMNS) der Level in mask ab start_year entfernen, wie live seit dem
+    Sackmann-Ende (DETAILS.md, Datenquellen: ITF ohne Stats, Challenger und WTA-Haupttour nur zum Teil). Auswahl wie
+    mask_scores: bei gleichem Anteil trifft es dieselben Matches.
+    """
+    if not mask:
+        return df
+    from ..feature_groups import STAT_COLUMNS
+    df = df.copy()
+    hit = _mask_hits(df, mask, start_year)
+    cols = [c for c in STAT_COLUMNS if c in df]
+    df[cols] = df[cols].apply(pd.to_numeric, errors='coerce')
+    df.loc[hit, cols] = np.nan
+    return df
+
+
+def apply_masks(df, score_mask, stat_mask, start_year):
+    return mask_stats(mask_scores(df, score_mask or {}, start_year), stat_mask or {}, start_year)
+
+
+def basis_label(tour):
+    """Was 'gbdt' in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN."""
+    from ..feature_groups import default_groups
+    groups = default_groups(tour)
+    return 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN
+
+
 # ------------------------------------------------------------------ Lauf
 
-def table_cache_key(tour, first_year, last_year, mask, matches_path=None):
+def table_cache_key(tour, first_year, last_year, mask, matches_path=None, stat_mask=None):
     from ..data_loader import MATCHES_PATH
-    return {'matches': cache.file_stamp(matches_path or MATCHES_PATH), 'code': cache.code_hash(TABLE_CODE),
-            'tour': tour, 'years': (first_year, last_year), 'mask': sorted(mask.items())}
+    key = {'matches': cache.file_stamp(matches_path or MATCHES_PATH), 'code': cache.code_hash(TABLE_CODE),
+           'tour': tour, 'years': (first_year, last_year), 'mask': sorted(mask.items())}
+    if stat_mask:  # nur mit Maske im Schlüssel, damit Tabellen ohne Stat-Maske im Cache gültig bleiben
+        key['stat_mask'] = sorted(stat_mask.items())
+    return key
 
 
 def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, cache_key=None, n_boot=2000, seed=0,
-             log=print, cluster=metrics.DEFAULT_CLUSTER):
+             log=print, cluster=metrics.DEFAULT_CLUSTER, stat_mask=None):
     """
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
     """
-    matches = prepare_matches(mask_scores(df, mask or {}, window[0]), columns=MODEL_COLUMNS)
+    matches = prepare_matches(apply_masks(df, mask, stat_mask, window[0]), columns=MODEL_COLUMNS)
     return run_tour_prepared(matches, variants, window, refit=refit, overrides=overrides, cache_key=cache_key,
                              n_boot=n_boot, seed=seed, log=log, cluster=cluster)
 
@@ -167,7 +212,8 @@ def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None
     Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
     """
     start, end = window
-    predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides)
+    predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides,
+                                 tour=tour_of(matches))
     gbdts = [p for p in predictors if hasattr(p, 'shared')]
     if cache_key is not None:
         shared = gbdts[0].shared
@@ -196,6 +242,15 @@ def log_rows(table, variants, decisions, meta):
 def append_log(rows, path=LOG_PATH):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     new = not os.path.exists(path) or os.path.getsize(path) == 0
+    if not new:
+        with open(path, encoding='utf-8') as f:
+            header = f.readline().strip().split(',')
+        if header != LOG_COLUMNS:  # ältere Kopfzeile (z.B. vor 'basis'): einmal auf LOG_COLUMNS umschreiben
+            old = pd.read_csv(path, dtype=str, keep_default_na=False)
+            for c in LOG_COLUMNS:
+                if c not in old:
+                    old[c] = BASIS_PLAIN if c == 'basis' else ''
+            old[LOG_COLUMNS].to_csv(path, index=False, encoding='utf-8', lineterminator='\n')
     with open(path, 'a', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=LOG_COLUMNS, extrasaction='ignore')
         if new:
@@ -238,6 +293,7 @@ def log_table(path=LOG_PATH):
         ci = f"[{_de(r['ki_low'])}, {_de(r['ki_high'])}]" if r['ki_low'] else ''
         decision = r['entscheidung'] + (f" ({r['gruende']})" if r['gruende'] else '')
         window = r['fenster'] + (f", {r['refit']}" if r['refit'] else '') + (f", {r['notiz']}" if r['notiz'] else '')
+        window += f", Basis {r['basis']}" if r.get('basis') else ''
         cpu = f"{float(r['cpu_s']) / 60:.0f} min" if r['cpu_s'] else ''
         lines.append(f"| {when} | #{r['issue']} | {r['commit']} | {r['tour'].upper()} | `{r['variante']}` | {window} "
                      f"| {_int_de(r['n_main'])} | {_de(r['dll_alle'])} | {_de(r['dll_main'])} "
@@ -286,6 +342,8 @@ def parse_args(argv=None):
                     help="Einstellungen für alle Varianten (GBDTParams-Felder, sonst GBDTParams.extra)")
     ap.add_argument('--mask-scores', default='', metavar='LEVEL[=ANTEIL],...',
                     help="Ab Fensterbeginn Scores dieser Level entfernen, z.B. itf oder itf,challenger=0.35 (#42)")
+    ap.add_argument('--mask-stats', default='', metavar='LEVEL[=ANTEIL],...',
+                    help="Ab Fensterbeginn Aufschlag-Stats dieser Level entfernen, z.B. itf,challenger=0.37 (#47, Punkt 5)")
     ap.add_argument('--note', default='', help="Freitext für die Log-Zeile")
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start)
     ap.add_argument('--bootstrap', type=int, default=2000)
@@ -312,6 +370,7 @@ def parse_args(argv=None):
             if parse_variant(v) is None:
                 raise ValueError(f"{v} ist keine gbdt-Variante")
         args.mask = parse_mask(args.mask_scores)
+        args.stat_mask = parse_mask(args.mask_stats, '--mask-stats')
     except ValueError as e:
         ap.error(str(e))
     return args
@@ -328,6 +387,8 @@ def main(argv=None):
         notes.append('HOLDOUT')
     if args.mask:
         notes.append('Maske ' + ','.join(f"{k}={v:g}" for k, v in args.mask.items()))
+    if args.stat_mask:
+        notes.append('Stat-Maske ' + ','.join(f"{k}={v:g}" for k, v in args.stat_mask.items()))
     if args.overrides:
         notes.append('--params ' + ' '.join(args.params))
     if args.cluster != metrics.DEFAULT_CLUSTER:
@@ -341,9 +402,10 @@ def main(argv=None):
     for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
-        key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask)
+        key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask,
+                                                         stat_mask=args.stat_mask)
         matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
-                                transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
+                                transform=lambda d: apply_masks(d, args.mask, args.stat_mask, window[0]))
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
                                         cluster=args.cluster)
@@ -359,7 +421,8 @@ def main(argv=None):
             continue
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
                 'fenster': f"{args.window} {window[0]}–{window[1]}", 'refit': args.gbdt_refit,
-                'cpu_s': round(cpu), 'uhr_s': round(wall), 'notiz': '; '.join(notes)}
+                'cpu_s': round(cpu), 'uhr_s': round(wall), 'notiz': '; '.join(notes),
+                'basis': basis_label(tour)}
         append_log(log_rows(table, variants, decisions, meta), args.log_path)
         update_doc(args.log_path, args.doc_path)
         print(f"Eingetragen: {args.log_path}, {args.doc_path}")

@@ -91,6 +91,68 @@ Hinweise:
 Die Features für `gbdt` baut `src/features.py` (`feature_table`, Gruppen und Spalten dort). Jedes Feature sieht
 nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
+**Feature-Gruppen** (`src/feature_groups.py`, #47) kommen zu diesen Features hinzu:
+
+| Gruppe | Inhalt |
+|---|---|
+| `serve` | Aufschlag- und Returnpunkte, Asse, Doppelfehler, 1. und 2. Aufschlag, Breakbälle, gegnerbereinigt, je Untergrund, exponentiell gewichtet, Anzahl Stat-Matches |
+| `form` | Ergebnis und Game-Anteil gegen die Elo2-Erwartung über 5/10/20 Matches und mit 60 Tagen Halbwertszeit, Elo2 der letzten Gegner |
+| `elox` | Elo auf Satzebene (mit Match-Wahrscheinlichkeit `elo_set_prob_a`), Elo auf den Game-Anteil, schnelles minus langsames Elo |
+| `market` | Rating aus früheren Marktpreisen (#49, live noch nicht angeschlossen) |
+
+**Standardmodell je Tour** (`feature_groups.DEFAULT_GROUPS`, die eine Stelle dafür):
+
+| Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
+|---|---|---|
+| ATP | `serve`, `elox` | `gbdt.serve.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0024, KI [−0,0039, −0,0011], 13/16) und ist besser als `gbdt.elox` (−0,0018). `serve` allein verworfen (ITF signifikant schlechter, +0,0007), in der Kombination ist ITF nicht schlechter (−0,0035). `form` verworfen |
+| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen |
+
+Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
+„Bekannte Lücken“ unten). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
+Messung vorgeschlagene Zusatzregel („Kombinationen nur aus Gruppen, die einzeln bestehen“) hat Daniel abgelehnt
+(`ROADMAP.md`, Entscheidungen, 18.12.2026). Die Zahlen stehen im
+Experiment-Log (`docs/experiments/log.csv`,
+`python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`, gemessen
+gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
+`--variants gbdt.plain.serve,gbdt.plain.form,gbdt.plain.elox,gbdt.plain.serve.elox`, mit der Basis `gbdt.plain` statt
+`gbdt`, siehe unten).
+
+**Bekannte Lücken, Punkt 5 der Annahmeregel (live verfügbar).** Gemessen wurde auf 2021–2024 mit fast vollständigen
+Sackmann-Scores und -Stats. Live fehlen seit dem Sackmann-Ende (01.06.2026) beide Eingänge zum Teil:
+
+| Eingang | liest | ATP-Haupttour | ATP-Challenger | WTA-Haupttour | ITF | Quelle |
+|---|---|---|---|---|---|---|
+| Aufschlag-Stats (`w_`/`l_`) | `serve` | 86 % | 63 % | 58 % | 0 % | „Datenquellen“ unten, Probelauf 15.11.2026 |
+| Score | `elox` (Satz- und Game-Elo), `features.py` | | 60 bis 65 % | 55 bis 70 % | 0 % | `ROADMAP.md`, Befund #42 |
+
+Ohne Stats bleiben `stat_matches`, `spw_ewm` und die übrigen `serve`-Werte eines Spielers stehen, ohne Score bleiben
+`elo_set` und `elo_game` stehen (Game-Elo zählt nur Matches mit mindestens 6 Games). Die Verteilung live weicht also
+von der im Training ab, und der Paritätstest (`tests/test_predict.py`) sieht das nicht, weil seine erfundenen Matches
+alle Stats und Scores haben. Prüfen lässt sich das ohne Live-Daten mit den Masken des Runners: `--mask-scores` (#42)
+und `--mask-stats` (#47) entfernen ab Fensterbeginn Scores bzw. Stats je Level mit dem fehlenden Anteil, etwa
+`python -m src.evaluation.experiment --tour wta --variants gbdt.plain,gbdt.plain.elox --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47`
+(Anteile aus der Tabelle, `gbdt` ist dann das Standardmodell mit den maskierten Gruppen). Bis diese Messung im Log
+steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026).
+
+Wer liest `DEFAULT_GROUPS`:
+
+- Backtest und Experiment-Runner: `gbdt` ist das Standardmodell der Tour, die Tour kommt aus den Matches
+  (`predictors.tour_of`, ein Lauf je Tour). Gruppen im Variantennamen kommen dazu (`gbdt.form` = Standard + `form`,
+  `gbdt.serve.elox` ist dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen (Modell vor #47),
+  `gbdt.plain.serve` entspricht dem früheren `gbdt.serve`. `compare_to_base` misst weiter Basis gegen Variante auf
+  derselben Stichprobe; der Cache-Schlüssel der Feature-Tabelle enthält alle Gruppen des Laufs.
+- Live-Training: `python -m src.models.gbdt --tour atp|wta` trainiert mit den Gruppen der Tour, das Modell speichert
+  sie (`GBDTModel.groups`).
+- Live-Vorhersage: `MatchPredictor` führt den Stand aller Gruppen aus `live_groups()` (Vereinigung über die Touren)
+  in einem `FeatureBuilder` mit; die Historie bekommt dafür die Aufschlag-Stats, `best_of` und Elo2 vor dem Match aus
+  Sicht des Siegers. Ein Modell, dessen Spalten nicht `FEATURES` + Standardgruppen seiner Tour sind (etwa eine Datei
+  von vor #47 ohne `groups`), lehnt `_init_gbdt` mit `ValueError` und dem Trainingsbefehl ab. `feature_groups.py`
+  steht in `predict.STATE_SOURCES`, der Zustands-Cache wird also bei jeder Änderung neu gebaut.
+- Train/Serve-Parität: `tests/test_predict.py::test_live_row_like_gbdt_table` prüft für ATP und WTA auf erfundenen
+  Matches, dass die Live-Zeile für das nächste Match der Zeile aus `gbdt_table` gleicht, über alle Spalten des
+  Modells. Bekannte Lücken, die der Test nicht abdeckt: `indoor` ist live immer 0 (#74, die Abfrage kennt keinen Court),
+  Rang und Spieler-Metadaten nimmt live der letzte bekannte Stand. W/O-Zeilen fehlen live wie im Training.
+
 ## Datenquellen
 
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
@@ -196,7 +258,7 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 | Predictor | Datei | Modell |
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
-| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2. Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
+| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit #47: ATP und WTA `serve` + `elox`). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
 | `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend
@@ -207,7 +269,8 @@ und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
 **Experimente** (`src/evaluation/experiment.py`, #37): Änderungen am Modell werden als gbdt-Variante gegen das
 Standardmodell gemessen, nach dem Protokoll in `docs/EXPERIMENTS.md`. Ein Variantenname ist
-`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, Einstellungen von `GBDTParams`
+`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, die zu den Standardgruppen der
+Tour hinzukommen, `plain` ohne sie, siehe „Feature-Gruppen“ unter Features; Einstellungen von `GBDTParams`
 oder dem Predictor). Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (`SharedTable`), die der Runner
 in `data/cache/` ablegt. Auch der Backtest kennt die Varianten und druckt dann `metrics.compare_to_base`.
 
@@ -258,7 +321,7 @@ Was sich geändert hat:
   erste Modell samt gebinnter Daten vor dem Refit frei.
 - `prepare_matches(df, columns=MODEL_COLUMNS)` (Backtest, Runner, Live-Training) kopiert nur die Rohspalten, die
   Features und Backtest-Ausgabe lesen, und lässt Rohquoten und Elo-Zwischenspalten am Ende fallen (101 → 57 Spalten).
-  Wer weitere Rohspalten braucht (z.B. Aufschlag-Statistiken für #47), ergänzt `predictors.MODEL_COLUMNS`.
+  Wer weitere Rohspalten braucht, ergänzt `predictors.MODEL_COLUMNS` (die Aufschlag-Statistiken für #47 stehen dort).
 - `walk_forward` kopiert `matches` nicht mehr (flache Kopie).
 - Backtest-CLI und Runner laden je Tour über `backtest.load_prepared` (laden, beim Runner maskieren, `prepare_matches`)
   und rechnen mit `run_prepared` bzw. `run_tour_prepared`. Der Rohframe lebt nur in `load_prepared` und ist vor dem
