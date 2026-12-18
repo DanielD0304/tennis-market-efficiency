@@ -1,7 +1,8 @@
 """
 Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.py und evaluation/experiment.py):
-Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox) und ein Rating aus
-früheren Marktpreisen (market, gemessen mit #49).
+Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox), ein Rating aus
+früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
+(elop), beide aus activity.py (#48).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)): das Standard-gbdt und der Live-Pfad bleiben unverändert, bis eine
 Gruppe nach docs/EXPERIMENTS.md angenommen ist.
@@ -15,6 +16,7 @@ import math
 from collections import defaultdict, deque
 from functools import partial
 
+from .activity import ACTIVITY_FEATURES, ELOP_FEATURES, ELOP_MATCH_FEATURES, ActivityState
 from .elo import expected, k_538
 from .score import _set_finished
 
@@ -37,9 +39,9 @@ FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
-                         'market': MARKET_FEATURES}
+                         'market': MARKET_FEATURES, 'activity': ACTIVITY_FEATURES, 'elop': ELOP_FEATURES}
 # Wahrscheinlichkeiten für A (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu 1 - p)
-GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a']}
+GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'elop': ELOP_MATCH_FEATURES}
 
 _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
@@ -194,6 +196,8 @@ class GroupState:
         self.columns = group_columns(self.groups)
         self.players = defaultdict(_Extra)  # (Tour, Name) -> Stand
         self.slope = {}                     # Tour -> [Summe x*y, Summe x*x] für Game-Anteil ~ Elo-Erwartung
+        # Pausen und Comeback (#48, activity.py)
+        self.act = ActivityState(self.groups) if {'activity', 'elop'} & set(self.groups) else None
 
     def values(self, tour, a, b, date, surface, best_of):
         xa, xb = self.players[(tour, a)], self.players[(tour, b)]
@@ -206,9 +210,14 @@ class GroupState:
             elif g == 'elox':
                 out.append(match_prob(expected(xa.elo_set, xb.elo_set), best_of))
                 va, vb = _elox_values(xa), _elox_values(xb)
-            else:  # market
+            elif g == 'market':
                 out.append(expected(xa.mkt, xb.mkt) if xa.mkt_n and xb.mkt_n else _NAN)
                 va, vb = _market_values(xa, date), _market_values(xb, date)
+            elif g == 'activity':
+                va, vb = self.act.activity(tour, a, b, date)
+            else:  # elop
+                prob, va, vb = self.act.elop(tour, a, b, date, surface, best_of)
+                out.append(prob)
             for p, q in zip(va, vb):
                 out += [p, q, p - q]
         return out
@@ -225,6 +234,13 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if self.act is not None:
+            self.act.update(m, tour, a, b, a_won, date, surface, retired)
+
+    def walkover(self, tour, a, b, a_won, date):
+        """W/O: kein gespieltes Match, nur 'activity' merkt sich, wer es abgegeben hat (features.FeatureBuilder.update)."""
+        if self.act is not None:
+            self.act.walkover(tour, a, b, a_won, date)
 
     @staticmethod
     def _serve(m, xw, xl, surface):

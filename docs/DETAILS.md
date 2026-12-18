@@ -211,6 +211,13 @@ Standardmodell gemessen, nach dem Protokoll in `docs/EXPERIMENTS.md`. Ein Varian
 oder dem Predictor). Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (`SharedTable`), die der Runner
 in `data/cache/` ablegt. Auch der Backtest kennt die Varianten und druckt dann `metrics.compare_to_base`.
 
+Gruppen für Pausen und Comeback (#48, `src/activity.py`): `activity` (gespielte Matches in 30/90/365 Tagen, längste
+Lücke im letzten Jahr, Tage, Matches und Ergebnis minus Elo2-Erwartung seit der Rückkehr aus einer Pause von mindestens
+60 Tagen, letztes angesetztes Match per W/O abgegeben und Tage seitdem, Aufgaben im letzten Jahr, Rating-Unsicherheit
+im Glicko-Stil) und `elop` (Elo2 mit Abschlag und K-Bonus nach einer Pause, `elop_prob_a`). W/O zählt nirgends als
+Match; `FeatureBuilder.update` meldet es nur an die Gruppen weiter (`GroupState.walkover`). Die Pausen-Parameter von
+`elop` (`activity.PAUSE_PARAMS`) sind Startwerte; gewählt wird nur auf Daten vor 2020 mit `python -m src.activity`.
+
 ```bash
 python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
