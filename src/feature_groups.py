@@ -81,10 +81,14 @@ def group_columns(groups):
     return [c for g in normalize_groups(groups) for c in GROUPS[g]]
 
 
-# Gruppen im Standard-gbdt je Tour (#47, Dev 2021–2024, Quartals-Refit, Block-Bootstrap). Einzeln angenommen: ATP elox
-# (serve verworfen, ITF signifikant schlechter; form verworfen), WTA serve und elox (form verworfen). Kombinationen
-# zählen nur aus Gruppen, die einzeln bestehen: ATP also nur elox, WTA serve + elox (gbdt.serve.elox angenommen).
-# Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das Live-Modell neu trainieren.
+# Gruppen im Standard-gbdt je Tour (#47, Dev 2021–2024, Quartals-Refit, Block-Bootstrap). Punkte 1 bis 4 der
+# Annahmeregel erfüllt: ATP elox und serve.elox (serve allein verworfen, ITF signifikant schlechter; form verworfen),
+# WTA serve, elox und serve.elox (form verworfen). Punkt 5 (live verfügbar) ist offen: serve liest Aufschlag-Stats,
+# elox den Score, und beide fehlen live seit dem Sackmann-Ende zum Teil (docs/DETAILS.md, „Standardmodell je Tour“,
+# Prüfung mit --mask-scores/--mask-stats). Die Wahl ATP elox statt serve.elox folgt einer Kombinationsregel, die erst
+# nach der Messung aufkam; sie steht als Vorschlag in docs/ROADMAP.md (Entscheidungen, 18.12.2026) und gilt erst, wenn
+# Daniel sie bestätigt. Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das
+# Live-Modell neu trainieren.
 DEFAULT_GROUPS = {'atp': ('elox',), 'wta': ('serve', 'elox')}
 
 

@@ -2,6 +2,8 @@
 Tests für den Experiment-Runner (#37): Varianten-Namen, Annahmeregel, Holdout-Sperre, Log und Doku-Tabelle,
 Score-Maske, Cache der Feature-Tabelle und unverändertes Standard-gbdt. Synthetische Daten.
 """
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -213,6 +215,71 @@ def test_mask_scores():
     again = experiment.mask_scores(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
     assert again['score'].isna().equals(out['score'].isna())   # gleiche Matches in jedem Lauf
     assert raw['score'].notna().all()                          # Eingabe unverändert
+
+
+def test_mask_stats():
+    """Stat-Maske (#47, Punkt 5): Stats der Level ab Fensterbeginn weg, gleiche Matches wie die Score-Maske."""
+    from src.feature_groups import STAT_COLUMNS
+    raw = synthetic_matches(years=(2020, 2021), per_month=20, n_players=20)
+    raw['level'] = np.where(np.arange(len(raw)) % 2, 'itf', 'challenger')
+    for c in STAT_COLUMNS:
+        raw[c] = '7'  # aus der CSV kommen die Stats teils als Text
+    assert experiment.mask_stats(raw, {}, 2021) is raw
+    out = experiment.mask_stats(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    year = raw['tourney_date'].str[:4].astype(int)
+    played = raw['score'] != 'W/O'
+    itf, ch = (raw['level'] == 'itf') & played, (raw['level'] == 'challenger') & played
+    assert out.loc[itf & (year == 2021), STAT_COLUMNS].isna().all().all()
+    assert (out.loc[year == 2020, STAT_COLUMNS] == 7.0).all().all()   # Historie bleibt
+    assert out['score'].equals(raw['score'])                          # Scores bleiben
+    scores = experiment.mask_scores(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    assert out['w_ace'].isna().equals(scores['score'].isna() & played)  # dieselben Matches wie die Score-Maske
+    assert 0.3 < out.loc[ch & (year == 2021), 'w_ace'].isna().mean() < 0.7
+    both = experiment.apply_masks(raw, {'itf': 1.0}, {'itf': 1.0}, 2021)
+    assert both.loc[itf & (year == 2021), 'score'].isna().all() and both.loc[itf & (year == 2021), 'w_ace'].isna().all()
+    assert (raw[STAT_COLUMNS] == '7').all().all()                     # Eingabe unverändert
+
+
+def test_stat_mask_args_and_cache_key():
+    args = experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--mask-stats', 'itf,challenger=0.37'])
+    assert args.stat_mask == {'itf': 1.0, 'challenger': 0.37} and args.mask == {}
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--mask-stats', 'itf=0'])
+    path = os.path.abspath(__file__)
+    plain = experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path)
+    assert 'stat_mask' not in plain                                   # alte Cache-Schlüssel bleiben gültig
+    assert experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path, stat_mask={}) == plain
+    masked = experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path, stat_mask={'itf': 1.0})
+    assert masked != plain and masked['stat_mask'] == [('itf', 1.0)]
+
+
+def test_log_basis_column(tmp_path):
+    """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
+    assert experiment.LOG_COLUMNS[-1] == 'basis'
+    assert experiment.basis_label('atp') == 'gbdt + elox'
+    assert experiment.basis_label('wta') == 'gbdt + serve + elox'
+    assert experiment.basis_label(None) == experiment.BASIS_PLAIN
+    log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
+    old_cols = experiment.LOG_COLUMNS[:-1]
+    log.write_text(','.join(old_cols) + '\n' + ','.join(['2026-12-18', 'abc', '47', 'atp', 'gbdt.serve']
+                                                       + [''] * (len(old_cols) - 5)) + '\n', encoding='utf-8')
+    experiment.append_log([{'datum': '2026-12-19', 'commit': 'def', 'issue': 47, 'tour': 'atp',
+                            'variante': 'gbdt.form', 'basis': experiment.basis_label('atp')}], log)
+    csv = pd.read_csv(log, dtype=str, keep_default_na=False)
+    assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
+    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + elox']
+    start, end = experiment.LOG_MARKERS
+    doc.write_text(f"{start}\n{end}\n", encoding='utf-8')
+    experiment.update_doc(log, doc)
+    text = doc.read_text(encoding='utf-8')
+    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + elox' in text
+
+
+def test_repo_log_has_basis():
+    """Alle Zeilen im Repo-Log nennen ihre Basis; bis zur Übernahme (#47) ist es gbdt ohne Gruppen."""
+    log = pd.read_csv(experiment.LOG_PATH, dtype=str, keep_default_na=False)
+    assert list(log.columns) == experiment.LOG_COLUMNS
+    assert (log['basis'] != '').all()
 
 
 # ------------------------------------------------------------------ gbdt im Lauf

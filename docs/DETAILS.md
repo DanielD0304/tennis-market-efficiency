@@ -104,12 +104,36 @@ nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
 | Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
 |---|---|---|
-| ATP | `elox` | `gbdt.elox` angenommen; `serve` verworfen (ITF signifikant schlechter), `form` verworfen. `serve.elox` zählt nicht, weil `serve` einzeln nicht besteht |
-| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` angenommen, `form` verworfen |
+| ATP | `elox` | `gbdt.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0018); `serve` verworfen (ITF signifikant schlechter), `form` verworfen. `gbdt.serve.elox` erfüllt Punkt 1 bis 4 ebenfalls und ist auf der Haupttour besser (−0,0024), wird aber nach dem Vorschlag unten nicht genommen |
+| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen |
 
-Kombinationen zählen nach #47 nur aus Gruppen, die einzeln bestehen. Die Zahlen stehen im Experiment-Log
-(`docs/experiments/log.csv`, `python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`,
-gemessen gegen das Modell ohne Gruppen).
+Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
+„Bekannte Lücken“ unten). Die Wahl ATP `elox` statt `serve.elox` folgt der Regel „Kombinationen zählen nur aus
+Gruppen, die einzeln bestehen“. Diese Regel steht nicht in der Annahmeregel (`EXPERIMENTS.md`), sie kam erst nach der
+Messung auf; sie steht deshalb als Vorschlag unter „Entscheidungen“ in `ROADMAP.md` (18.12.2026) und gilt erst, wenn
+Daniel sie bestätigt. Nach der geschriebenen Regel allein wäre ATP `serve.elox` zu übernehmen. Die Zahlen stehen im
+Experiment-Log (`docs/experiments/log.csv`,
+`python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`, gemessen
+gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
+`--variants gbdt.plain.serve,gbdt.plain.form,gbdt.plain.elox,gbdt.plain.serve.elox`, mit der Basis `gbdt.plain` statt
+`gbdt`, siehe unten).
+
+**Bekannte Lücken, Punkt 5 der Annahmeregel (live verfügbar).** Gemessen wurde auf 2021–2024 mit fast vollständigen
+Sackmann-Scores und -Stats. Live fehlen seit dem Sackmann-Ende (01.06.2026) beide Eingänge zum Teil:
+
+| Eingang | liest | ATP-Haupttour | ATP-Challenger | WTA-Haupttour | ITF | Quelle |
+|---|---|---|---|---|---|---|
+| Aufschlag-Stats (`w_`/`l_`) | `serve` | 86 % | 63 % | 58 % | 0 % | „Datenquellen“ unten, Probelauf 15.11.2026 |
+| Score | `elox` (Satz- und Game-Elo), `features.py` | | 60 bis 65 % | 55 bis 70 % | 0 % | `ROADMAP.md`, Befund #42 |
+
+Ohne Stats bleiben `stat_matches`, `spw_ewm` und die übrigen `serve`-Werte eines Spielers stehen, ohne Score bleiben
+`elo_set` und `elo_game` stehen (Game-Elo zählt nur Matches mit mindestens 6 Games). Die Verteilung live weicht also
+von der im Training ab, und der Paritätstest (`tests/test_predict.py`) sieht das nicht, weil seine erfundenen Matches
+alle Stats und Scores haben. Prüfen lässt sich das ohne Live-Daten mit den Masken des Runners: `--mask-scores` (#42)
+und `--mask-stats` (#47) entfernen ab Fensterbeginn Scores bzw. Stats je Level mit dem fehlenden Anteil, etwa
+`python -m src.evaluation.experiment --tour wta --variants gbdt.plain,gbdt.plain.elox --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47`
+(Anteile aus der Tabelle, `gbdt` ist dann das Standardmodell mit den maskierten Gruppen). Bis diese Messung im Log
+steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026).
 
 Wer liest `DEFAULT_GROUPS`:
 
