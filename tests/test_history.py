@@ -6,6 +6,7 @@ Matches vor der Zeile sehen (Abschneiden, Ergebnis), der Live-Zustand (Elo2, Fea
 die Tabelle, und die Basis bleibt bitgleich.
 """
 import json
+import os
 
 import numpy as np
 import pandas as pd
@@ -213,14 +214,82 @@ def test_run_tour_with_history(monkeypatch):
     np.testing.assert_allclose(preds['p_gbdt'].to_numpy(), alone['p_gbdt'].to_numpy(), rtol=0, atol=1e-12)
 
 
-def test_load_recipes_needs_early_data(raw, monkeypatch):
+def _two_files(raw, monkeypatch, tmp_path, split=2018, rename=None):
+    """
+    Gemeinsame Datei ab split und lange Historie als eigener build-Lauf über alle Jahre, in dem einzelne Spieler
+    anders heißen (rename), wie es die globale Namensauflösung in sources/build.py bei mehr Jahren tun kann.
+    """
     import src.data_loader as dl
-    monkeypatch.setattr(dl, 'load_matches', lambda first_year=None, **k: raw[raw['tourney_date'] >= '20180101'])
+    from src import update_data
+    rename = rename or {}
+    year = history.tourney_year(raw)
+    main = raw[(year >= split).to_numpy()].reset_index(drop=True)
+    long = raw.copy()
+    for col in ('winner_name', 'loser_name'):
+        long[col] = long[col].map(lambda n: rename.get(n, n))
+    long_path = tmp_path / 'matches_from2017.csv'
+    long_path.write_text('dummy')
+    monkeypatch.setattr(update_data, 'FIRST_YEAR', split)
+    monkeypatch.setattr(update_data, 'DATA_DIR', str(tmp_path))
+    calls = []
+
+    def fake_load(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None, path=None):
+        calls.append(path)
+        df = long if path is not None else main
+        assert path is None or path == str(long_path)
+        y = history.tourney_year(df)
+        keep = (y >= (first_year or 0)) & (y <= (last_year or 9999))
+        return df[keep.to_numpy()].reset_index(drop=True)
+    monkeypatch.setattr(dl, 'load_matches', fake_load)
+    return main, long_path, calls
+
+
+def test_long_history_keeps_shared_rows(raw, monkeypatch, tmp_path):
+    """
+    Review #53: Die lange Historie darf die Zeilen ab dem Stichtag nicht verändern. Ab FIRST_YEAR kommt alles aus der
+    gemeinsamen Datei (bitgleich), davor aus der eigenen Datei mit Namen in der Schreibweise der gemeinsamen Datei.
+    """
+    main, _, calls = _two_files(raw, monkeypatch, tmp_path, rename={'Player 03': 'P. Drei', 'Player 07': 'Sieben X'})
+    df = history.load_long(2017, 2019, 'atp', log=lambda *a: None)
+    assert None in calls  # gemeinsame Datei wird gelesen, nicht nur die lange Historie
+    year = history.tourney_year(df)
+    shared = df[(year >= 2018).to_numpy()].reset_index(drop=True)
+    pd.testing.assert_frame_equal(shared, main)
+    early = df[(year < 2018).to_numpy()]
+    assert len(early) == (history.tourney_year(raw) == 2017).sum()
+    names = set(early['winner_name']) | set(early['loser_name'])
+    assert 'P. Drei' not in names and 'Sieben X' not in names and {'Player 03', 'Player 07'} <= names
+    # Die Basis eines Experiments mit history= ist dieselbe wie ohne
+    out = history.load_recipes('atp', [Recipe(history=2017)], 2018, 2019, log=lambda *a: None)
+    pd.testing.assert_frame_equal(out[Recipe()], prepare_matches(main, columns=MODEL_COLUMNS))
+
+
+def test_name_map_needs_clear_majority(raw):
+    year = history.tourney_year(raw)
+    base = raw[(year >= 2018).to_numpy()].reset_index(drop=True)
+    long = base.copy()
+    long['winner_name'] = long['winner_name'].replace({'Player 01': 'Kurz P.'})
+    long['loser_name'] = long['loser_name'].replace({'Player 01': 'Kurz P.'})
+    assert history.name_map(long, base) == {'Kurz P.': 'Player 01'}
+    # Steht eine Kurzform für zwei Spieler (wie 'Martin A.'), bleibt sie, wie sie ist
+    long['winner_name'] = long['winner_name'].replace({'Player 02': 'Kurz P.'})
+    long['loser_name'] = long['loser_name'].replace({'Player 02': 'Kurz P.'})
+    assert 'Kurz P.' not in history.name_map(long, base)
+    assert history.name_map(base, base) == {}
+
+
+def test_load_recipes_needs_early_data(raw, monkeypatch, tmp_path):
+    _, long_path, _ = _two_files(raw, monkeypatch, tmp_path)
+    long_path.unlink()
     with pytest.raises(ValueError, match='update_data --first-year 2017'):
         history.load_recipes('atp', [Recipe(history=2017)], 2018, 2019, log=lambda *a: None)
-    monkeypatch.setattr(dl, 'load_matches', lambda first_year=None, **k: raw)
+    long_path.write_text('dummy')
     out = history.load_recipes('atp', [Recipe(history=2017)], 2018, 2019, log=lambda *a: None)
     assert set(out) == {Recipe(), Recipe(history=2017)}
+    assert out[Recipe(history=2017)]['year'].min() == 2017 and out[Recipe()]['year'].min() == 2018
+    # Ohne lange Historie fehlen die Jahre in der gemeinsamen Datei: Abbruch statt still die Basis messen
+    with pytest.raises(ValueError, match='update_data --first-year 2016'):
+        history.load_recipes('atp', [Recipe(history=2016)], 2018, 2019, log=lambda *a: None)
 
 
 # ------------------------------------------------------------------ Abstimmen und Daten laden
@@ -239,10 +308,42 @@ def test_tune_reports_levels(raw):
         history.tune(df, 2018, 2018, grid=grid, log=lambda *a: None)
 
 
-def test_update_keeps_first_year(tmp_path, monkeypatch):
-    from src import update_data
-    path = tmp_path / 'update_state.json'
-    monkeypatch.setattr(update_data, 'STATE_PATH', str(path))
-    assert update_data.stored_first_year() is None
-    path.write_text(json.dumps({'updated': '2026-12-01T00:00:00', 'first_year': 2005}))
-    assert update_data.stored_first_year() == 2005
+def test_update_writes_long_history_to_own_file(tmp_path, monkeypatch):
+    """
+    Review #53: build() löst Namen über alle geladenen Zeilen auf; mehr Jahre in data/matches.csv würden deren Zeilen
+    ab FIRST_YEAR verändern (Training, Live-Pfad, BASELINE.md). Ein Lauf mit --first-year vor FIRST_YEAR schreibt
+    deshalb in eigene Dateien, und der Standardlauf liest kein gemerktes Jahr aus einem früheren Lauf.
+    """
+    from src import update_data as ud
+    main, state = tmp_path / 'matches.csv', tmp_path / 'update_state.json'
+    monkeypatch.setattr(ud, 'DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(ud, 'MATCHES_PATH', str(main))
+    monkeypatch.setattr(ud, 'STATE_PATH', str(state))
+    assert ud.history_paths(ud.FIRST_YEAR) == (str(main), str(state))
+    years_seen = []
+    row = {'tour': 'atp', 'level': 'main', 'source': 'sackmann', 'tourney_date': '20150105', 'match_date': '20150105',
+           'winner_name': 'A B', 'loser_name': 'C D'}
+    monkeypatch.setattr(ud.sackmann, 'download', lambda years, **k: years_seen.append(min(years)))
+    monkeypatch.setattr(ud.sackmann, 'load', lambda years, **k: [dict(row)])
+    monkeypatch.setattr(ud.sackmann, 'load_players', lambda tour: {})
+    monkeypatch.setattr(ud.tml, 'download', lambda *a, **k: None)
+    monkeypatch.setattr(ud.tml, 'load', lambda *a, **k: [])
+    monkeypatch.setattr(ud.tuk, 'download', lambda *a, **k: None)
+    monkeypatch.setattr(ud.tuk, 'load', lambda *a, **k: [])
+    monkeypatch.setattr(ud.tuk, 'missing', lambda *a, **k: [])
+    monkeypatch.setattr(ud.espn, 'download', lambda *a, **k: [])
+    monkeypatch.setattr(ud.espn, 'load', lambda *a, **k: [])
+    monkeypatch.setattr(ud.markets, 'load', lambda *a, **k: [])
+    stats = dict(sackmann=1, tml=0, tuk=0, espn=0, duplicates=0, with_odds=0)
+    monkeypatch.setattr(ud.build_mod, 'build', lambda sack, *a, **k: (list(sack), dict(stats)))
+    quiet = dict(log=lambda *a: None, tours=('atp',), levels=('main',))
+
+    ud.update(first_year=2005, **quiet)
+    assert not main.exists() and not state.exists()
+    long_matches, long_state = ud.history_paths(2005)
+    assert long_matches == str(tmp_path / 'matches_from2005.csv') and os.path.exists(long_matches)
+    assert json.loads(open(long_state, encoding='utf-8').read())['first_year'] == 2005
+
+    ud.update(**quiet)  # Standardlauf danach: wieder ab FIRST_YEAR in die gemeinsame Datei
+    assert years_seen == [2005, ud.FIRST_YEAR]
+    assert main.exists() and json.loads(state.read_text(encoding='utf-8'))['first_year'] == ud.FIRST_YEAR

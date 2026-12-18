@@ -24,9 +24,10 @@ from .sources import build as build_mod
 from .sources import espn, markets, sackmann, tml, tuk
 from .sources.common import DATA_DIR, LEVELS, MATCHES_PATH, TOURS, write_matches
 
-# Erstes geladenes Jahr, wenn nichts anderes angegeben ist. Wer einmal mit --first-year weiter zurück geladen hat (z.B.
-# 2005 für #53), behält das bei späteren Refreshes: update() liest das Jahr aus update_state.json. Was Training und
-# Live-Pfad davon sehen, bestimmt weiter config.data_years_start.
+# Erstes Jahr von data/matches.csv. Eine längere Historie (--first-year vor FIRST_YEAR, #53) geht in eigene Dateien
+# (history_paths): build() kanonisiert Namen über alle geladenen Zeilen (NameRegistry, Alias-Gruppen, Stimmen für
+# Kurzformen), mehr Jahre würden also auch die Zeilen ab FIRST_YEAR verändern, die Training, Live-Pfad und BASELINE.md
+# lesen.
 FIRST_YEAR = 2015
 STATE_PATH = os.path.join(DATA_DIR, "update_state.json")
 # So viele Tage vor dem Ende der Sackmann-Daten fängt ESPN an (Überlappung für laufende Turniere)
@@ -50,13 +51,16 @@ def is_stale(max_age_hours=24):
     return last is None or not os.path.exists(MATCHES_PATH) or datetime.now() - last > timedelta(hours=max_age_hours)
 
 
-def stored_first_year():
-    """Erstes Jahr des letzten Laufs laut update_state.json, None ohne Eintrag."""
-    try:
-        with open(STATE_PATH, encoding="utf-8") as f:
-            return int(json.load(f)['first_year'])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+def history_paths(first_year):
+    """
+    (Matches-Datei, Zustandsdatei) für einen Lauf ab first_year. Ab FIRST_YEAR die gemeinsame data/matches.csv, davor
+    eigene Dateien (data/matches_from2005.csv, data/update_state_from2005.json, #53), damit die lange Historie die
+    Kanonisierung der gemeinsamen Datei nicht ändert. history.load_long setzt beide wieder zusammen.
+    """
+    if first_year >= FIRST_YEAR:
+        return MATCHES_PATH, STATE_PATH
+    return (os.path.join(DATA_DIR, f"matches_from{first_year}.csv"),
+            os.path.join(DATA_DIR, f"update_state_from{first_year}.json"))
 
 
 def _coverage(rows):
@@ -65,10 +69,10 @@ def _coverage(rows):
     return dict(sorted(Counter(f"{r.get('tour')}/{r.get('level') or 'main'}/{r.get('source')}" for r in rows).items()))
 
 
-def update(full=False, first_year=None, log=print, tours=TOURS, levels=LEVELS):
-    """first_year: None = wie beim letzten Lauf (update_state.json), sonst FIRST_YEAR."""
+def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEVELS):
+    """first_year vor FIRST_YEAR schreibt in eigene Dateien (history_paths), data/matches.csv bleibt unberührt."""
     t0 = time.time()
-    first_year = first_year or stored_first_year() or FIRST_YEAR
+    matches_path, state_path = history_paths(first_year)
     today = date.today()
     years = list(range(first_year, today.year + 1))
 
@@ -114,7 +118,7 @@ def update(full=False, first_year=None, log=print, tours=TOURS, levels=LEVELS):
     market_rows = [r for r in markets.load(levels, log=log) if r['tour'] in tours]
     rows, stats = build_mod.build(sack_rows, tuk_rows, espn_rows, players, market_rows, tml_rows)
     rows = [r for r in rows if (r.get('level') or 'main') in levels]  # Level aus dem Turniernamen (ESPN, Märkte)
-    write_matches(rows)
+    write_matches(rows, path=matches_path)
     last = max(r['match_date'] or r['tourney_date'] for r in rows)
     state = {
         'updated': datetime.now().isoformat(timespec='seconds'),
@@ -129,10 +133,10 @@ def update(full=False, first_year=None, log=print, tours=TOURS, levels=LEVELS):
         'by_level_source': _coverage(rows),
         **stats,
     }
-    with open(STATE_PATH, "w", encoding="utf-8") as f:
+    with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
 
-    log(f"{len(rows)} Matches gespeichert in {MATCHES_PATH} "
+    log(f"{len(rows)} Matches gespeichert in {matches_path} "
         f"(Sackmann {stats['sackmann']}, TennisMyLife {stats['tml']}, tennis-data {stats['tuk']}, "
         f"ESPN {stats['espn']}, "
         f"Duplikate {stats['duplicates']}, mit Quoten {stats['with_odds']}), letztes Match {last}, "
@@ -154,8 +158,9 @@ def update(full=False, first_year=None, log=print, tours=TOURS, levels=LEVELS):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--full", action="store_true", help="alles neu laden")
-    parser.add_argument("--first-year", type=int, default=None,
-                        help=f"erstes Jahr (Standard: wie beim letzten Lauf, sonst {FIRST_YEAR})")
+    parser.add_argument("--first-year", type=int, default=FIRST_YEAR,
+                        help=f"erstes Jahr (Standard {FIRST_YEAR}); früher: eigene Datei data/matches_from<jahr>.csv "
+                             f"für #53, data/matches.csv bleibt unberührt")
     parser.add_argument("--tours", default=",".join(TOURS), help="Kommagetrennt: atp, wta")
     parser.add_argument("--levels", default=",".join(LEVELS), help="Kommagetrennt: main, challenger, itf")
     args = parser.parse_args()

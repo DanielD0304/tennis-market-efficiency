@@ -13,7 +13,9 @@ den Datenstand, aus dem die Feature-Tabelle der Variante gebaut wird ("Rezept"):
     python -m src.evaluation.experiment --variants gbdt:history=2005 --issue 53
     python -m src.evaluation.experiment --variants gbdt:elo2=alle2015,gbdt:history=2005:elo2=h2005 --issue 53
 
-Der Experiment-Runner lädt die Rohdaten einmal ab dem frühesten Jahr, bereitet je Rezept einen eigenen Frame vor
+Die Jahre vor 2015 (update_data.FIRST_YEAR) kommen aus einer eigenen Datei (`python -m src.update_data --first-year
+2005` schreibt data/matches_from2005.csv), data/matches.csv bleibt unberührt; load_long setzt beides zusammen. Der
+Experiment-Runner lädt die Rohdaten einmal ab dem frühesten Jahr, bereitet je Rezept einen eigenen Frame vor
 (prepare_recipes) und gibt jeder Variante eine eigene SharedTable mit diesem Frame als Quelle (attach_sources).
 Basis und Varianten laufen über denselben Walk-forward (dieselben Matches ab --data-start), der Vergleich bleibt
 gepaart. Kein Blick in die Zukunft: Die Tabelle der Variante wird wie jede andere Zeile für Zeile nur aus früheren
@@ -26,6 +28,7 @@ Elo2 neu abstimmen (nur Daten vor 2020, Ergebnis als Satz in ELO2_SETS eintragen
 
 Das Standardmodell, der Live-Pfad (predict.py, config.data_years_start) und elo.ELO2_PARAMS bleiben unverändert.
 """
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -137,24 +140,107 @@ def prepare_recipes(df, recipes, data_start, columns=None):
     return out
 
 
-def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=None, log=print):
+# Schlüssel, über den load_long dasselbe Match in beiden Dateien findet (ohne Namen: die können sich ja unterscheiden)
+OVERLAP_KEY = ('tour', 'tourney_id', 'tourney_date', 'round', 'match_num')
+# Anteil der Stimmen, ab dem ein Name der langen Historie auf den Namen in data/matches.csv umgestellt wird
+# (dieselbe Schwelle wie für Kurzformen in sources/build.py)
+NAME_SHARE = 0.8
+
+
+def name_map(long_rows, base_rows, min_share=NAME_SHARE):
     """
-    Wie backtest.load_prepared, aber für mehrere Rezepte: Rohdaten einmal ab dem frühesten Jahr laden, je Rezept
-    vorbereiten. Der Rohframe ist beim Rücksprung frei (#80). Fehlen die frühen Jahre in data/matches.csv, bricht der
-    Lauf ab, statt still die Basis zu messen.
+    Namen der langen Historie -> Namen in data/matches.csv, aus den Matches, die in beiden Dateien stehen.
+
+    Die lange Historie ist ein eigener build-Lauf (update_data.history_paths) und kann einen Spieler anders schreiben
+    als die gemeinsame Datei (Alias-Gruppen und Kurzformen hängen von allen geladenen Jahren ab). Über die gemeinsamen
+    Matches (OVERLAP_KEY eindeutig auf beiden Seiten) stimmt jeder Name für den Namen, der dort in data/matches.csv
+    steht; umgestellt wird nur bei eindeutiger Mehrheit (min_share), Namen ohne gemeinsames Match bleiben.
+    """
+    from collections import Counter, defaultdict
+    key = [c for c in OVERLAP_KEY if c in long_rows.columns and c in base_rows.columns]
+    if not key:
+        return {}
+
+    def unique(df):
+        df = df[list(key) + ['winner_name', 'loser_name']].astype({c: str for c in key})
+        df = df[df['tourney_id'].str.strip().ne('') & df['tourney_id'].ne('nan')] if 'tourney_id' in key else df
+        return df.drop_duplicates(key, keep=False)
+
+    both = unique(long_rows).merge(unique(base_rows), on=key, suffixes=('_long', '_base'))
+    votes = defaultdict(Counter)
+    for side in ('winner', 'loser'):
+        for a, b in zip(both[f'{side}_name_long'], both[f'{side}_name_base']):
+            votes[a][b] += 1
+    out = {}
+    for a, c in votes.items():
+        b, n = c.most_common(1)[0]
+        if b != a and n >= min_share * sum(c.values()):
+            out[a] = b
+    return out
+
+
+def load_long(first_year, last_year, tour, refresh=False, log=print):
+    """
+    Rohdaten ab first_year. Ab update_data.FIRST_YEAR genau die Zeilen aus data/matches.csv (wie
+    load_matches(first_year=FIRST_YEAR)), davor die Zeilen der langen Historie (update_data.history_paths(first_year),
+    eigener build-Lauf, #53) mit Namen in der Schreibweise von data/matches.csv (name_map). Die gemeinsame Datei bleibt
+    so unberührt, und alle Zeilen ab FIRST_YEAR sind bitgleich zu denen der Basis.
     """
     from .data_loader import load_matches
+    from .update_data import FIRST_YEAR, history_paths
+    split = FIRST_YEAR
+    if first_year >= split:
+        df = load_matches(first_year=first_year, last_year=last_year, refresh=refresh, tour=tour)
+        have = int(tourney_year(df).min()) if len(df) else None
+        if have is None or have > first_year:
+            raise ValueError(f"data/matches.csv beginnt für {tour} erst {have}, gebraucht ab {first_year}: vorher "
+                             f"`python -m src.update_data --first-year {first_year}` laden")
+        return df
+    path = history_paths(first_year)[0]
+    hint = f"vorher `python -m src.update_data --first-year {first_year}` laden (#53, schreibt {path})"
+    if not os.path.exists(path):
+        raise ValueError(f"Keine lange Historie ab {first_year} für {tour}: {hint}")
+    base = load_matches(first_year=split, last_year=last_year, refresh=refresh, tour=tour)
+    long = load_matches(first_year=first_year, last_year=last_year, refresh=False, tour=tour, path=path)
+    year = tourney_year(long)
+    early = long[(year < split).to_numpy()].reset_index(drop=True)
+    have = int(tourney_year(early).min()) if len(early) else None
+    if have is None or have > first_year:
+        raise ValueError(f"{path} beginnt für {tour} erst {have}, gebraucht ab {first_year}: {hint}")
+    rename = name_map(long[(year >= split).to_numpy()], base)
+    del long
+    for col in ('winner_name', 'loser_name'):
+        early[col] = early[col].map(lambda n: rename.get(n, n))
+    names = set(early['winner_name']) | set(early['loser_name'])
+    known = set(base['winner_name']) | set(base['loser_name'])
+    log(f"  lange Historie {path}: {len(early)} Matches {first_year}–{split - 1}, {len(rename)} Namen auf die "
+        f"Schreibweise von data/matches.csv umgestellt, {len(names & known)} von {len(names)} Spielern auch ab {split}")
+    return pd.concat([early, base], ignore_index=True)
+
+
+def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=None, log=print):
+    """
+    Wie backtest.load_prepared, aber für mehrere Rezepte: Rohdaten einmal ab dem frühesten Jahr laden (load_long:
+    ab update_data.FIRST_YEAR data/matches.csv, davor die lange Historie aus eigener Datei), je Rezept vorbereiten. Der Rohframe
+    ist beim Rücksprung frei (#80). Fehlen die frühen Jahre, bricht der Lauf ab, statt still die Basis zu messen.
+    """
     recipes = [r.validate(data_start) for r in recipes]
     first = min([data_start] + [r.first_year(data_start) for r in recipes])
-    df = load_matches(first_year=first, last_year=last_year, refresh=refresh, tour=tour)
-    have = int(tourney_year(df).min()) if len(df) else None
-    if have is None or have > first:
-        raise ValueError(f"data/matches.csv beginnt für {tour} erst {have}, die Varianten brauchen Daten ab {first}: "
-                         f"vorher `python -m src.update_data --first-year {first}` laden (#53)")
+    df = load_long(first, last_year, tour, refresh=refresh, log=log)
     if transform is not None:
         df = transform(df)
     log(f"  Rohdaten ab {first}: {len(df)} Matches, Rezepte: {', '.join(r.tag for r in recipes) or '-'}")
     return prepare_recipes(df, recipes, data_start)
+
+
+def _long_stamp(recipe):
+    """Stand der Datei mit der langen Historie (Teil des Cache-Schlüssels der Rezepttabelle), None ohne sie."""
+    from . import cache
+    from .update_data import FIRST_YEAR, history_paths
+    if recipe.history is None or recipe.history >= FIRST_YEAR:
+        return None
+    path = history_paths(recipe.history)[0]
+    return cache.file_stamp(path) if os.path.exists(path) else None
 
 
 def attach_sources(predictors, sources, cache_key=None, log=print):
@@ -177,7 +263,8 @@ def attach_sources(predictors, sources, cache_key=None, log=print):
             raise ValueError(f"{p.name}: kein vorbereiteter Frame für {recipe.tag} (load_recipes/prepare_recipes)")
         if recipe not in tables:
             key = None if cache_key is None else {**cache_key, 'recipe': recipe.tag,
-                                                  'recipe_code': cache.code_hash(['history.py'])}
+                                                  'recipe_code': cache.code_hash(['history.py']),
+                                                  'long': _long_stamp(recipe)}
             tables[recipe] = SharedTable(cache_key=key, cache_name=f"gbdt_table_{recipe.tag}", log=log,
                                          source=sources[recipe])
         p.shared = tables[recipe]
@@ -237,8 +324,6 @@ def best_params(result):
 def main(argv=None):
     import argparse
 
-    from .data_loader import load_matches
-
     ap = argparse.ArgumentParser(description="Elo2 für #53 neu abstimmen (nur Daten vor 2020, alle Level)")
     ap.add_argument('--tour', default='atp')
     ap.add_argument('--data-start', type=int, default=2005)
@@ -249,11 +334,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.eval_to >= 2020:
         raise SystemExit("Hyperparameter nur auf Daten vor 2020 wählen (--eval-to <= 2019)")
-    df = load_matches(first_year=args.data_start, last_year=args.eval_to, refresh=args.refresh, tour=args.tour)
+    try:
+        df = load_long(args.data_start, args.eval_to, args.tour, refresh=args.refresh)
+    except ValueError as e:
+        raise SystemExit(str(e))
     have = int(tourney_year(df).min())
-    if have > args.data_start:
-        raise SystemExit(f"data/matches.csv beginnt erst {have}: vorher `python -m src.update_data --first-year "
-                         f"{args.data_start}` laden")
     print(f"{len(df)} Matches {have}–{args.eval_to}, Auswertung {args.eval_from}–{args.eval_to}")
     result = tune(df, args.eval_from, args.eval_to)
     print(result.head(15).to_string(index=False, float_format=lambda v: f"{v:.4f}"))
