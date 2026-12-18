@@ -99,6 +99,8 @@ class Elo2Params:
 # Gewählt mit `python -m src.elo` nur auf Daten vor 2020 (Daten ab 2015, Log Loss auf 2017-2019, TUNE_GRID
 # plus c = 100/125). Der Bereich um das Optimum ist flach (+-0,001 Log Loss); RET-Gewicht 0,5 vs. 1,0 und
 # der Grand-Slam-Bonus machen fast nichts aus. ATP 0,6226 (Standard c=250, s=0,4: 0,6271), WTA 0,6346 (0,6375).
+# Start bleibt 1500 für alle. Ein Start aus Level, Rang und Alter des ersten Auftritts (#50) gibt es nur als Variante
+# 'gbdt.cold' (cold_start.py, Hook Elo2.start); übernommen wird er erst nach Messung nach docs/EXPERIMENTS.md.
 ELO2_PARAMS = {
     'atp': Elo2Params(c=100.0, s=0.3, surface_weight=0.5, ret_weight=1.0, slam_k=1.0, bo5=True),
     'wta': Elo2Params(c=125.0, s=0.3, surface_weight=0.25, ret_weight=1.0, slam_k=1.0, bo5=False),
@@ -152,11 +154,16 @@ class Elo2:
             return self.params
         return self.params.get(tour) or ELO2_PARAMS.get(tour) or Elo2Params()
 
+    def start(self, tour, player):
+        """Start-Rating eines Spielers ohne Match. Hier immer par.start; cold_start.ColdElo2 setzt es aus dem Kontext (#50)."""
+        return self.p(tour).start
+
     def rating(self, tour, player, surface):
         """(Gesamt, Untergrund, Mix, Anzahl Matches) vor dem nächsten Match."""
         par = self.p(tour)
-        overall = self.overall.get((tour, player), par.start)
-        surf = self.surface.get((tour, surface, player), par.start)
+        start = self.start(tour, player)
+        overall = self.overall.get((tour, player), start)
+        surf = self.surface.get((tour, surface, player), start)
         mix = (1 - par.surface_weight) * overall + par.surface_weight * surf
         return overall, surf, mix, self.n[(tour, player)]
 
@@ -169,7 +176,8 @@ class Elo2:
         par = self.p(tour)
         mult = (par.ret_weight if retired else 1.0) * (par.slam_k if slam else 1.0)
         w, l = (tour, winner), (tour, loser)
-        ew, el = self.overall.get(w, par.start), self.overall.get(l, par.start)
+        sw0, sl0 = self.start(tour, winner), self.start(tour, loser)
+        ew, el = self.overall.get(w, sw0), self.overall.get(l, sl0)
         delta = 1 - expected(ew, el)
         self.overall[w] = ew + mult * k_538(self.n[w], par.c, par.o, par.s) * delta
         self.overall[l] = el - mult * k_538(self.n[l], par.c, par.o, par.s) * delta
@@ -177,7 +185,7 @@ class Elo2:
         self.n[l] += 1
         if surface:
             sw, sl = (tour, surface, winner), (tour, surface, loser)
-            rw, rl = self.surface.get(sw, par.start), self.surface.get(sl, par.start)
+            rw, rl = self.surface.get(sw, sw0), self.surface.get(sl, sl0)
             delta = 1 - expected(rw, rl)
             self.surface[sw] = rw + mult * k_538(self.n_surface[sw], par.c, par.o, par.s) * delta
             self.surface[sl] = rl - mult * k_538(self.n_surface[sl], par.c, par.o, par.s) * delta

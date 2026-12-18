@@ -1,7 +1,8 @@
 """
 Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.py und evaluation/experiment.py):
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox) und ein Rating aus
-früheren Marktpreisen (market, gemessen mit #49).
+früheren Marktpreisen (market, gemessen mit #49) und ein Elo2 mit Start aus dem Debüt-Kontext (cold, #50, siehe
+cold_start.py).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)): das Standard-gbdt und der Live-Pfad bleiben unverändert, bis eine
 Gruppe nach docs/EXPERIMENTS.md angenommen ist.
@@ -15,7 +16,8 @@ import math
 from collections import defaultdict, deque
 from functools import partial
 
-from .elo import expected, k_538
+from .cold_start import COLD_INPUT_COLUMNS, ColdElo2, context
+from .elo import expected, is_slam, k_538
 from .score import _set_finished
 
 STAT_WINDOW = 20             # letzte N Matches mit Aufschlag-Stats
@@ -36,16 +38,17 @@ SERVE_FEATURES = ['spw', 'rpw', 'ace_rate', 'df_rate', 'first_in', 'first_won', 
 FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_res_10', 'opp_elo_10']
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
+COLD_FEATURES = ['elo2c', 'elo2c_mix', 'elo2c_start']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
-                         'market': MARKET_FEATURES}
+                         'market': MARKET_FEATURES, 'cold': COLD_FEATURES}
 # Wahrscheinlichkeiten für A (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu 1 - p)
-GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a']}
+GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'cold': ['elo2c_prob_a']}
 
 _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
 # predictors.MODEL_COLUMNS stehen, sonst fallen sie in prepare_matches(columns=...) weg (#80)
 STAT_COLUMNS = [f'{side}_{k}' for k in _STAT_KEYS for side in ('w', 'l')]
-GROUP_INPUT_COLUMNS = STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+GROUP_INPUT_COLUMNS = STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair'] + COLD_INPUT_COLUMNS
 _NAN = float('nan')
 _stat_rows = partial(deque, maxlen=STAT_WINDOW)  # partial statt lambda: der Stand bleibt picklebar
 
@@ -194,11 +197,20 @@ class GroupState:
         self.columns = group_columns(self.groups)
         self.players = defaultdict(_Extra)  # (Tour, Name) -> Stand
         self.slope = {}                     # Tour -> [Summe x*y, Summe x*x] für Game-Anteil ~ Elo-Erwartung
+        self.cold = ColdElo2() if 'cold' in self.groups else None
 
-    def values(self, tour, a, b, date, surface, best_of):
+    def values(self, tour, a, b, date, surface, best_of, m=None):
+        """m: Match-Dict, nur für 'cold' nötig (Level, Runde, Rang und Geburtsdatum beim Debüt)."""
         xa, xb = self.players[(tour, a)], self.players[(tour, b)]
         out = []
         for g in self.groups:
+            if g == 'cold':
+                x_a, x_b = self._cold_contexts(m or {}, tour, a, b, date)
+                ca, cb, p = self.cold.values_for(tour, a, b, surface or None, best_of, x_a, x_b)
+                out.append(p)
+                for u, v in zip(ca, cb):
+                    out += [u, v, u - v]
+                continue
             if g == 'serve':
                 va, vb = _serve_values(xa, surface), _serve_values(xb, surface)
             elif g == 'form':
@@ -225,6 +237,25 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if 'cold' in self.groups:
+            x_a, x_b = self._cold_contexts(m, tour, a, b, date)
+            (w, x_w), (l, x_l) = ((a, x_a), (b, x_b)) if a_won else ((b, x_b), (a, x_a))
+            self.cold.observe_match(tour, w, l, surface or None, x_w, x_l, retired, is_slam(m))
+
+    def _cold_contexts(self, m, tour, a, b, date):
+        """
+        Debüt-Kontext (cold_start.context) für A und B, nur für Spieler ohne Match (sonst None): Level, Runde, Rang
+        und Alter, alles vor dem Match bekannt. Das Geburtsdatum hängt wie in features.py an Sieger/Verlierer.
+        """
+        from .features import age_years
+        new_a, new_b = self.cold.is_new(tour, a), self.cold.is_new(tour, b)
+        if not (new_a or new_b):
+            return None, None
+        level = m.get('level') if isinstance(m.get('level'), str) and m.get('level') else 'main'
+        a_won = int(_num(m.get('label'), 0)) == 1
+        dob_a, dob_b = (m.get('winner_dob'), m.get('loser_dob')) if a_won else (m.get('loser_dob'), m.get('winner_dob'))
+        return (context(level, m.get('round'), m.get('rank_a'), age_years(dob_a, date)) if new_a else None,
+                context(level, m.get('round'), m.get('rank_b'), age_years(dob_b, date)) if new_b else None)
 
     @staticmethod
     def _serve(m, xw, xl, surface):

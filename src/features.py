@@ -160,7 +160,7 @@ class FeatureBuilder:
     def extra_values(self, m):
         """Werte der Zusatzgruppen in der Reihenfolge von self.extra.columns (Stand vor dem Match)."""
         return self.extra.values(_text(m.get('tour')) or 'atp', m['player_a'], m['player_b'], m['date'],
-                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3)
+                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3, m=m)
 
     def row(self, m, with_extra=True):
         tour = _text(m.get('tour')) or 'atp'

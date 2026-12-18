@@ -216,6 +216,16 @@ python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
 
+**Kaltstart** (`src/cold_start.py`, #50, nur als Variante `gbdt.cold`): Ein zweites Elo2 mit denselben Parametern wie
+`ELO2_PARAMS`, in dem ein neuer Spieler nicht bei 1500 beginnt, sondern bei einem Start aus seinem ersten Auftritt:
+Level × Quali/Hauptfeld, log-Rang je Level (fehlt bei ITF oft), Alter. Die Abbildung lernt sich selbst aus früheren
+Spielern (Ridge auf das Gesamt-Elo2 nach `COLD_TARGET_MATCHES` = 20 Matches, Prior 1500, erst ab 100 Zielen je Tour),
+sieht also kein späteres Match und ist live genauso verfügbar. Spalten: `elo2c`, `elo2c_mix`, `elo2c_start`
+(a/b/diff) und `elo2c_prob_a`, neben den Standard-Elo2-Features. Ohne gelerntes Modell ist die Gruppe genau das
+Standard-Elo2 (Test). `Elo2.start(tour, spieler)` ist der Hook dafür; im Standard-Elo2 liefert er immer `par.start`.
+Elo2 gegen Elo2 mit Kaltstart je Level und Karriere-Matches, nur Daten vor 2020:
+`python -m src.cold_start --tour atp --no-refresh` (`--grid` für Ziel-Matches × Ridge).
+
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
 unten), die Vorhersagen sind bitgleich.
