@@ -21,12 +21,14 @@ einen Monatswechsel landen dadurch alle Matches im Monat des Turnierstarts.
 """
 import argparse
 import os
+import time
 
 import numpy as np
 import pandas as pd
 
 from . import betting, metrics
-from .predictors import Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches
+from .memprofile import peak_text
+from .predictors import MODEL_COLUMNS, Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches
 from .venues import VENUES
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,7 +63,8 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
     warmup: so viele Jahre vor `start` laufen schon mit (nicht im Ergebnis), damit Blend und Stack
     zu Beginn out-of-sample-Vorhersagen der Basismodelle zum Fitten haben.
     """
-    frame = matches.copy()
+    # Flache Kopie: neue p_-Spalten landen nur in frame, die Daten von matches werden nicht kopiert (#80)
+    frame = matches.copy(deep=False)
     for p in predictors:
         frame[f'p_{p.name}'] = np.nan
         if isinstance(p, STATIC):
@@ -90,9 +93,33 @@ def walk_forward(matches, predictors, start, end, freq='month', log=print, warmu
     return frame.loc[in_range, cols].reset_index(drop=True)
 
 
+TOURS = ('atp', 'wta')
+
+
+def load_prepared(tour, first_year, last_year, refresh=False, transform=None):
+    """
+    Rohdaten einer Tour laden (transform optional darauf, z.B. eine Score-Maske) und für den Walk-forward vorbereiten.
+    Der Rohframe lebt nur in dieser Funktion und ist beim Rücksprung frei (#80). Ein `del df` in einer Funktion, die
+    den Rohframe als Argument bekommt, gibt nichts frei, solange der Aufrufer ihn noch hält.
+    """
+    from ..data_loader import load_matches
+
+    df = load_matches(first_year=first_year, last_year=last_year, refresh=refresh, tour=tour)
+    if transform is not None:
+        df = transform(df)
+    return prepare_matches(df, columns=MODEL_COLUMNS)
+
+
 def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter', with_predictors=False):
+    """Walk-forward auf Rohdaten df. Hält der Aufrufer df, bleibt er während des Laufs belegt: dann run_prepared."""
+    return run_prepared(prepare_matches(df, columns=MODEL_COLUMNS), models, start, end, freq=freq, log=log,
+                        warmup=warmup, gbdt_refit=gbdt_refit, with_predictors=with_predictors)
+
+
+def run_prepared(matches, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter',
+                 with_predictors=False):
+    """Walk-forward auf vorbereiteten Matches (prepare_matches mit MODEL_COLUMNS, z.B. aus load_prepared)."""
     predictors = make_predictors(models, gbdt_refit=gbdt_refit)
-    matches = prepare_matches(df)
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
     return (predictions, names, predictors) if with_predictors else (predictions, names)
@@ -138,7 +165,7 @@ def split_by_coverage(predictions, models, min_share=0.9):
     return full, [m for m in models if m not in full]
 
 
-def _compare(predictions, models, n_boot, seed, log, title):
+def _compare(predictions, models, n_boot, seed, log, title, cluster=metrics.DEFAULT_CLUSTER):
     sample = metrics.common_sample(predictions, models)
     log(f"\n=== {title}: {len(sample)} Matches mit scharfem Marktpreis (Pinnacle, sonst Betfair Exchange) "
         f"und Vorhersage von {', '.join(models)} ===")
@@ -148,8 +175,8 @@ def _compare(predictions, models, n_boot, seed, log, title):
     log("Marktquelle: " + ", ".join(f"{k} {v}" for k, v in by_source.items()))
     log("\n--- Metriken pro Modell und Jahr (gleiche Stichprobe) ---")
     log(_fmt(metrics.metric_table(predictions, models)))
-    sig = metrics.significance_vs_market(predictions, models, n_boot=n_boot, seed=seed)
-    log("\n--- Log-Loss-Differenz gegen den Markt (negativ = besser als der Markt) ---")
+    sig = metrics.significance_vs_market(predictions, models, n_boot=n_boot, seed=seed, cluster=cluster)
+    log(f"\n--- Log-Loss-Differenz gegen den Markt (negativ = besser als der Markt, KI {_ci_label(cluster)}) ---")
     log(_fmt(sig))
     for m in models:
         if m != 'market':
@@ -157,8 +184,12 @@ def _compare(predictions, models, n_boot, seed, log, title):
     return sig
 
 
+def _ci_label(cluster):
+    return 'naiv je Match' if cluster in (None, 'none', 'match') else f'Block-Bootstrap {cluster}'
+
+
 def report(predictions, models, bet_model=None, venues=None, staking=None, n_boot=2000, seed=0, log=print,
-           predictors=None):
+           predictors=None, cluster=metrics.DEFAULT_CLUSTER):
     n_total = int((predictions['status'] != 'W/O').sum())
     has_market = predictions['market_source'].isin(metrics.SHARP_SOURCES).any()
     go = []
@@ -175,24 +206,25 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
             log(_fmt(metrics.metric_table(predictions, group, sources=None)))
             ref = 'elo2' if 'elo2' in group else group[0]
             sig = metrics.significance_vs_market(predictions, group, n_boot=n_boot, seed=seed, ref_model=ref,
-                                                 sources=None)
+                                                 sources=None, cluster=cluster)
             log(f"\n--- Log-Loss-Differenz gegen {ref} (negativ = besser als {ref}) ---")
             log(_fmt(sig))
     else:
         full, partial = split_by_coverage(predictions, models)
-        sig = _compare(predictions, full, n_boot, seed, log, "Hauptstichprobe")
+        sig = _compare(predictions, full, n_boot, seed, log, "Hauptstichprobe", cluster)
         if sig is not None:
             go += [m for m in full if m != 'market' and metrics.go_no_go(sig, m)]
         if partial:
             sig_p = _compare(predictions, full + partial, n_boot, seed, log,
-                             f"Teilstichprobe mit {', '.join(partial)}")
+                             f"Teilstichprobe mit {', '.join(partial)}", cluster)
             if sig_p is not None:
                 go += [m for m in partial if metrics.go_no_go(sig_p, m)]
         if go:
             for m in go:
                 group = full + (partial if m in partial else [])
                 log(f"\n=== {m} schlägt den Markt signifikant: Segmente (Log-Loss-Differenz gegen den Markt) ===")
-                log(_fmt(metrics.segment_table(predictions, m, group, n_boot=min(n_boot, 500), seed=seed)))
+                log(_fmt(metrics.segment_table(predictions, m, group, n_boot=min(n_boot, 500), seed=seed,
+                                               cluster=cluster)))
         else:
             log("\nKein Modell senkt den Log Loss des Markts signifikant (alle NO-GO).")
 
@@ -223,7 +255,6 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
 
 def main(argv=None):
     from ..config import default_config
-    from ..data_loader import load_matches
 
     ap = argparse.ArgumentParser(description="Walk-forward-Backtest gegen den Markt")
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
@@ -243,6 +274,9 @@ def main(argv=None):
     ap.add_argument('--kelly-cap', type=float, default=0.02)
     ap.add_argument('--bootstrap', type=int, default=2000)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--cluster', default=metrics.DEFAULT_CLUSTER, choices=[*metrics.CLUSTERS, 'none'],
+                    help="Cluster für Bootstrap-KI und DM-Test (#85): tourney_week (Standard), player_week oder none "
+                         "(jedes Match einzeln, wie vor #85)")
     ap.add_argument('--out', default=PREDICTIONS_PATH)
     ap.add_argument('--tour', default='all', help="atp | wta | all (jede Tour getrennt)")
     ap.add_argument('--level', default='main', help="main | challenger | itf | all (kommagetrennt), filtert die "
@@ -250,26 +284,30 @@ def main(argv=None):
     ap.add_argument('--no-refresh', action='store_true', help="data/matches.csv nicht aktualisieren")
     args = ap.parse_args(argv)
 
-    df = load_matches(first_year=min(args.data_start, args.start), last_year=args.end, refresh=not args.no_refresh)
-    tours = sorted(df['tour'].unique()) if args.tour == 'all' else [args.tour]
+    # Je Tour laden und vorbereiten, der Rohframe ist vor dem Walk-forward frei (#80)
+    tours = list(TOURS) if args.tour == 'all' else [args.tour]
     staking = betting.Kelly(args.kelly, args.kelly_cap) if args.kelly else betting.Flat()
     venues = [VENUES[v.strip()] for v in args.venues.split(',') if v.strip()]
     results = []
-    for tour in tours:
+    for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {'#' * 20}")
-        predictions, names, predictors = run(df[df['tour'] == tour], args.models.split(','), args.start, args.end,
-                                             freq=args.freq, warmup=args.warmup,
-                                             gbdt_refit=args.gbdt_refit, with_predictors=True)
+        matches = load_prepared(tour, min(args.data_start, args.start), args.end,
+                                refresh=not args.no_refresh and i == 0)
+        predictions, names, predictors = run_prepared(matches, args.models.split(','), args.start, args.end,
+                                                      freq=args.freq, warmup=args.warmup,
+                                                      gbdt_refit=args.gbdt_refit, with_predictors=True)
+        del matches
         variants = [n for n in names if n != 'gbdt' and n.split('.')[0].split(':')[0] == 'gbdt']
         if variants and 'gbdt' in names:
             print("\n=== gbdt-Varianten gegen gbdt (alle Level, negativ = besser als gbdt) ===")
             print(_fmt(metrics.compare_to_base(predictions, ['gbdt'] + variants, n_boot=args.bootstrap,
-                                               seed=args.seed)))
+                                               seed=args.seed, cluster=args.cluster)))
         predictions = filter_levels(predictions, args.level.split(','))
         print(f"Ausgewertet: Level {args.level}, {len(predictions)} Matches")
         report(predictions, names, bet_model=args.bet_model, venues=venues, staking=staking,
-               n_boot=args.bootstrap, seed=args.seed, predictors=predictors)
+               n_boot=args.bootstrap, seed=args.seed, predictors=predictors, cluster=args.cluster)
         results.append(predictions)
+        print(f"Laufzeit bis hier: {time.process_time() / 60:.1f} CPU-Minuten{peak_text()}")
     predictions = pd.concat(results, ignore_index=True)
     print(f"Vorhersagen gespeichert: {save(predictions, args.out)} ({len(predictions)} Matches)")
 

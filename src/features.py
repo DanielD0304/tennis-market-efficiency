@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .elo import is_retired
-from .feature_groups import GroupState
+from .feature_groups import GROUP_INPUT_COLUMNS, GroupState
 from .score import parse_score
 
 # Fehlt die Spielzeit (tennis-data, ESPN), wird sie für die Müdigkeit aus den Games geschätzt
@@ -217,26 +217,56 @@ class FeatureBuilder:
 
 
 FEATURE_COLUMNS = MATCH_FEATURES + [f'{f}_{x}' for f in PLAYER_FEATURES for x in ('a', 'b', 'diff')]
+# Spalten von prepare_matches, die FeatureBuilder.row und update lesen
+INPUT_COLUMNS = list(dict.fromkeys(KEY_COLUMNS + [
+    'surface', 'tourney_ioc', 'best_of', 'court', 'score', 'minutes', 'elo_a', 'elo_b', 'rank_a', 'rank_b',
+    'winner_dob', 'loser_dob', 'winner_hand', 'loser_hand', 'winner_ioc', 'loser_ioc']))
+
+
+def fill_features(matches, builder, out, extra_at=None):
+    """
+    Schreibt die FEATURE_COLUMNS je Match in die ersten Spalten von out (vorab angelegt, eine Zeile pro Match
+    in der Reihenfolge von matches). Liest nur INPUT_COLUMNS als Spalten-Arrays statt to_dict('records') über alle
+    Spalten. Erst die Zeile aus dem Stand VOR dem Match, dann fließt das Ergebnis ein.
+    Hat der builder Zusatzgruppen (feature_groups.py), stehen ihre Spalten ab extra_at (Standard: direkt hinter den
+    FEATURE_COLUMNS); dafür liest er zusätzlich GROUP_INPUT_COLUMNS.
+    """
+    from .data_loader import records
+    extra = getattr(builder, 'extra', None)
+    n = len(FEATURE_COLUMNS)
+    columns = INPUT_COLUMNS
+    if extra is not None:
+        columns = list(dict.fromkeys(INPUT_COLUMNS + GROUP_INPUT_COLUMNS))
+        lo = n if extra_at is None else extra_at
+        hi = lo + len(extra.columns)
+    for i, m in enumerate(records(matches, columns)):
+        row = builder.row(m, with_extra=False)  # erst die Zeile aus dem Stand VOR dem Match ...
+        out[i, :n] = [row[c] for c in FEATURE_COLUMNS]
+        if extra is not None:
+            out[i, lo:hi] = builder.extra_values(m)
+        builder.update(m)                       # ... dann fließt das Ergebnis ein
+    return out
+
+
+def table_frame(matches, values, columns):
+    """KEY_COLUMNS aus matches plus die Feature-Matrix values (ein Block, ohne Kopie) als DataFrame."""
+    table = pd.DataFrame(values, columns=columns, copy=False)
+    for i, c in enumerate(KEY_COLUMNS):
+        table.insert(i, c, matches[c].to_numpy() if c in matches.columns else None)
+    return table
 
 
 def feature_table(matches, builder=None, groups=()):
     """
     matches: Ausgabe von evaluation.predictors.prepare_matches (A/B-Sicht, mit elo_a/elo_b).
-    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES,
+    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES (float64 wie vor #80;
+    float32 würde die LightGBM-Bins verschieben),
     in der Reihenfolge von matches (die schon chronologisch ist). builder: FeatureBuilder, der danach
     den Stand nach dem letzten Match hält (für Live-Vorhersagen). groups: Zusatzgruppen (feature_groups.py),
-    ihre Spalten stehen als float32 hinter den Standard-Features (nur ohne eigenen builder nötig).
+    ihre Spalten stehen hinter den Standard-Features (nur ohne eigenen builder nötig).
     """
     builder = builder if builder is not None else FeatureBuilder(groups)
     extra = getattr(builder, 'extra', None)
-    values = np.empty((len(matches), len(extra.columns)), dtype=np.float32) if extra is not None else None
-    rows = []
-    for i, m in enumerate(matches.to_dict('records')):
-        rows.append(builder.row(m, with_extra=False))  # erst die Zeile aus dem Stand VOR dem Match ...
-        if extra is not None:
-            values[i] = builder.extra_values(m)
-        builder.update(m)                               # ... dann fließt das Ergebnis ein
-    table = pd.DataFrame(rows, columns=KEY_COLUMNS + FEATURE_COLUMNS)
-    if extra is not None:
-        table = pd.concat([table, pd.DataFrame(values, columns=extra.columns)], axis=1)
-    return table
+    columns = FEATURE_COLUMNS + (extra.columns if extra is not None else [])
+    values = fill_features(matches, builder, np.empty((len(matches), len(columns)), np.float64))
+    return table_frame(matches, values, columns)

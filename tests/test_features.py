@@ -154,7 +154,7 @@ def test_groups_leave_base_features_unchanged(raw_stats):
     base, full = _features(raw_stats), _group_features(raw_stats)
     pd.testing.assert_frame_equal(full[base.columns], base)
     assert list(full.columns) == list(base.columns) + group_columns(GROUPS)
-    assert full[group_columns(GROUPS)].dtypes.eq(np.float32).all()
+    assert full[group_columns(GROUPS)].dtypes.eq(np.float64).all()  # wie die Basis, keine stille Rundung (#80)
 
 
 def test_groups_truncation_does_not_change_features(raw_stats):
@@ -236,3 +236,15 @@ def test_builder_row_matches_table(raw_stats):
 def test_unknown_group_rejected():
     with pytest.raises(ValueError):
         FeatureBuilder(['nope'])
+
+
+def test_gbdt_table_groups_on_slim_matches(raw_stats):
+    """Backtest und Runner laden mit MODEL_COLUMNS (#80): die Stat-Spalten müssen dabei bleiben, sonst ist serve leer."""
+    from src.evaluation.predictors import MODEL_COLUMNS
+    from src.models.gbdt import FEATURES, gbdt_table
+    slim = prepare_matches(raw_stats, columns=MODEL_COLUMNS)
+    t = gbdt_table(slim, groups=GROUPS)
+    assert list(t.columns[-len(group_columns(GROUPS)):]) == group_columns(GROUPS)
+    assert t['spw_a'].notna().any() and t['form_res_10_a'].notna().any() and t['mkt_prob_a'].notna().any()
+    base = gbdt_table(slim)
+    pd.testing.assert_frame_equal(t[FEATURES], base[FEATURES])
