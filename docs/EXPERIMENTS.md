@@ -27,6 +27,13 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
    sollen.
 2. **Variante bauen**, ohne das Standardmodell zu ändern: `gbdt.<gruppe>` für Zusatz-Features
    (`src/feature_groups.py`, die Gruppen kommen mit #47), `gbdt:<key>=<wert>` für Einstellungen.
+
+**Bedeutungswechsel seit #47 (18.12.2026).** Die Basis `gbdt` ist das Standardmodell der Tour mit den Gruppen aus
+`feature_groups.DEFAULT_GROUPS` (ATP und WTA `serve` + `elox`, Punkt 5 offen, `ROADMAP.md`). Gruppen im Variantennamen
+kommen dazu: `gbdt.form` ist heute `serve` + `elox` + `form`, `gbdt.serve.elox` ist dasselbe Modell wie `gbdt`.
+`gbdt.plain` ist das Modell vor #47, `gbdt.plain.serve` das frühere `gbdt.serve`. Die Log-Zeilen bis einschließlich
+18.12.2026 sind gegen `gbdt` ohne Gruppen gemessen; welche Basis eine Zeile hat, steht in der Spalte `basis` der
+Log-CSV (in der Tabelle unten als „Basis …“ in der Spalte „Fenster, Refit“).
 3. **Vorlauf** mit jährlichem Refit (`--gbdt-refit year`), um grobe Fehler billig zu finden.
 4. **Messung** mit quartalsweisem Refit auf dem Dev-Fenster, beide Touren, Variante gegen Basis auf derselben
    Stichprobe (gepaarter Block-Bootstrap über Turnier × Woche, seit #85).
@@ -36,10 +43,11 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
 ### Befehl (#37)
 
 ```bash
-python -m src.evaluation.experiment --variants gbdt.serve,gbdt.serve.form --issue 47            # Messung, beide Touren
-python -m src.evaluation.experiment --tour atp --variants gbdt.serve --issue 47 --gbdt-refit year  # Vorlauf
+python -m src.evaluation.experiment --variants gbdt.form,gbdt.plain --issue 47                   # Messung, beide Touren
+python -m src.evaluation.experiment --tour atp --variants gbdt.form --issue 47 --gbdt-refit year  # Vorlauf
 python -m src.evaluation.experiment --variants gbdt:num_leaves=31 --params max_bin=63 --issue 52  # Einstellungen
 python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
+python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47
 ```
 
 - Rechnet je Tour einen Walk-forward über das Dev-Fenster mit `market`, `gbdt` und den Varianten, druckt die Tabelle
@@ -57,8 +65,11 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
 - `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
 - `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).
+  `--mask-stats` macht dasselbe mit den Aufschlag-Stats (`w_`/`l_`-Spalten, #47) und trifft bei gleichem Anteil
+  dieselben Matches. Beides dient Punkt 5 der Annahmeregel: Fehlt ein Eingang live zum Teil, wird die Gruppe mit
+  diesem Anteil maskiert gemessen.
 - Die Feature-Tabelle liegt im Cache (`data/cache/gbdt_table.pkl`, Schlüssel: Stempel von `data/matches.csv`, Hash des
-  Codes, der sie baut, Tour, Jahre, Gruppen, Maske). Ein zweites Experiment auf demselben Stand baut sie nicht neu.
+  Codes, der sie baut, Tour, Jahre, Gruppen, Masken). Ein zweites Experiment auf demselben Stand baut sie nicht neu.
   Die Daten werden nur mit `--refresh` aktualisiert.
 - Fenster und Rauschgrenze stehen als `DEV`, `HOLDOUT` und `NOISE_LL` nur in `src/evaluation/experiment.py`.
 
@@ -155,8 +166,16 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 <!-- experiment-log:start -->
 | Datum | Issue | Commit | Tour | Variante | Fenster, Refit | n (Haupttour) | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung | CPU |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
-| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.serve` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0001 | −0,0014 | −0,0023 | [−0,0024, −0,0004] | 13/16 | Vorlauf: verworfen (3: itf signifikant schlechter (+0.0010)) | 224 min |
-| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.form` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0008 | +0,0002 | −0,0001 | [−0,0006, +0,0011] | 6/16 | Vorlauf: verworfen (1: Haupttour +0.0002, KI [-0.0006, +0.0011]; 2: Quartale besser 6/16; 4: +0.0002 liegt nicht über der Rauschgrenze 0.0005) | 224 min |
-| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.elox` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0035 | −0,0013 | −0,0016 | [−0,0025, −0,0002] | 13/16 | Vorlauf: angenommen, wenn live verfügbar (Punkt 5) | 224 min |
+| 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed, Basis gbdt ohne Gruppen | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.serve` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0001 | −0,0014 | −0,0023 | [−0,0024, −0,0004] | 13/16 | Vorlauf: verworfen (3: itf signifikant schlechter (+0.0010)) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.form` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0008 | +0,0002 | −0,0001 | [−0,0006, +0,0011] | 6/16 | Vorlauf: verworfen (1: Haupttour +0.0002, KI [-0.0006, +0.0011]; 2: Quartale besser 6/16; 4: +0.0002 liegt nicht über der Rauschgrenze 0.0005) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.elox` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0035 | −0,0013 | −0,0016 | [−0,0025, −0,0002] | 13/16 | Vorlauf: angenommen, wenn live verfügbar (Punkt 5) | 224 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.serve` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0003 | −0,0017 | −0,0023 | [−0,0027, −0,0008] | 11/16 | verworfen (3: itf signifikant schlechter (+0.0007)) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.form` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0009 | −0,0002 | −0,0006 | [−0,0011, +0,0008] | 8/16 | verworfen (1: Haupttour -0.0002, KI [-0.0011, +0.0008]; 2: Quartale besser 8/16; 4: -0.0002 liegt nicht über der Rauschgrenze 0.0005) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0035 | −0,0018 | −0,0019 | [−0,0029, −0,0006] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.serve.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0033 | −0,0024 | −0,0028 | [−0,0039, −0,0011] | 13/16 | angenommen, wenn live verfügbar (Punkt 5) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.serve` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0001 | −0,0020 | −0,0024 | [−0,0032, −0,0008] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.form` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0042 | −0,0011 | −0,0022 | [−0,0029, +0,0005] | 9/16 | verworfen (1: Haupttour -0.0011, KI [-0.0029, +0.0005]; 2: Quartale besser 9/16) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0081 | −0,0026 | −0,0043 | [−0,0042, −0,0011] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.serve.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0080 | −0,0031 | −0,0052 | [−0,0049, −0,0015] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
 <!-- experiment-log:end -->

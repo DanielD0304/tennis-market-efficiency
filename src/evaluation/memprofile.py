@@ -132,7 +132,7 @@ def profile(tour, start, end, refit='year', warmup=1, data_start=None, full=Fals
         del df
     log(f"  {len(matches)} Matches, {matches.shape[1]} Spalten, "
         f"{matches.memory_usage(deep=True).sum() / MB:.0f} MB im Frame")
-    predictors = make_predictors(['market', 'gbdt'], gbdt_refit=refit)
+    predictors = make_predictors(['market', 'gbdt'], gbdt_refit=refit, tour=tour)
     gbdt = next(p for p in predictors if isinstance(p, GBDTPredictor))
     with meter.step('Feature-Tabelle'):
         gbdt.prepare(matches)

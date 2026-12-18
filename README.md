@@ -28,6 +28,9 @@ Walk-forward backtest 2020–2026, ATP main tour with a sharp price (16,494 matc
 gbdt stays significantly behind the market in every single year. The stack lands exactly on the market:
 the model adds nothing the closing price does not already know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026
 with the current pipeline; gap per year with confidence intervals, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
+These numbers are for `gbdt` before #47, without feature groups. Since 18 Dec 2026 `gbdt` adds feature groups per tour
+(provisional); the old model is now called `gbdt.plain`, so reproduce the table with
+`--models market,rank,elo,elo2,gbdt.plain,stack_elo2+gbdt.plain`.
 
 Timing backtest on Polymarket/Kalshi (venue × level × entry time × model, after fees and spread, Holm-corrected,
 robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidates, 11 with too few bets and

@@ -3,6 +3,12 @@
 Stand der Modelle gegen den Markt, gemessen mit der aktuellen Pipeline. Zahlen in README und Doku kommen von hier.
 Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), Ziele in [`ROADMAP.md`](ROADMAP.md).
 
+**`gbdt` in dieser Datei ist das Modell vor #47** (ohne Feature-Gruppen). Seit dem 18.12.2026 nutzt `gbdt` je Tour
+Feature-Gruppen (ATP und WTA `serve` + `elox`, `feature_groups.DEFAULT_GROUPS`, Punkt 5 offen, siehe `ROADMAP.md`);
+das alte Modell heißt jetzt `gbdt.plain`. Wer die Zahlen unten nachrechnet, setzt in den Befehlen `gbdt.plain` statt
+`gbdt` und für den Stack `stack_elo2+gbdt.plain` statt `stack`. Eine neue Baseline mit dem Standardmodell nach #47
+steht aus.
+
 ## Stand
 
 | | |
@@ -10,7 +16,7 @@ Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), Ziele in [`ROADM
 | Gemessen | ATP: 21./22.11.2026, WTA: offen (siehe unten) |
 | Code | `main` nach PR #72 (Namensabgleich, #40) und PR #77 (Reihenfolge der Runden, #76) |
 | Daten | Rohdaten vom 15.11.2026 (`data/raw`, Markt-Historie `data/odds/history`), mit diesem Code gebaut: 674.099 Matches, letztes Match 15.11.2026 |
-| Befehl | `python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,stack --level all --no-refresh` |
+| Befehl | `python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,stack --level all --no-refresh` (am 21./22.11.2026; heute nachzurechnen mit `--models market,rank,elo,elo2,gbdt.plain,stack_elo2+gbdt.plain`, siehe oben) |
 | Verfahren | Walk-forward, Fenster je Monat, gbdt neu gefittet je Quartal, Warm-up ein Jahr. Elo, Features und Fits über alle Level der Tour |
 
 ## ATP: Haupttour mit scharfem Preis

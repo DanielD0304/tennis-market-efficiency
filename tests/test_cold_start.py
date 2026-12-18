@@ -221,6 +221,12 @@ def test_cold_group_on_slim_matches(raw, learn_fast):
     pd.testing.assert_frame_equal(slim[FEATURES], gbdt_table(prepare_matches(raw, columns=MODEL_COLUMNS))[FEATURES])
     assert parse_variant('gbdt.cold')[0] == ('cold',)
     assert parse_variant('gbdt.elox.cold')[0] == ('elox', 'cold')
+    # Seit #47 (18.12.2026) liegt 'gbdt.cold' auf dem Standardmodell der Tour, 'gbdt.plain.cold' ohne Standardgruppen
+    from src.feature_groups import default_groups
+    from src.models.gbdt import variant_groups
+    for tour in ('atp', 'wta'):
+        assert set(variant_groups('gbdt.cold', tour)) == set(default_groups(tour)) | {'cold'}
+        assert variant_groups('gbdt.plain.cold', tour) == ('cold',)
 
 
 def test_cold_elo2_class_reads_only():

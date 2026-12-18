@@ -15,11 +15,18 @@ Training:
   - Im Walk-forward wird nur pro refit-Periode (Quartal oder Jahr) neu gefittet, immer nur auf Matches
     vor dem Testfenster.
 
+Standardmodell (#47): FEATURES plus die Feature-Gruppen der Tour aus feature_groups.DEFAULT_GROUPS (ATP und WTA
+serve + elox). Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
+Matches (predictors.tour_of), ohne Tour (tour=None, z.B. in Tests mit GBDTPredictor direkt) gibt es keine Gruppen.
+
 Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
-'gbdt:seed=1' oder 'gbdt.serve:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, #47),
+'gbdt:seed=1' oder 'gbdt.form:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, #47) und kommen zu
+den Standardgruppen der Tour hinzu: 'gbdt.form' ist serve + elox + form, 'gbdt.elox' ist dasselbe Modell wie
+'gbdt'. Die Pseudo-Gruppe 'plain' lässt die Standardgruppen weg: 'gbdt.plain' ist das Modell vor #47 (nur FEATURES),
+'gbdt.plain.serve' entspricht dem früheren 'gbdt.serve' (so lassen sich die Log-Zeilen vom 18.12.2026 nachrechnen).
 key=wert setzt ein Feld von GBDTParams (unbekannte Schlüssel landen in GBDTParams.extra und gehen an LightGBM) oder
-einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable), die über
-src/cache.py zwischen Läufen gespeichert werden kann. Das Standardmodell 'gbdt' ändert sich dadurch nicht.
+einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable) mit den Spalten
+aller Gruppen, die über src/cache.py zwischen Läufen gespeichert werden kann (die Gruppen stehen im Schlüssel).
 
     python -m src.models.gbdt --tour atp    # Live-Modell auf allen Daten -> models/gbdt_atp.pkl
 """
@@ -32,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
-from ..feature_groups import group_columns, normalize_groups
+from ..feature_groups import DEFAULT_GROUPS, default_groups, group_columns, normalize_groups  # noqa: F401
 from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
@@ -99,16 +106,33 @@ def parse_overrides(items):
     return out
 
 
+# Pseudo-Gruppe im Variantennamen: ohne die Standardgruppen der Tour ('gbdt.plain' = Modell vor #47)
+PLAIN = 'plain'
+
+
 def parse_variant(name):
     """
     'gbdt' -> ((), {}), 'gbdt.serve.form:seed=1' -> (('serve', 'form'), {'seed': 1}); None, wenn der Name kein gbdt-Modell
-    ist. Unbekannte Gruppen lösen ValueError aus.
+    ist. Unbekannte Gruppen lösen ValueError aus. Die Gruppen sind die im Namen, ohne 'plain' und ohne die Standardgruppen
+    der Tour (die ergänzt variant_groups).
     """
     head, *settings = name.split(':')
     model, *groups = head.split('.')
     if model != 'gbdt':
         return None
-    return normalize_groups(groups), parse_overrides(settings)
+    return normalize_groups([g for g in groups if g != PLAIN]), parse_overrides(settings)
+
+
+def variant_groups(name, tour=None):
+    """
+    Gruppen, die das Modell 'name' auf der Tour tatsächlich nutzt: Standardgruppen der Tour plus die im Namen, mit 'plain'
+    nur die im Namen. variant_groups('gbdt.form', 'atp') -> ('form', 'elox'), variant_groups('gbdt.plain', 'atp') -> ().
+    """
+    parsed = parse_variant(name)
+    if parsed is None:
+        raise ValueError(f"{name} ist keine gbdt-Variante")
+    plain = PLAIN in name.split(':')[0].split('.')[1:]
+    return normalize_groups((() if plain else default_groups(tour)) + parsed[0])
 
 
 def split_overrides(overrides):
@@ -300,6 +324,9 @@ class GBDTModel:
         self.calibrator = make_calibrator(calibration)
         self.best_iteration = None
         self.n_rows = 0  # Matches, auf denen die Bäume gefittet sind (ohne Spiegelung)
+        # Feature-Gruppen (feature_groups.py), mit denen train_live das Modell gebaut hat; None = unbekannt (Datei
+        # von vor #47 oder Modell nicht aus train_live)
+        self.groups = None
 
     @property
     def booster(self):
@@ -418,7 +445,7 @@ class GBDTModel:
                          'calibration': self.calibration, 'features': self.features,
                          'params': asdict(self.params), 'best_iteration': self.best_iteration,
                          'refit_all': self.refit_all, 'half_life_years': self.half_life_years,
-                         'n_seeds': self.n_seeds}, f)
+                         'n_seeds': self.n_seeds, 'groups': self.groups}, f)
 
     @classmethod
     def load(cls, path):
@@ -430,6 +457,7 @@ class GBDTModel:
         # Ältere Dateien kennen nur ein Modell ('booster')
         m.boosters = [lgb.Booster(model_str=b) for b in d.get('boosters') or [d['booster']]]
         m.calibrator, m.best_iteration = d['calibrator'], d['best_iteration']
+        m.groups = tuple(d['groups']) if d.get('groups') is not None else None  # fehlt in Dateien von vor #47
         return m
 
 
@@ -463,7 +491,8 @@ class GBDTPredictor(Predictor):
     Walk-forward-Adapter. prepare(matches) baut die Feature-Tabelle einmal für alle Matches (jede Zeile
     nur aus Matches davor), fit(history) merkt sich die Historie, gefittet wird beim ersten Fenster
     einer neuen refit-Periode (refit = 'month' | 'quarter' | 'year').
-    name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt.
+    name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt. groups sind
+    hier alle Gruppen des Modells (die Standardgruppen der Tour ergänzt make_gbdt, nicht der Konstruktor).
     """
     name = "gbdt"
 
@@ -537,25 +566,33 @@ class GBDTPredictor(Predictor):
         return pd.concat([f['importance'] for f in self.fits], axis=1).mean(axis=1).sort_values(ascending=False)
 
 
-def make_gbdt(name, refit='quarter', shared=None, overrides=None):
+def make_gbdt(name, refit='quarter', shared=None, overrides=None, tour=None):
     """
-    GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.serve:seed=1'). overrides: Einstellungen für alle Varianten
-    (--params im Experiment-Runner), die Einstellungen im Namen gehen vor. Das Basismodell 'gbdt' bleibt unverändert.
+    GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.form:seed=1') auf einer Tour (Gruppen siehe variant_groups).
+    overrides: Einstellungen für alle Varianten (--params im Experiment-Runner), die Einstellungen im Namen gehen vor.
+    Das Basismodell 'gbdt' bekommt keine overrides: es ist das Standardmodell der Tour.
     """
-    groups, own = parse_variant(name)
+    _, own = parse_variant(name)
     settings = {**(overrides or {}), **own} if name != 'gbdt' else {}
     _, _, predictor = split_overrides(settings)
-    return GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=groups, shared=shared,
-                         **predictor)
+    return GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=variant_groups(name, tour),
+                         shared=shared, **predictor)
 
 
 def train_live(matches, params=None, calibration='platt', val_months=12, refit_all=True, half_life_years=None,
-               n_seeds=1):
-    """Live-Modell auf allen gespielten Matches (Ausgabe von prepare_matches)."""
-    table = gbdt_table(matches)
+               n_seeds=1, groups=None):
+    """
+    Live-Modell auf allen gespielten Matches (Ausgabe von prepare_matches, eine Tour). groups: Feature-Gruppen, Standard
+    (None) die der Tour aus DEFAULT_GROUPS. Das Modell merkt sich seine Gruppen (GBDTModel.groups), predict.py prüft sie.
+    """
+    from ..evaluation.predictors import tour_of
+    groups = default_groups(tour_of(matches)) if groups is None else normalize_groups(groups)
+    table = gbdt_table(matches, groups=groups)
     rows = table[playable(matches).to_numpy()]
-    return fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months, refit_all,
-                          half_life_years, n_seeds)
+    model = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months,
+                           refit_all, half_life_years, n_seeds, features=FEATURES + group_columns(groups))
+    model.groups = groups
+    return model
 
 
 def main(argv=None):
@@ -577,11 +614,13 @@ def main(argv=None):
     ap.add_argument('--no-refresh', action='store_true')
     args = ap.parse_args(argv)
     df = load_matches(first_year=default_config.data_years_start, refresh=not args.no_refresh, tour=args.tour)
+    groups = default_groups(args.tour)
     model = train_live(prepare_matches(df, columns=MODEL_COLUMNS), calibration=args.calibration, val_months=args.val_months,
-                       refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds)
+                       refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds,
+                       groups=groups)
     path = model_path(args.tour)
     model.save(path)
-    print(f"Gespeichert: {path} (beste Runde {model.best_iteration})")
+    print(f"Gespeichert: {path} (beste Runde {model.best_iteration}, Gruppen {', '.join(groups) or 'keine'})")
     print(model.importance().sort_values(ascending=False).head(20).to_string(float_format=lambda v: f"{v:.3f}"))
 
 
