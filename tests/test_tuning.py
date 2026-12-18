@@ -150,8 +150,24 @@ def test_parts_cover_all():
     assert search.parse_part('') == (1, 1) and search.parse_part('2/4') == (2, 4)
     with pytest.raises(ValueError):
         search.parse_part('5/4')
-    args = search.parse_args(['--part', '2/4'])
+    args = search.parse_args(['--part', '2/4', '--prefix', 'gbdt'])
     assert args.part_k_n == (2, 4) and len(args.variant_list) == 40
+
+
+def test_search_needs_explicit_prefix(monkeypatch, capsys):
+    """#52: Die Wahl läuft erst nach #47/#48 auf dem angenommenen Modell; ohne --prefix bricht sie vor dem Laden ab."""
+    def no_data(*a, **k):
+        raise AssertionError("Daten dürfen ohne --prefix nicht geladen werden")
+
+    monkeypatch.setattr(search, 'load_prepared', no_data)
+    for argv in (['--tour', 'atp', '--part', '1/4'], []):
+        with pytest.raises(SystemExit):
+            search.main(argv)
+        assert '#47' in capsys.readouterr().err
+    assert search.parse_args(['--list']).prefix == 'gbdt'
+    assert search.parse_args(['--rank']).prefix == 'gbdt'
+    args = search.parse_args(['--prefix', 'gbdt.serve.form'])
+    assert all(v.startswith('gbdt.serve.form:') for v in args.variant_list)
 
 
 def test_rank_and_spread():

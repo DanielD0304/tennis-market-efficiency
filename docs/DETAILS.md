@@ -223,9 +223,16 @@ Training und Early Stopping, nicht für den Kalibrator) und Monotonie-Constraint
 verschachtelt mit `src/evaluation/search.py` auf 2021–2022, bestätigt mit dem Runner auf 2023–2024
 (`--window verify`). Standardmodell und Live-Modell nutzen nichts davon.
 
+Reihenfolge nach dem Issue: Die Suche läuft erst, wenn die Feature-Issues #47 und #48 entschieden sind, und dann auf dem
+angenommenen Modell. Deshalb verlangt die Wahl `--prefix` (ohne bricht sie vor dem Laden der Daten ab). Bis dahin laufen
+nur die Einzelexperimente aus den Punkten 3 und 4 mit dem Runner auf dem Dev-Fenster.
+
 ```bash
-python -m src.evaluation.search --list
-python -m src.evaluation.search --tour atp --part 1/4      # ... bis 4/4, dann --tour wta
+# jetzt schon: Level-Gewichte und Monotonie
+python -m src.evaluation.experiment --variants gbdt:main_weight=2,gbdt:main_weight=4,gbdt:monotone=1 --issue 52
+# erst nach #47 und #48, mit dem angenommenen Modell als Präfix (gbdt, wenn keine Gruppe angenommen wurde)
+python -m src.evaluation.search --list --prefix gbdt.serve.form
+python -m src.evaluation.search --tour atp --part 1/4 --prefix gbdt.serve.form   # ... bis 4/4, dann --tour wta
 python -m src.evaluation.search --rank
 ```
 

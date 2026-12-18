@@ -13,8 +13,11 @@ Log geht:
 
     python -m src.evaluation.experiment --window verify --tour atp --variants <top 5> --issue 52
 
-Mit --prefix gbdt.serve (o.ä.) sucht man auf einem Modell mit angenommenen Feature-Gruppen; die Basis im Vergleich bleibt
-dann aber 'gbdt' ohne Gruppen.
+Reihenfolge nach #52: erst suchen, wenn die Feature-Issues (#47, #48) entschieden sind, weil sich das Optimum mit den
+Features verschiebt. Deshalb verlangt die Wahl --prefix mit dem dann angenommenen Modell (z.B. gbdt.serve.form, oder
+gbdt, wenn keine Gruppe angenommen wurde); ohne --prefix bricht sie ab, bevor Daten geladen werden. --list und --rank
+gehen ohne. Bis dahin laufen nur die Einzelexperimente aus Punkt 3 und 4 (tuning.LEVEL_VARIANTS, MONOTONE_VARIANTS) mit
+dem Runner auf dem Dev-Fenster. Die Basis im Vergleich bleibt 'gbdt' ohne Gruppen.
 """
 import argparse
 import os
@@ -30,6 +33,11 @@ from .memprofile import peak_text
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_PATH = os.path.join(REPO_ROOT, 'data', 'eval', 'search_52.csv')
 TOP = 5
+DEFAULT_PREFIX = 'gbdt'
+PREFIX_REQUIRED = ("Die Suche (#52) läuft erst nach den Feature-Issues #47 und #48, weil sich das Optimum mit den "
+                   "Features verschiebt. --prefix mit dem dann angenommenen Modell angeben (z.B. gbdt.serve.form, oder "
+                   "gbdt, wenn keine Gruppe angenommen wurde). Bis dahin nur tuning.LEVEL_VARIANTS und "
+                   "MONOTONE_VARIANTS mit dem Experiment-Runner messen.")
 RESULT_COLUMNS = ['tour', 'variante', 'fenster', 'refit', 'n_main', 'dll_alle', 'dll_main', 'dll_main_scharf',
                   'ki_low', 'ki_high', 'quartale', 'dll_challenger', 'dll_itf']
 
@@ -110,7 +118,9 @@ def parse_args(argv=None):
     ap.add_argument('--tour', default='all', help="atp | wta | all")
     ap.add_argument('--n', type=int, default=MAX_CONFIGS, help=f"Konfigurationen (höchstens {MAX_CONFIGS})")
     ap.add_argument('--seed', type=int, default=SEARCH_SEED, help="Seed der Stichprobe (fest, damit Teile passen)")
-    ap.add_argument('--prefix', default='gbdt', help="Modell, auf dem gesucht wird, z.B. gbdt.serve")
+    ap.add_argument('--prefix', default=None,
+                    help="Modell, auf dem gesucht wird, z.B. gbdt.serve.form; Pflicht für die Wahl (erst nach #47/#48), "
+                         f"für --list und --rank Standard {DEFAULT_PREFIX}")
     ap.add_argument('--part', default='', metavar='K/N', help="Nur Teil K von N der Konfigurationen rechnen")
     ap.add_argument('--gbdt-refit', default='year', help="year (Standard der Suche nach #52) | quarter")
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start)
@@ -118,6 +128,10 @@ def parse_args(argv=None):
     ap.add_argument('--no-cache', action='store_true')
     ap.add_argument('--out', default=OUT_PATH)
     args = ap.parse_args(argv)
+    if args.prefix is None:
+        if not (args.list or args.rank):
+            ap.error(PREFIX_REQUIRED)
+        args.prefix = DEFAULT_PREFIX
     try:
         args.part_k_n = parse_part(args.part)
         from ..models.tuning import search_variants

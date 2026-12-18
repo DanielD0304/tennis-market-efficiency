@@ -57,7 +57,8 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
   `half_life`, `val_months`, `calibration`, `refit_all`, `main_weight`, `challenger_weight` oder `monotone`; alles
   andere geht über `GBDTParams.extra` an LightGBM. `--params key=value` gilt für alle Varianten, nie für die Basis.
 - Hyperparameter-Suche (#52, `src/evaluation/search.py`, Suchraum in `src/models/tuning.py`): höchstens 40 feste
-  Konfigurationen (`--list`), gewählt mit jährlichem Refit auf `SELECT` (Ergebnis in `data/eval/search_52.csv`, nicht im
+  Konfigurationen (`--list`), erst nach #47 und #48 und nur mit `--prefix <angenommenes Modell>`, gewählt mit
+  jährlichem Refit auf `SELECT` (Ergebnis in `data/eval/search_52.csv`, nicht im
   Log, in Teilen mit `--part k/n`), `--rank` druckt die Top 5 mit KI, Quartalen und Streuung und den Befehl für die
   Bestätigung auf `VERIFY` mit dem Runner, die ins Log geht. `gbdt:main_weight=2` gewichtet Haupttour-Zeilen im
   Training und im Early Stopping doppelt (nicht im Kalibrator), `gbdt:monotone=1` erzwingt, dass p(A) in
