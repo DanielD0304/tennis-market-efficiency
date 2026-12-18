@@ -74,6 +74,15 @@ def test_make_gbdt_keeps_recipe_out_of_lightgbm():
         var.prepare(prepare_matches(synthetic_matches(years=(2019,), per_month=5)))
 
 
+def test_recipe_variant_sits_on_tour_default():
+    """Seit #47 ist 'gbdt' das Standardmodell der Tour: history=/elo2= ändern nur den Datenstand, nicht die Gruppen."""
+    from src.feature_groups import default_groups
+    base, var, plain = make_predictors(['gbdt', 'gbdt:history=2005', 'gbdt.plain:history=2005'], tour='atp')[1:]
+    assert base.groups == var.groups == default_groups('atp') != ()
+    assert plain.groups == () and plain.recipe == var.recipe == Recipe(history=2005)
+    assert base.recipe == Recipe()
+
+
 # ------------------------------------------------------------------ Datenstand
 
 def test_base_is_unchanged(raw):

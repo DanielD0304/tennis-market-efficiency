@@ -3,8 +3,9 @@ Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.p
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox) und ein Rating aus
 früheren Marktpreisen (market, gemessen mit #49).
 
-Nur auf Anforderung (FeatureBuilder(groups=...)): das Standard-gbdt und der Live-Pfad bleiben unverändert, bis eine
-Gruppe nach docs/EXPERIMENTS.md angenommen ist.
+Nur auf Anforderung (FeatureBuilder(groups=...)). Welche Gruppen das Standard-gbdt je Tour nutzt, steht an genau einer
+Stelle: DEFAULT_GROUPS unten (Messung #47, docs/experiments/log.csv). Backtest, Experiment-Runner, Live-Training
+(models/gbdt.py) und Live-Vorhersage (predict.py) lesen sie von dort.
 
 Wie in features.py gilt: values() liest nur den Stand VOR dem Match, update() schreibt das Match danach ein. Der
 Marktpreis und die Stats des Matches selbst werden nur in update() gelesen. tests/test_features.py erzwingt das.
@@ -78,6 +79,30 @@ def normalize_groups(groups):
 def group_columns(groups):
     """Spalten der Gruppen in fester Reihenfolge."""
     return [c for g in normalize_groups(groups) for c in GROUPS[g]]
+
+
+# Gruppen im Standard-gbdt je Tour (#47, Dev 2021–2024, Quartals-Refit, Block-Bootstrap). Punkte 1 bis 4 der
+# Annahmeregel erfüllt: ATP elox und serve.elox (serve allein verworfen, ITF signifikant schlechter; form verworfen),
+# WTA serve, elox und serve.elox (form verworfen). Punkt 5 (live verfügbar) ist offen: serve liest Aufschlag-Stats,
+# elox den Score, und beide fehlen live seit dem Sackmann-Ende zum Teil (docs/DETAILS.md, „Standardmodell je Tour“,
+# Prüfung mit --mask-scores/--mask-stats). ATP bekommt serve + elox nach der geschriebenen Annahmeregel; die nach der
+# Messung vorgeschlagene Kombinationsregel hat Daniel abgelehnt (docs/ROADMAP.md, Entscheidungen, 18.12.2026). Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das
+# Live-Modell neu trainieren.
+DEFAULT_GROUPS = {'atp': ('serve', 'elox'), 'wta': ('serve', 'elox')}
+
+
+def default_groups(tour):
+    """Gruppen des Standard-gbdt einer Tour; ohne Tour (None) keine, unbekannte Tour -> ValueError."""
+    if tour is None:
+        return ()
+    if tour not in DEFAULT_GROUPS:
+        raise ValueError(f"Keine Standardgruppen für Tour {tour!r} (bekannt: {', '.join(DEFAULT_GROUPS)})")
+    return normalize_groups(DEFAULT_GROUPS[tour])
+
+
+def live_groups():
+    """Gruppen, deren Stand der Live-Pfad (predict.py) für alle Touren mitführt: die Vereinigung der Standardgruppen."""
+    return normalize_groups([g for groups in DEFAULT_GROUPS.values() for g in groups])
 
 
 class _Extra:
