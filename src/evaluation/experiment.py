@@ -2,7 +2,7 @@
 Experiment-Runner nach docs/EXPERIMENTS.md (#37): gbdt-Varianten gegen das Standardmodell auf dem Dev-Fenster,
 Annahmeregel, Eintrag ins Log.
 
-    python -m src.evaluation.experiment --tour atp --variants gbdt.serve,gbdt.serve.form --issue 47
+    python -m src.evaluation.experiment --tour atp --variants gbdt.form,gbdt.plain --issue 47
     python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --gbdt-refit year    # Vorlauf
     python -m src.evaluation.experiment --variants gbdt:num_leaves=31 --params max_bin=63 --issue 52
     python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
@@ -14,6 +14,10 @@ erzeugt.
 
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
   Varianten (unbekannte Schlüssel gehen über GBDTParams.extra an LightGBM), nie für die Basis.
+- Basis 'gbdt' ist das Standardmodell der Tour mit den Gruppen aus feature_groups.DEFAULT_GROUPS (seit #47: ATP elox,
+  WTA serve + elox). Gruppen im Variantennamen kommen dazu ('gbdt.form' = Standard + form), 'gbdt.plain...' rechnet
+  ohne die Standardgruppen ('gbdt.plain' = Modell vor #47). Log-Zeilen vor der Übernahme (#47, 18.12.2026) messen
+  gegen das Modell ohne Gruppen.
 - --gbdt-refit year ist ein Vorlauf: Die Entscheidung steht dann als 'Vorlauf: ...' im Log und zählt nicht.
 - --window holdout nur mit --confirm, mit Warnung und Vermerk im Log (Holdout nur zur Abnahme eines Milestones).
 - --mask-scores <level>[=<anteil>]: Ab Fensterbeginn fehlen die Scores dieser Level (wie live seit 06/2026, #42).
@@ -37,7 +41,7 @@ from .. import cache
 from . import metrics
 from .backtest import TOURS, _fmt, load_prepared, walk_forward
 from .memprofile import peak_text
-from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
+from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches, tour_of
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'log.csv')
@@ -167,7 +171,8 @@ def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None
     Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
     """
     start, end = window
-    predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides)
+    predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides,
+                                 tour=tour_of(matches))
     gbdts = [p for p in predictors if hasattr(p, 'shared')]
     if cache_key is not None:
         shared = gbdts[0].shared

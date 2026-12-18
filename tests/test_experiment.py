@@ -56,6 +56,55 @@ def test_make_predictors_variants():
         make_predictors(['gbdt.nope'])
 
 
+def test_default_groups_per_tour():
+    """Standard-gbdt je Tour mit DEFAULT_GROUPS, Gruppen im Namen kommen dazu, 'plain' lässt die Standardgruppen weg."""
+    from src.feature_groups import DEFAULT_GROUPS, group_columns, live_groups
+    from src.models.gbdt import FEATURES, parse_variant, variant_groups
+
+    assert DEFAULT_GROUPS == {'atp': ('elox',), 'wta': ('serve', 'elox')}
+    assert live_groups() == ('serve', 'elox')
+    assert variant_groups('gbdt', 'atp') == ('elox',)
+    assert variant_groups('gbdt', 'wta') == ('serve', 'elox')
+    assert variant_groups('gbdt.form:seed=1', 'atp') == ('form', 'elox')
+    assert variant_groups('gbdt.elox', 'atp') == variant_groups('gbdt', 'atp')
+    assert variant_groups('gbdt.plain', 'wta') == ()
+    assert variant_groups('gbdt.plain.serve', 'atp') == ('serve',)
+    assert variant_groups('gbdt', None) == ()  # ohne Tour keine Standardgruppen
+    assert parse_variant('gbdt.plain.serve:seed=1') == (('serve',), {'seed': 1})
+    with pytest.raises(ValueError):
+        variant_groups('gbdt', 'itf')
+
+    preds = make_predictors(['gbdt', 'gbdt.form', 'gbdt.plain'], tour='wta')
+    base, form, plain = [p for p in preds if p.name.startswith('gbdt')]
+    assert base.features == FEATURES + group_columns(('serve', 'elox'))
+    assert form.groups == ('serve', 'form', 'elox') and plain.features == FEATURES
+    # Eine Tabelle für alle mit allen Gruppen; die Gruppen stehen im Cache-Schlüssel (SharedTable.get)
+    assert base.shared is plain.shared and base.shared.groups == ('serve', 'form', 'elox')
+
+
+def test_tour_of():
+    from src.evaluation.predictors import tour_of
+
+    assert tour_of(pd.DataFrame({'tour': ['wta', 'wta']})) == 'wta'
+    assert tour_of(pd.DataFrame({'x': [1]})) is None
+    with pytest.raises(ValueError, match='mehreren Touren'):
+        tour_of(pd.DataFrame({'tour': ['atp', 'wta']}))
+
+
+def test_backtest_gbdt_uses_tour_groups(small_matches, monkeypatch):
+    """run_prepared nimmt die Tour aus den Matches: 'gbdt' ist dort das Standardmodell mit den Gruppen der Tour."""
+    from src.feature_groups import default_groups, group_columns
+    from src.models.gbdt import FEATURES
+
+    monkeypatch.setattr(backtest, 'walk_forward', lambda *a, **k: None)  # nur die Modelle, kein Lauf
+    _, names, preds = backtest.run_prepared(small_matches, ['gbdt', 'gbdt.plain'], 2020, 2020,
+                                            log=lambda *a: None, with_predictors=True)
+    gbdt = {p.name: p for p in preds}
+    tour = small_matches['tour'].iloc[0]
+    assert gbdt['gbdt'].features == FEATURES + group_columns(default_groups(tour))
+    assert gbdt['gbdt.plain'].features == FEATURES
+
+
 # ------------------------------------------------------------------ Annahmeregel
 
 def test_decide_accepts_clear_improvement():
