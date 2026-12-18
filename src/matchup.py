@@ -16,6 +16,12 @@ lässt den neuesten Eintrag gewinnen, das wäre ein Blick nach vorn und im Live-
 Wie in feature_groups.py: values() liest nur den Stand VOR dem Match, update() schreibt das Match danach ein. Ergebnis,
 Stats und Elo2-Erwartung des Matches selbst werden nur in update() gelesen.
 
+Andere Matches desselben Tages zählen für die Werte aus dem Feld (Turnier-Geschwindigkeit, Tour-Schnitt) nicht: Die
+Sortierung innerhalb eines Tages (Runde, match_num) sagt nicht, was wirklich vorher gespielt wurde, und vor dem Spiel
+gibt es diese Matches live meist nicht. Court-Beobachtungen tragen deshalb ihr Datum, der Tour-Schnitt sammelt einen
+Tag erst getrennt und nimmt ihn ab dem Folgetag auf. Die eigenen Matches eines Spielers am selben Tag zählen weiter
+(er spielt sie nacheinander).
+
 Die Konstanten sind Startwerte ohne Tuning.
 """
 import math
@@ -138,13 +144,23 @@ class MatchupState:
         self.groups = tuple(g for g in MATCHUP_PLAYER_FEATURES if g in groups)
         self.players = defaultdict(_Player)                              # (Tour, Name) -> Stand
         self.tour = defaultdict(_tour_sums)  # Tour -> (Punkte, Asse, gewonnen), gleitend über rund TOUR_DECAY Matches
-        self.courts = defaultdict(partial(deque, maxlen=COURT_WINDOW))   # (Tour, Turnier, Untergrund) -> Reste
+        self.tour_day = {}                   # Tour -> [Datum, Matches, Punkte, Asse, gewonnen] des laufenden Tages
+        self.courts = defaultdict(partial(deque, maxlen=COURT_WINDOW))   # (Tour, Turnier, Untergrund) -> (Datum, Reste)
         self.history = defaultdict(partial(deque, maxlen=TOURNEY_WINDOW))  # (Tour, Name, Turnier) -> (Datum, Rest)
 
     # ------------------------------------------------------------------ Lesen (Stand vor dem Match)
 
-    def _tour_means(self, tour):
-        pts, aces, won = self.tour[tour]
+    def _tour_sums(self, tour, date):
+        """Tour-Summen aus allen Tagen vor date (der laufende Tag zählt erst ab dem Folgetag)."""
+        t = self.tour[tour]
+        day = self.tour_day.get(tour)
+        if day is None or not day[0] < date:
+            return t
+        keep = (1 - 1 / TOUR_DECAY) ** day[1]
+        return [t[i] * keep + day[2 + i] for i in range(3)]
+
+    def _tour_means(self, tour, date):
+        pts, aces, won = self._tour_sums(tour, date)
         return (aces / pts, won / pts) if pts > 0 else (_NAN, _NAN)
 
     def _deps(self, x, tour_ace, tour_spw):
@@ -155,12 +171,13 @@ class MatchupState:
         ace, _, spw, rpw = p
         return ace - tour_ace, (spw - tour_spw) - (rpw - (1 - tour_spw))
 
-    def _court(self, key):
-        rows = self.courts.get(key)
-        if not rows or len(rows) < MIN_COURT_OBS:
-            return _NAN, _NAN, len(rows) if rows else 0
-        w = sum(r[0] for r in rows)
-        return sum(r[0] * r[1] for r in rows) / w, sum(r[0] * r[2] for r in rows) / w, len(rows)
+    def _court(self, key, date):
+        """(Ass-Rest, spw-Rest, Anzahl) aus Beobachtungen vor date; Matches desselben Tages zählen nicht."""
+        rows = [r for r in self.courts.get(key, ()) if r[0] < date]
+        if len(rows) < MIN_COURT_OBS:
+            return _NAN, _NAN, len(rows)
+        w = sum(r[1] for r in rows)
+        return sum(r[1] * r[2] for r in rows) / w, sum(r[1] * r[3] for r in rows) / w, len(rows)
 
     def values(self, g, tour, a, b, m, date, surface):
         """(gemeinsame Werte, Werte A, Werte B) der Teilgruppe g."""
@@ -169,8 +186,8 @@ class MatchupState:
         hand_a, hand_b = (_hand(m, 'winner'), _hand(m, 'loser')) if a_won else (_hand(m, 'loser'), _hand(m, 'winner'))
         key = tourney_key(_text(m.get('tourney_name')), _text(m.get('tourney_ioc')))
         if g == 'speed':
-            tour_ace, tour_spw = self._tour_means(tour)
-            court_ace, court_spw, n = self._court((tour, key, surface)) if key else (_NAN, _NAN, 0)
+            tour_ace, tour_spw = self._tour_means(tour, date)
+            court_ace, court_spw, n = self._court((tour, key, surface), date) if key else (_NAN, _NAN, 0)
             out = []
             for x in (xa, xb):
                 ace_dep, serve_dep = self._deps(x, tour_ace, tour_spw)
@@ -199,7 +216,7 @@ class MatchupState:
         xw, xl = self.players[(tour, winner)], self.players[(tour, loser)]
         key = tourney_key(_text(m.get('tourney_name')), _text(m.get('tourney_ioc')))
         if 'speed' in self.groups:
-            self._speed(m, tour, key, surface, xw, xl)
+            self._speed(m, tour, key, surface, xw, xl, date)
         p_a = _num(m.get('elo2_prob_a'))
         if p_a != p_a:
             return
@@ -218,11 +235,11 @@ class MatchupState:
                 elif court == 'Outdoor':
                     x.outdoor.append(res)
 
-    def _speed(self, m, tour, key, surface, xw, xl):
+    def _speed(self, m, tour, key, surface, xw, xl, date):
         sw, sl = _stats(m, 'w'), _stats(m, 'l')
         if sw is None or sl is None:
             return
-        tour_ace, tour_spw = self._tour_means(tour)
+        tour_ace, tour_spw = self._tour_means(tour, date)
         prior_w, prior_l = xw.serve.prior(), xl.serve.prior()  # beide vor dem Einschreiben
         if key and tour_ace == tour_ace:
             for (svpt, aces, won), ps, pr in ((sw, prior_w, prior_l), (sl, prior_l, prior_w)):
@@ -230,10 +247,16 @@ class MatchupState:
                 # Rückschläger sonst zulässt (fehlende Vorwerte zählen wie der Tour-Schnitt)
                 ace_exp = tour_ace + (ps[0] - tour_ace if ps else 0.0) + (pr[1] - tour_ace if pr else 0.0)
                 spw_exp = tour_spw + (ps[2] - tour_spw if ps else 0.0) + ((1 - pr[3]) - tour_spw if pr else 0.0)
-                self.courts[(tour, key, surface)].append((svpt, aces / svpt - ace_exp, won / svpt - spw_exp))
+                self.courts[(tour, key, surface)].append((date, svpt, aces / svpt - ace_exp, won / svpt - spw_exp))
         for x, own, opp in ((xw, sw, sl), (xl, sl, sw)):
             x.serve.rows.append((own[0], own[1], own[2], opp[0], opp[1], opp[0] - opp[2]))
-        t = self.tour[tour]
-        keep = 1 - 1 / TOUR_DECAY
+        day = self.tour_day.get(tour)
+        if day is not None and day[0] != date:  # neuer Tag: den vorigen in die Summen aufnehmen
+            keep = (1 - 1 / TOUR_DECAY) ** day[1]
+            self.tour[tour] = [self.tour[tour][i] * keep + day[2 + i] for i in range(3)]
+            day = None
+        if day is None:
+            day = self.tour_day[tour] = [date, 0, 0.0, 0.0, 0.0]
+        day[1] += 1
         for i in range(3):
-            t[i] = t[i] * keep + sw[i] + sl[i]
+            day[2 + i] += sw[i] + sl[i]

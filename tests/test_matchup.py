@@ -194,3 +194,48 @@ def test_venue_counts_only_earlier_editions():
     assert r16[f'tourney_n_{side(r16)}'] == 1                                         # R32 2023 zählt nicht
     assert basel[f'tourney_n_{side(basel)}'] == 0 and np.isnan(basel[f'indoor_res_{side(basel)}'])
     assert basel[f'cond_res_{side(basel)}'] == pytest.approx(basel[f'indoor_res_{side(basel)}'], nan_ok=True)
+
+
+def _stat_match(day, num, winner, loser, rng):
+    m = _match(day, 'Basel', winner, loser, num=num, court='Indoor')
+    for side in ('w', 'l'):
+        svpt = int(rng.integers(60, 100))
+        first_in = int(svpt * 0.6)
+        m.update({f'{side}_svpt': svpt, f'{side}_1stIn': first_in, f'{side}_1stWon': int(first_in * 0.7),
+                  f'{side}_2ndWon': int((svpt - first_in) * 0.5), f'{side}_ace': int(rng.integers(0, 12)),
+                  f'{side}_df': 2, f'{side}_bpFaced': 5, f'{side}_bpSaved': 3})
+    return m
+
+
+def test_speed_ignores_other_matches_of_the_same_day():
+    """
+    Court-Speed und Tour-Schnitt lesen nur Tage vor dem Match: Ein anderes Match desselben Tages, das in der
+    Sortierung (Runde, match_num) zufällig vorher steht, ändert nichts. Ein Match vom Vortag schon (Gegenprobe).
+    """
+    rng = np.random.default_rng(7)
+    players = [f'P{i}' for i in range(6)]
+    rows = [_stat_match(f'202301{d:02d}', 1, players[d % 6], players[(d + 1) % 6], rng) for d in range(1, 29)]
+    rows += [_stat_match('20230130', 1, 'P0', 'P1', rng), _stat_match('20230130', 2, 'P2', 'P3', rng)]
+    raw = pd.DataFrame(rows)
+    cols = ['court_ace', 'court_spw', 'court_n', 'ace_dep_a', 'ace_dep_b', 'serve_dep_a', 'serve_dep_b']
+
+    def checked(df):
+        m = prepare_matches(df)
+        t = feature_table(m, groups=['speed'])
+        r = t[(m['match_date'] == '20230130').to_numpy() & (m['match_num'] == 2).to_numpy()].iloc[0]
+        assert {r['player_a'], r['player_b']} == {'P2', 'P3'}
+        return pd.Series({c: r[c] for c in cols}), r
+
+    base, r = checked(raw)
+    # 28 Vortage mit je zwei Beobachtungen; am ersten Tag fehlt noch der Tour-Schnitt
+    assert base['court_n'] == 54 and not np.isnan(base['court_ace'])
+
+    same_day = raw.copy()
+    same_day.loc[28, ['w_ace', 'l_ace', 'w_1stWon']] = [40, 40, 5]
+    changed, r2 = checked(same_day)
+    assert r2['player_a'] == r['player_a']
+    pd.testing.assert_series_equal(changed, base)
+
+    day_before = raw.copy()
+    day_before.loc[27, ['w_ace', 'l_ace', 'w_1stWon']] = [40, 40, 5]
+    assert checked(day_before)[0]['court_ace'] != pytest.approx(base['court_ace'])
