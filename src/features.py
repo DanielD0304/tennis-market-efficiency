@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .elo import is_retired
+from .feature_groups import GroupState
 from .score import parse_score
 
 # Fehlt die Spielzeit (tennis-data, ESPN), wird sie für die Müdigkeit aus den Games geschätzt
@@ -148,13 +149,20 @@ class FeatureBuilder:
     Stand (ohne ihn zu ändern), update(m) schreibt das Ergebnis ein. feature_table ruft beides im
     Wechsel auf, predict.MatchPredictor nutzt row() für Matches, die noch nicht gespielt sind.
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
+    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market'), Standard keine.
     """
 
-    def __init__(self):
+    def __init__(self, groups=()):
         self.players = defaultdict(_Player)  # (Tour, Name) -> Stand
         self.h2h = defaultdict(int)          # (Tour, Sieger, Verlierer) -> Siege
+        self.extra = GroupState(groups) if groups else None
 
-    def row(self, m):
+    def extra_values(self, m):
+        """Werte der Zusatzgruppen in der Reihenfolge von self.extra.columns (Stand vor dem Match)."""
+        return self.extra.values(_text(m.get('tour')) or 'atp', m['player_a'], m['player_b'], m['date'],
+                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3)
+
+    def row(self, m, with_extra=True):
         tour = _text(m.get('tour')) or 'atp'
         a, b = m['player_a'], m['player_b']
         a_won = int(m['label']) == 1
@@ -183,6 +191,8 @@ class FeatureBuilder:
             'h2h_pct_a': wins_a / (wins_a + wins_b) if wins_a + wins_b else 0.5,
             'elo_prob_a': 1 / (1 + 10 ** ((row['elo_b'] - row['elo_a']) / 400)),
         })
+        if with_extra and getattr(self, 'extra', None) is not None:
+            row.update(zip(self.extra.columns, self.extra_values(m)))
         return row
 
     def update(self, m):
@@ -202,21 +212,31 @@ class FeatureBuilder:
         # Bei RET/DEF gibt immer der Verlierer auf
         _update(self.players[(tour, loser)], date, surface, False, score, minutes, retired, retired)
         self.h2h[(tour, winner, loser)] += 1
+        if getattr(self, 'extra', None) is not None:
+            self.extra.update(m, tour, a, b, a_won, date, surface, score, retired)
 
 
 FEATURE_COLUMNS = MATCH_FEATURES + [f'{f}_{x}' for f in PLAYER_FEATURES for x in ('a', 'b', 'diff')]
 
 
-def feature_table(matches, builder=None):
+def feature_table(matches, builder=None, groups=()):
     """
     matches: Ausgabe von evaluation.predictors.prepare_matches (A/B-Sicht, mit elo_a/elo_b).
     -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES,
     in der Reihenfolge von matches (die schon chronologisch ist). builder: FeatureBuilder, der danach
-    den Stand nach dem letzten Match hält (für Live-Vorhersagen).
+    den Stand nach dem letzten Match hält (für Live-Vorhersagen). groups: Zusatzgruppen (feature_groups.py),
+    ihre Spalten stehen als float32 hinter den Standard-Features (nur ohne eigenen builder nötig).
     """
-    builder = builder if builder is not None else FeatureBuilder()
+    builder = builder if builder is not None else FeatureBuilder(groups)
+    extra = getattr(builder, 'extra', None)
+    values = np.empty((len(matches), len(extra.columns)), dtype=np.float32) if extra is not None else None
     rows = []
-    for m in matches.to_dict('records'):
-        rows.append(builder.row(m))  # erst die Zeile aus dem Stand VOR dem Match ...
-        builder.update(m)            # ... dann fließt das Ergebnis ein
-    return pd.DataFrame(rows, columns=KEY_COLUMNS + FEATURE_COLUMNS)
+    for i, m in enumerate(matches.to_dict('records')):
+        rows.append(builder.row(m, with_extra=False))  # erst die Zeile aus dem Stand VOR dem Match ...
+        if extra is not None:
+            values[i] = builder.extra_values(m)
+        builder.update(m)                               # ... dann fließt das Ergebnis ein
+    table = pd.DataFrame(rows, columns=KEY_COLUMNS + FEATURE_COLUMNS)
+    if extra is not None:
+        table = pd.concat([table, pd.DataFrame(values, columns=extra.columns)], axis=1)
+    return table

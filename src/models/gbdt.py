@@ -16,7 +16,7 @@ Training:
     vor dem Testfenster.
 
 Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
-'gbdt:seed=1' oder 'gbdt.serve:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, gefüllt mit #47),
+'gbdt:seed=1' oder 'gbdt.serve:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, #47),
 key=wert setzt ein Feld von GBDTParams (unbekannte Schlüssel landen in GBDTParams.extra und gehen an LightGBM) oder
 einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable), die über
 src/cache.py zwischen Läufen gespeichert werden kann. Das Standardmodell 'gbdt' ändert sich dadurch nicht.
@@ -49,9 +49,7 @@ def model_path(tour):
 
 def gbdt_table(matches, builder=None, groups=()):
     """Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches."""
-    if normalize_groups(groups):
-        raise NotImplementedError("Zusatzgruppen baut feature_table erst mit #47")
-    table = feature_table(matches, builder)
+    table = feature_table(matches, builder, groups=normalize_groups(groups) if builder is None else ())
     table.index = matches.index
     return add_elo2(table, matches)
 

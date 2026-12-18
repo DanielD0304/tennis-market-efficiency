@@ -30,8 +30,9 @@ def test_parse_variant_and_params():
     assert parse_variant('elo2') is None
     assert parse_variant('gbdt:seed=1:num_leaves=31:objective=xentropy') == (
         (), {'seed': 1, 'num_leaves': 31, 'objective': 'xentropy'})
+    assert parse_variant('gbdt.form.serve:num_leaves=31') == (('serve', 'form'), {'num_leaves': 31})
     with pytest.raises(ValueError, match='Feature-Gruppe'):
-        parse_variant('gbdt.serve')  # Gruppen kommen mit #47
+        parse_variant('gbdt.nope')
     with pytest.raises(ValueError):
         parse_variant('gbdt:seed')
 

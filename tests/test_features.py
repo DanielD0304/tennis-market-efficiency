@@ -9,7 +9,9 @@ import pandas as pd
 import pytest
 
 from src.evaluation.predictors import prepare_matches
-from src.features import KEY_COLUMNS, PLAYER_FEATURES, age_years, feature_table, is_home, is_walkover
+from src.feature_groups import GROUP_MATCH_FEATURES, GROUP_PLAYER_FEATURES, GROUPS, group_columns
+from src.features import (KEY_COLUMNS, PLAYER_FEATURES, FeatureBuilder, age_years, feature_table, is_home,
+                          is_walkover)
 from tests.test_evaluation import synthetic_matches
 
 
@@ -115,3 +117,122 @@ def test_helpers_moved_from_preprocessing():
     assert (is_home('GER', 'GER'), is_home('GER', 'FRA'), is_home('GER', '')) == (1, 0, 0)
     assert is_walkover({'status': 'W/O'}) and is_walkover({'score': 'W/O'})
     assert not is_walkover({'status': 'RET', 'score': '6-4 2-1 RET'})
+
+
+
+# ------------------------------------------------------------------ Zusatzgruppen (src/feature_groups.py)
+
+STAT_PAIRS = [(f'w_{k}', f'l_{k}') for k in ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')]
+
+
+@pytest.fixture(scope="module")
+def raw_stats(raw):
+    df = raw.copy()
+    rng = np.random.default_rng(1)
+    n = len(df)
+    for side in ('w', 'l'):
+        svpt = rng.integers(50, 110, n)
+        first_in = (svpt * rng.uniform(0.5, 0.7, n)).astype(int)
+        df[f'{side}_svpt'] = svpt
+        df[f'{side}_1stIn'] = first_in
+        df[f'{side}_1stWon'] = (first_in * rng.uniform(0.6, 0.8, n)).astype(int)
+        df[f'{side}_2ndWon'] = ((svpt - first_in) * rng.uniform(0.4, 0.6, n)).astype(int)
+        df[f'{side}_ace'] = rng.integers(0, 15, n)
+        df[f'{side}_df'] = rng.integers(0, 6, n)
+        df[f'{side}_bpFaced'] = rng.integers(1, 12, n)
+        df[f'{side}_bpSaved'] = (df[f'{side}_bpFaced'] * rng.uniform(0.3, 0.9, n)).astype(int)
+    # Jedes fünfte Match ohne Stats (wie ITF vor 2025 oder alles nach Juni 2026)
+    df.loc[df.index % 5 == 0, [c for pair in STAT_PAIRS for c in pair]] = np.nan
+    return df
+
+
+def _group_features(df):
+    return feature_table(prepare_matches(df), groups=GROUPS).set_index('match_id')
+
+
+def test_groups_leave_base_features_unchanged(raw_stats):
+    base, full = _features(raw_stats), _group_features(raw_stats)
+    pd.testing.assert_frame_equal(full[base.columns], base)
+    assert list(full.columns) == list(base.columns) + group_columns(GROUPS)
+    assert full[group_columns(GROUPS)].dtypes.eq(np.float32).all()
+
+
+def test_groups_truncation_does_not_change_features(raw_stats):
+    full = _group_features(raw_stats)
+    early = _group_features(raw_stats[raw_stats['match_date'] < '20200615'])
+    pd.testing.assert_frame_equal(_values(full.loc[early.index]), _values(early))
+
+
+def test_groups_outcome_stats_and_price_do_not_leak(raw_stats):
+    order = prepare_matches(raw_stats)
+    k = len(order) // 2
+    later = set(zip(order.loc[k:, 'tourney_id'], order.loc[k:, 'match_num']))
+    sel = np.array([(t, n) in later for t, n in zip(raw_stats['tourney_id'], raw_stats['match_num'])])
+    # Ab Match k: Sieger <-> Verlierer samt Stats und Quoten, dazu andere Stats und ein anderer Spielstand
+    changed = raw_stats.copy()
+    for w, l in [('winner_name', 'loser_name'), ('winner_rank', 'loser_rank'), ('PSW', 'PSL'), ('B365W', 'B365L'),
+                 ('AvgW', 'AvgL')] + STAT_PAIRS:
+        changed.loc[sel, [w, l]] = raw_stats.loc[sel, [l, w]].to_numpy()
+    changed.loc[sel, 'w_1stWon'] = changed.loc[sel, 'w_1stWon'] * 0.5
+    changed.loc[sel & (changed['status'] == 'completed'), 'score'] = '6-0 6-0'
+
+    def by_match(df):
+        m = prepare_matches(df)
+        t = feature_table(m, groups=GROUPS)
+        return {(tid, num): row for tid, num, row in zip(m['tourney_id'], m['match_num'], t.to_dict('records'))}
+
+    a, b = by_match(raw_stats), by_match(changed)
+    player = [f for g in GROUPS for f in GROUP_PLAYER_FEATURES[g]]
+    probs = [c for g in GROUPS for c in GROUP_MATCH_FEATURES.get(g, [])]
+    for key in list(zip(order['tourney_id'], order['match_num']))[:k + 1]:
+        mine, other = a[key], b[key]
+        same = mine['player_a'] == other['player_a']
+        for f in player:
+            expected = mine[f'{f}_a'] if same else mine[f'{f}_b']
+            assert other[f'{f}_a'] == pytest.approx(expected, nan_ok=True, abs=1e-4), (key, f)
+        for c in probs:
+            expected = mine[c] if same else 1 - mine[c]
+            assert other[c] == pytest.approx(expected, nan_ok=True, abs=1e-5), (key, c)
+    # Gegenprobe: nach Match k unterscheiden sich die Features (sonst würde der Test nichts prüfen)
+    late = list(zip(order['tourney_id'], order['match_num']))[-1]
+    assert a[late]['spw_a'] != pytest.approx(b[late]['spw_a'], abs=1e-6) or \
+        a[late]['spw_b'] != pytest.approx(b[late]['spw_b'], abs=1e-6)
+
+
+def test_group_values(raw_stats):
+    t = _group_features(raw_stats).sort_values('date')
+    first, last = t.iloc[0], t.iloc[-1]
+    assert first['stat_matches_a'] == 0 and np.isnan(first['spw_a']) and np.isnan(first['form_res_5_a'])
+    assert first['elo_set_a'] == 1500 and first['elo_set_prob_a'] == pytest.approx(0.5)
+    assert np.isnan(first['mkt_elo_a']) and first['mkt_n_a'] == 0 and np.isnan(first['mkt_prob_a'])
+    seen = t[t['stat_matches_a'] > 0]
+    for c in ('spw_a', 'rpw_a', 'first_in_a', 'first_won_a', 'second_won_a', 'bp_saved_a', 'spw_ewm_a'):
+        assert seen[c].between(0, 1).all(), c
+    assert t['stat_matches_a'].max() == 20  # Fenster STAT_WINDOW
+    assert seen['spw_adj_a'].notna().any() and seen['spw_adj_a'].abs().max() < 0.5
+    assert t['form_res_10_a'].dropna().between(-1, 1).all()
+    assert t['game_res_10_a'].notna().any()
+    assert last['mkt_n_a'] > 5 and 0 < last['mkt_prob_a'] < 1
+    assert (t['elo_trend_a'].abs() > 0).any()
+    # Das Markt-Rating bildet den Markt ab: klare Korrelation mit der fairen Markt-Wahrscheinlichkeit des Matches
+    m = prepare_matches(raw_stats).set_index('match_id')
+    both = t['mkt_prob_a'].notna()
+    assert np.corrcoef(t.loc[both, 'mkt_prob_a'], m.loc[t.index[both], 'p_market_fair'])[0, 1] > 0.5
+
+
+def test_builder_row_matches_table(raw_stats):
+    """FeatureBuilder.row (Live-Pfad) liefert dieselben Zusatzwerte wie die Tabelle."""
+    m = prepare_matches(raw_stats)
+    table = feature_table(m, groups=GROUPS)
+    builder = FeatureBuilder(GROUPS)
+    records = m.to_dict('records')
+    for rec in records[:-1]:
+        builder.update(rec)
+    row = builder.row(records[-1])
+    for c in group_columns(GROUPS):
+        assert row[c] == pytest.approx(table.iloc[-1][c], nan_ok=True, abs=1e-3), c
+
+
+def test_unknown_group_rejected():
+    with pytest.raises(ValueError):
+        FeatureBuilder(['nope'])
