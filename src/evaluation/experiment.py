@@ -18,6 +18,8 @@ erzeugt.
 - --window holdout nur mit --confirm, mit Warnung und Vermerk im Log (Holdout nur zur Abnahme eines Milestones).
 - --mask-scores <level>[=<anteil>]: Ab Fensterbeginn fehlen die Scores dieser Level (wie live seit 06/2026, #42).
   Die Maske gilt für Basis und Varianten.
+- 'gbdt:history=<jahr>' und 'gbdt:elo2=<satz>' (#53, src/history.py) ändern den Datenstand der Variante: Die Rohdaten
+  werden dann einmal ab dem frühesten Jahr geladen und je Datenstand vorbereitet (history.load_recipes).
 - Die Feature-Tabelle liegt im Cache (src/cache.py): Ein zweites Experiment auf denselben Daten und demselben Code
   baut sie nicht neu.
 
@@ -150,21 +152,34 @@ def table_cache_key(tour, first_year, last_year, mask, matches_path=None):
 
 
 def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, cache_key=None, n_boot=2000, seed=0,
-             log=print, cluster=metrics.DEFAULT_CLUSTER):
+             log=print, cluster=metrics.DEFAULT_CLUSTER, data_start=None):
     """
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
+    data_start: Beginn der Basis, wenn Varianten einen eigenen Datenstand haben (history=, elo2=, #53); df reicht dann
+    bis zum frühesten Jahr der Varianten zurück.
     """
-    matches = prepare_matches(mask_scores(df, mask or {}, window[0]), columns=MODEL_COLUMNS)
+    from ..history import Recipe, prepare_recipes, recipe_of
+    df = mask_scores(df, mask or {}, window[0])
+    recipes = [r for v in variants if (r := recipe_of(v, overrides))]
+    sources = None
+    if recipes:
+        if data_start is None:
+            raise ValueError("Varianten mit history=/elo2= brauchen data_start (Beginn der Basis)")
+        sources = prepare_recipes(df, recipes, data_start)
+        matches = sources[Recipe()]
+    else:
+        matches = prepare_matches(df, columns=MODEL_COLUMNS)
     return run_tour_prepared(matches, variants, window, refit=refit, overrides=overrides, cache_key=cache_key,
-                             n_boot=n_boot, seed=seed, log=log, cluster=cluster)
+                             n_boot=n_boot, seed=seed, log=log, cluster=cluster, sources=sources)
 
 
 def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None, cache_key=None, n_boot=2000, seed=0,
-                      log=print, cluster=metrics.DEFAULT_CLUSTER):
+                      log=print, cluster=metrics.DEFAULT_CLUSTER, sources=None):
     """
     Wie run_tour, aber auf vorbereiteten Matches (backtest.load_prepared, Maske schon angewandt). main nimmt diesen
     Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
+    sources: {history.Recipe: vorbereitete Matches} für Varianten mit eigenem Datenstand (history=, elo2=, #53).
     """
     start, end = window
     predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides)
@@ -172,6 +187,9 @@ def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
+    if any(getattr(p, 'recipe', None) for p in gbdts):
+        from ..history import attach_sources
+        attach_sources(gbdts, sources, cache_key=cache_key, log=log)
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
     table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed, cluster=cluster)
     return predictions, table, predictors
@@ -312,6 +330,10 @@ def parse_args(argv=None):
             if parse_variant(v) is None:
                 raise ValueError(f"{v} ist keine gbdt-Variante")
         args.mask = parse_mask(args.mask_scores)
+        from ..history import recipe_of
+        args.recipes = list(dict.fromkeys(r for v in args.variant_list if (r := recipe_of(v, args.overrides))))
+        for r in args.recipes:
+            r.validate(args.data_start)
     except ValueError as e:
         ap.error(str(e))
     return args
@@ -342,12 +364,19 @@ def main(argv=None):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask)
-        matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
-                                transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
+        sources = None
+        if args.recipes:  # Varianten mit eigenem Datenstand (#53): Rohdaten einmal ab dem frühesten Jahr
+            from ..history import Recipe, load_recipes
+            sources = load_recipes(tour, args.recipes, args.data_start, window[1], refresh=args.refresh and i == 0,
+                                   transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
+            matches = sources[Recipe()]
+        else:
+            matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
+                                    transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
-                                        cluster=args.cluster)
-        del matches
+                                        cluster=args.cluster, sources=sources)
+        del matches, sources
         cpu, wall = time.process_time() - c0, time.time() - t0
         print("\n=== Varianten gegen gbdt (negativ = besser als gbdt) ===")
         print(_fmt(table))

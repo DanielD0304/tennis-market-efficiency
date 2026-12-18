@@ -109,7 +109,29 @@ python -m src.update_data          # täglicher Refresh, lädt nur Neues (~1 Min
 python -m src.update_data --full   # alles neu laden (~4 Minuten)
 python -m src.update_data --tours atp   # nur eine Tour
 python -m src.update_data --levels main # nur Haupttour (Standard: main,challenger,itf)
+python -m src.update_data --first-year 2005   # längere Historie (#53), spätere Refreshes behalten das Jahr
 ```
+
+**Historie vor 2015 (#53).** Geladen wird standardmäßig ab 2015 (`update_data.FIRST_YEAR`), Training und Live-Pfad
+lesen ab `config.data_years_start = 2015`; Elo, Elo2 und die Spielerhistorien starten dort kalt. Der Sackmann-Mirror
+(fester Commit, Dateiliste per GitHub-API am 18.12.2026 geprüft) hat für alle Datei-Arten lückenlos Jahre vor 2015:
+`atp_matches` ab 1968, `atp_matches_qual_chall` ab 1978, `atp_matches_futures` ab 1991, `wta_matches` und
+`wta_matches_qual_itf` ab 1968; ab 2005 also Haupttour, Challenger/Qualifikation und ITF beider Touren. Größe der
+Rohdateien 2005–2014: 84 MB (ab 2015: 122 MB), `data/matches.csv` wächst damit grob von 150 auf 250 MB.
+tennis-data.co.uk (Quoten) reicht bis 2001 zurück, TennisMyLife und ESPN betreffen nur die Zeit nach dem Sackmann-Ende.
+`update()` merkt sich das erste Jahr in `data/update_state.json` (`first_year`), damit der automatische Refresh des
+`MatchPredictor` die frühen Jahre nicht wieder abschneidet. Was Training und Live-Pfad sehen, ändert sich dadurch
+nicht, das bestimmt weiter `config.data_years_start`.
+
+Gemessen wird die längere Historie als Variante (`src/history.py`): `gbdt:history=2005` baut die Feature-Tabelle der
+Variante aus allen Matches ab 2005 (Elo, Elo2, Formen, H2H, Spielerzählungen), trainiert und ausgewertet wird aber
+nur auf den Matches ab `--data-start` wie die Basis. `gbdt:elo2=<satz>` nimmt Elo2-Parameter aus
+`history.ELO2_SETS` statt `elo.ELO2_PARAMS`; neue Sätze kommen aus `python -m src.history --tour atp --data-start 2005
+--name h2005` (Grid wie `elo.TUNE_GRID`, `c` bis 75 erweitert, nur Daten vor 2020, Log Loss 2017–2019 über alle Level
+und je Level). Der Experiment-Runner lädt die Rohdaten einmal ab dem frühesten Jahr und bereitet je Datenstand einen
+eigenen Frame vor; die Basis ist bitgleich zum Lauf ohne solche Varianten. Fehlen die frühen Jahre in
+`data/matches.csv`, bricht er mit dem passenden `update_data`-Befehl ab. Speicher: je Datenstand ein vorbereiteter
+Frame und eine Feature-Tabelle zusätzlich, mit Daten ab 2005 grob das 1,7-Fache der Basistabelle.
 
 **Level (Spalte `level`: `main`, `challenger`, `itf`).** Aus dem Sackmann-Mirror kommen zusätzlich
 `atp_matches_qual_chall_*` (Challenger + Qualifikation der Haupttour), `atp_matches_futures_*` (ITF M15/M25)

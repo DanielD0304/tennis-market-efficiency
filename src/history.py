@@ -1,0 +1,270 @@
+"""
+Längere Historie und neu abgestimmtes Elo2 als gbdt-Variante (#53).
+
+Elo, Elo2 und die Spielerhistorien der Features starten heute kalt mit dem ersten geladenen Jahr
+(config.data_years_start = 2015). Zwei Schlüssel in 'gbdt:<key>=<wert>' ändern deshalb nicht das Modell, sondern
+den Datenstand, aus dem die Feature-Tabelle der Variante gebaut wird ("Rezept"):
+
+    history=<jahr>   Ratings und Feature-Historien laufen ab diesem Jahr (Turnierstart, wie load_matches) statt ab
+                     --data-start. Trainiert und ausgewertet wird weiter nur auf den Matches ab --data-start, die
+                     Variante unterscheidet sich von der Basis also nur in der Vorgeschichte jeder Zeile.
+    elo2=<satz>      Elo2-Parameter aus ELO2_SETS statt elo.ELO2_PARAMS (je Tour ein Elo2Params).
+
+    python -m src.evaluation.experiment --variants gbdt:history=2005 --issue 53
+    python -m src.evaluation.experiment --variants gbdt:elo2=alle2015,gbdt:history=2005:elo2=h2005 --issue 53
+
+Der Experiment-Runner lädt die Rohdaten einmal ab dem frühesten Jahr, bereitet je Rezept einen eigenen Frame vor
+(prepare_recipes) und gibt jeder Variante eine eigene SharedTable mit diesem Frame als Quelle (attach_sources).
+Basis und Varianten laufen über denselben Walk-forward (dieselben Matches ab --data-start), der Vergleich bleibt
+gepaart. Kein Blick in die Zukunft: Die Tabelle der Variante wird wie jede andere Zeile für Zeile nur aus früheren
+Matches gebaut (features.fill_features, elo.elo2_features); tests/test_history.py prüft Abschneiden und Ergebnis.
+
+Elo2 neu abstimmen (nur Daten vor 2020, Ergebnis als Satz in ELO2_SETS eintragen):
+
+    python -m src.history --tour atp --data-start 2005 --name h2005
+    python -m src.history --tour atp --data-start 2015 --name alle2015
+
+Das Standardmodell, der Live-Pfad (predict.py, config.data_years_start) und elo.ELO2_PARAMS bleiben unverändert.
+"""
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from .elo import ELO2_PARAMS, Elo2Params, best_of_5, elo2_features, expected, is_walkover
+
+# Schlüssel in 'gbdt:<key>=<wert>', die den Datenstand statt des Modells einstellen
+RECIPE_KEYS = ('history', 'elo2')
+
+# Elo2-Parametersätze für 'elo2=<satz>', je Tour. Neue Sätze kommen aus `python -m src.history` (nur Daten vor 2020)
+# und werden hier eingetragen, bevor die Variante gemessen wird. Vorregistriert für #53:
+#   'alle2015': Daten ab 2015, alle Level, Log Loss 2017-2019 über alle Level (Kommentar in #53 vom 27.11.2026)
+#   'h2005':    dasselbe mit Daten ab 2005
+ELO2_SETS = {
+    'standard': ELO2_PARAMS,
+}
+
+# Grid für die Neuabstimmung: TUNE_GRID aus elo.py, c nach unten erweitert (die heutigen Werte c = 100/125 lagen
+# außerhalb des Grids), RET-Gewicht und Grand-Slam-Bonus fest auf 1,0 (machten laut elo.py fast nichts aus)
+TUNE_GRID = {
+    'c': (75.0, 100.0, 125.0, 150.0, 200.0, 250.0),
+    's': (0.2, 0.3, 0.4, 0.5),
+    'ret_weight': (1.0,),
+    'slam_k': (1.0,),
+    'surface_weight': (0.0, 0.25, 0.5, 0.75),
+    'bo5': (False, True),
+}
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """Datenstand einer Variante. Recipe() ist die Basis: der geladene Frame ab --data-start, ELO2_PARAMS."""
+    history: int = None
+    elo2: str = None
+
+    def __bool__(self):
+        return self.history is not None or self.elo2 is not None
+
+    @property
+    def tag(self):
+        parts = ([f"h{self.history}"] if self.history is not None else []) \
+            + ([f"elo2-{self.elo2}"] if self.elo2 is not None else [])
+        return '_'.join(parts) or 'basis'
+
+    def elo2_params(self):
+        if self.elo2 is None:
+            return None
+        if self.elo2 not in ELO2_SETS:
+            raise ValueError(f"elo2={self.elo2}: unbekannter Elo2-Satz (bekannt: {', '.join(ELO2_SETS)}). Neue Sätze "
+                             f"mit `python -m src.history` abstimmen und in history.ELO2_SETS eintragen")
+        return ELO2_SETS[self.elo2]
+
+    def first_year(self, data_start):
+        return data_start if self.history is None else self.history
+
+    def validate(self, data_start):
+        if self.history is not None:
+            if not isinstance(self.history, int):
+                raise ValueError(f"history={self.history!r}: erwartet ein Jahr")
+            if self.history > data_start:
+                raise ValueError(f"history={self.history} liegt nach --data-start {data_start}: Die Variante muss "
+                                 f"mindestens alle Matches der Basis kennen")
+        self.elo2_params()
+        return self
+
+
+def split_recipe(settings):
+    """{'history': 2005, 'seed': 1} -> (Recipe(history=2005), {'seed': 1})."""
+    settings = dict(settings or {})
+    recipe = Recipe(**{k: settings.pop(k) for k in RECIPE_KEYS if k in settings})
+    return recipe, settings
+
+
+def recipe_of(name, overrides=None):
+    """Rezept eines Modellnamens wie in make_gbdt: --params gelten für Varianten, nie für die Basis 'gbdt'."""
+    from .models.gbdt import parse_variant
+    parsed = parse_variant(name)
+    if parsed is None or name == 'gbdt':
+        return Recipe()
+    return split_recipe({**(overrides or {}), **parsed[1]})[0]
+
+
+def tourney_year(df):
+    """Jahr des Turnierstarts, dieselbe Grenze wie data_loader.load_matches(first_year=...)."""
+    return pd.to_numeric(df['tourney_date'].astype(str).str[:4], errors='coerce')
+
+
+def prepare_recipes(df, recipes, data_start, columns=None):
+    """
+    Rohdaten ab dem frühesten Jahr aller Rezepte -> {Rezept: prepare_matches(...)}. Die Basis Recipe() steht immer
+    drin und ist genau der Frame, den load_prepared(first_year=data_start) liefern würde.
+    """
+    from .evaluation.predictors import MODEL_COLUMNS, prepare_matches
+    columns = MODEL_COLUMNS if columns is None else columns
+    year = tourney_year(df)
+    out = {}
+    for r in dict.fromkeys([*[r for r in recipes if r], Recipe()]):
+        r.validate(data_start)
+        params = r.elo2_params()
+        if isinstance(params, dict):
+            tours = set(df['tour'].fillna('atp')) if 'tour' in df else {'atp'}  # wie prepare_matches
+            missing = sorted(tours - set(params))
+            if missing:
+                raise ValueError(f"elo2={r.elo2}: kein Satz für {', '.join(missing)} in ELO2_SETS")
+        part = df[(year >= r.first_year(data_start)).to_numpy()].reset_index(drop=True)
+        out[r] = prepare_matches(part, columns=columns, elo2_params=params)
+        del part
+    return out
+
+
+def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=None, log=print):
+    """
+    Wie backtest.load_prepared, aber für mehrere Rezepte: Rohdaten einmal ab dem frühesten Jahr laden, je Rezept
+    vorbereiten. Der Rohframe ist beim Rücksprung frei (#80). Fehlen die frühen Jahre in data/matches.csv, bricht der
+    Lauf ab, statt still die Basis zu messen.
+    """
+    from .data_loader import load_matches
+    recipes = [r.validate(data_start) for r in recipes]
+    first = min([data_start] + [r.first_year(data_start) for r in recipes])
+    df = load_matches(first_year=first, last_year=last_year, refresh=refresh, tour=tour)
+    have = int(tourney_year(df).min()) if len(df) else None
+    if have is None or have > first:
+        raise ValueError(f"data/matches.csv beginnt für {tour} erst {have}, die Varianten brauchen Daten ab {first}: "
+                         f"vorher `python -m src.update_data --first-year {first}` laden (#53)")
+    if transform is not None:
+        df = transform(df)
+    log(f"  Rohdaten ab {first}: {len(df)} Matches, Rezepte: {', '.join(r.tag for r in recipes) or '-'}")
+    return prepare_recipes(df, recipes, data_start)
+
+
+def attach_sources(predictors, sources, cache_key=None, log=print):
+    """
+    Jede gbdt-Variante mit Rezept bekommt eine eigene SharedTable mit dem Frame ihres Rezepts als Quelle (eine je
+    Rezept, Varianten mit demselben Rezept teilen sie). Die Basis und Varianten ohne Rezept bleiben bei der gemeinsamen
+    Tabelle. cache_key: Schlüssel der Basistabelle; die Rezepttabellen liegen unter eigenem Namen.
+    """
+    from . import cache
+    from .models.gbdt import SharedTable
+    from .feature_groups import normalize_groups
+    tables, base = {}, []
+    for p in predictors:
+        recipe = getattr(p, 'recipe', None)
+        if not recipe:
+            if hasattr(p, 'shared'):
+                base.append(p)
+            continue
+        if sources is None or recipe not in sources:
+            raise ValueError(f"{p.name}: kein vorbereiteter Frame für {recipe.tag} (load_recipes/prepare_recipes)")
+        if recipe not in tables:
+            key = None if cache_key is None else {**cache_key, 'recipe': recipe.tag,
+                                                  'recipe_code': cache.code_hash(['history.py'])}
+            tables[recipe] = SharedTable(cache_key=key, cache_name=f"gbdt_table_{recipe.tag}", log=log,
+                                         source=sources[recipe])
+        p.shared = tables[recipe]
+        p.shared.add(p.groups)
+    # Die gemeinsame Tabelle trägt nur noch die Gruppen der Modelle, die bei ihr geblieben sind (gleicher Cache-Schlüssel
+    # wie ohne Rezept-Varianten)
+    for shared in {id(p.shared): p.shared for p in base}.values():
+        shared.groups = normalize_groups(tuple(g for p in base if p.shared is shared for g in p.groups))
+    return tables
+
+
+# ------------------------------------------------------------------ Elo2 neu abstimmen (nur Daten vor 2020)
+
+def tune(df, eval_from, eval_to, grid=TUNE_GRID, log=print):
+    """
+    Wie elo.tune, aber mit Log Loss je Level: Spalten log_loss (alle Level), log_loss_main, log_loss_challenger,
+    log_loss_itf auf den gespielten Matches eval_from..eval_to (Turnierjahr). df darf nur Matches bis eval_to enthalten.
+    """
+    from itertools import product
+
+    from .chronology import match_dates
+    years = match_dates(df).dt.year
+    assert years.max() <= eval_to, "Tuning darf keine Daten nach eval_to sehen"
+    played = ~df.apply(is_walkover, axis=1)
+    mask = ((years >= eval_from) & (years <= eval_to) & played).to_numpy()
+    level = (df['level'].fillna('main').replace('', 'main') if 'level' in df else pd.Series('main', index=df.index))
+    level = level.to_numpy()
+    bo5 = (pd.to_numeric(df['best_of'], errors='coerce') == 5).to_numpy() if 'best_of' in df \
+        else np.zeros(len(df), bool)
+    rows = []
+    for c, s, ret, slam in product(grid['c'], grid['s'], grid['ret_weight'], grid['slam_k']):
+        f = elo2_features(df, Elo2Params(c=c, s=s, ret_weight=ret, slam_k=slam, surface_weight=0.0))
+        for w in grid['surface_weight']:
+            mix_w = (1 - w) * f['winner_elo2'] + w * f['winner_elo2_surf']
+            mix_l = (1 - w) * f['loser_elo2'] + w * f['loser_elo2_surf']
+            p3 = expected(mix_w.to_numpy(), mix_l.to_numpy())
+            for use_bo5 in grid['bo5']:
+                p = np.where(bo5, best_of_5(p3), p3) if use_bo5 else p3
+                loss = -np.log(np.clip(p, 1e-15, 1))
+                row = {'c': c, 's': s, 'ret_weight': ret, 'slam_k': slam, 'surface_weight': w, 'bo5': use_bo5,
+                       'log_loss': float(loss[mask].mean()), 'n': int(mask.sum())}
+                for lv in ('main', 'challenger', 'itf'):
+                    m = mask & (level == lv)
+                    row[f'log_loss_{lv}'] = float(loss[m].mean()) if m.any() else np.nan
+                rows.append(row)
+        log(f"  c={c:g} s={s:g}: bester Log Loss {min(r['log_loss'] for r in rows):.4f}")
+    return pd.DataFrame(rows).sort_values('log_loss').reset_index(drop=True)
+
+
+def best_params(result):
+    """Beste Zeile von tune als Elo2Params."""
+    b = result.iloc[0]
+    return Elo2Params(c=float(b['c']), s=float(b['s']), surface_weight=float(b['surface_weight']),
+                      ret_weight=float(b['ret_weight']), slam_k=float(b['slam_k']), bo5=bool(b['bo5']))
+
+
+def main(argv=None):
+    import argparse
+
+    from .data_loader import load_matches
+
+    ap = argparse.ArgumentParser(description="Elo2 für #53 neu abstimmen (nur Daten vor 2020, alle Level)")
+    ap.add_argument('--tour', default='atp')
+    ap.add_argument('--data-start', type=int, default=2005)
+    ap.add_argument('--eval-from', type=int, default=2017)
+    ap.add_argument('--eval-to', type=int, default=2019)
+    ap.add_argument('--name', default='neu', help="Name des Satzes für ELO2_SETS")
+    ap.add_argument('--refresh', action='store_true')
+    args = ap.parse_args(argv)
+    if args.eval_to >= 2020:
+        raise SystemExit("Hyperparameter nur auf Daten vor 2020 wählen (--eval-to <= 2019)")
+    df = load_matches(first_year=args.data_start, last_year=args.eval_to, refresh=args.refresh, tour=args.tour)
+    have = int(tourney_year(df).min())
+    if have > args.data_start:
+        raise SystemExit(f"data/matches.csv beginnt erst {have}: vorher `python -m src.update_data --first-year "
+                         f"{args.data_start}` laden")
+    print(f"{len(df)} Matches {have}–{args.eval_to}, Auswertung {args.eval_from}–{args.eval_to}")
+    result = tune(df, args.eval_from, args.eval_to)
+    print(result.head(15).to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    cur = ELO2_PARAMS.get(args.tour)
+    if cur is not None:
+        same = result[(result['c'] == cur.c) & (result['s'] == cur.s) & (result['surface_weight'] == cur.surface_weight)
+                      & (result['bo5'] == cur.bo5)]
+        print(f"Heutige ELO2_PARAMS ({cur}):")
+        print(same.to_string(index=False, float_format=lambda v: f"{v:.4f}") if len(same) else "  nicht im Grid")
+    print(f"\nFür history.ELO2_SETS['{args.name}']['{args.tour}']:\n    {best_params(result)!r}")
+
+
+if __name__ == "__main__":
+    main()

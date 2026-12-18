@@ -138,10 +138,13 @@ class SharedTable:
     pro Match-Tabelle nur einmal gebaut. Jedes Modell liest daraus seine eigenen Spalten.
     cache_key: Wenn gesetzt, wird die Tabelle unter data/cache/ mit diesem Schlüssel (plus Gruppen) gespeichert und beim
     nächsten Lauf mit gleichem Schlüssel geladen statt neu gebaut (siehe evaluation/experiment.py).
+    source: vorbereitete Matches, aus denen die Tabelle statt aus den Matches des Walk-forward gebaut wird (Obermenge,
+    z.B. mit längerer Historie, src/history.py, #53).
     """
 
-    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print):
+    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print, source=None):
         self.groups = normalize_groups(groups)
+        self.source = source
         self.cache_key, self.cache_name, self.cache_root, self.log = cache_key, cache_name, cache_root, log
         self.built = 0  # wie oft die Tabelle gebaut (nicht geladen) wurde
         self._for, self._table = None, None
@@ -169,10 +172,10 @@ class SharedTable:
             if table is not None:
                 self.log(f"  Feature-Tabelle aus dem Cache ({len(table)} Zeilen)")
             else:
-                table = self._build(matches)
+                table = self._build(matches if self.source is None else self.source)
                 cache.save(self.cache_name, key, table, root=self.cache_root, log=self.log)
         else:
-            table = self._build(matches)
+            table = self._build(matches if self.source is None else self.source)
         self._for, self._table = matches, table
         return table
 
@@ -486,8 +489,12 @@ class GBDTPredictor(Predictor):
         self.period = None
         self.history_ids = None
         self.fits = []  # (Periode, Trainingsende, n, beste Runde, Importance)
+        self.recipe = None  # Datenstand der Variante (src/history.py, #53), gesetzt von make_gbdt
 
     def prepare(self, matches):
+        if self.recipe and self.shared.source is None:
+            raise RuntimeError(f"{self.name} braucht einen eigenen Datenstand ({self.recipe.tag}): nur über den "
+                               f"Experiment-Runner (history.load_recipes, attach_sources)")
         self.table = self.shared.get(matches)
         # Matrix der eigenen Spalten (bei der Standardtabelle eine Sicht auf den Feature-Block, keine Kopie), dazu
         # Datum und Label je Zeile; _train und predict greifen über Zeilenpositionen zu statt über .loc-Kopien (#80)
@@ -542,11 +549,15 @@ def make_gbdt(name, refit='quarter', shared=None, overrides=None):
     GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.serve:seed=1'). overrides: Einstellungen für alle Varianten
     (--params im Experiment-Runner), die Einstellungen im Namen gehen vor. Das Basismodell 'gbdt' bleibt unverändert.
     """
+    from ..history import split_recipe
     groups, own = parse_variant(name)
     settings = {**(overrides or {}), **own} if name != 'gbdt' else {}
+    recipe, settings = split_recipe(settings)  # history/elo2 stellen den Datenstand ein, nicht LightGBM
     _, _, predictor = split_overrides(settings)
-    return GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=groups, shared=shared,
-                         **predictor)
+    model = GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=groups, shared=shared,
+                          **predictor)
+    model.recipe = recipe
+    return model
 
 
 def train_live(matches, params=None, calibration='platt', val_months=12, refit_all=True, half_life_years=None,

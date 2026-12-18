@@ -24,6 +24,9 @@ from .sources import build as build_mod
 from .sources import espn, markets, sackmann, tml, tuk
 from .sources.common import DATA_DIR, LEVELS, MATCHES_PATH, TOURS, write_matches
 
+# Erstes geladenes Jahr, wenn nichts anderes angegeben ist. Wer einmal mit --first-year weiter zurück geladen hat (z.B.
+# 2005 für #53), behält das bei späteren Refreshes: update() liest das Jahr aus update_state.json. Was Training und
+# Live-Pfad davon sehen, bestimmt weiter config.data_years_start.
 FIRST_YEAR = 2015
 STATE_PATH = os.path.join(DATA_DIR, "update_state.json")
 # So viele Tage vor dem Ende der Sackmann-Daten fängt ESPN an (Überlappung für laufende Turniere)
@@ -47,14 +50,25 @@ def is_stale(max_age_hours=24):
     return last is None or not os.path.exists(MATCHES_PATH) or datetime.now() - last > timedelta(hours=max_age_hours)
 
 
+def stored_first_year():
+    """Erstes Jahr des letzten Laufs laut update_state.json, None ohne Eintrag."""
+    try:
+        with open(STATE_PATH, encoding="utf-8") as f:
+            return int(json.load(f)['first_year'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def _coverage(rows):
     """Anzahl Matches je 'tour/level/source' (Daten-Abdeckung pro Level)."""
     from collections import Counter
     return dict(sorted(Counter(f"{r.get('tour')}/{r.get('level') or 'main'}/{r.get('source')}" for r in rows).items()))
 
 
-def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEVELS):
+def update(full=False, first_year=None, log=print, tours=TOURS, levels=LEVELS):
+    """first_year: None = wie beim letzten Lauf (update_state.json), sonst FIRST_YEAR."""
     t0 = time.time()
+    first_year = first_year or stored_first_year() or FIRST_YEAR
     today = date.today()
     years = list(range(first_year, today.year + 1))
 
@@ -104,6 +118,7 @@ def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEV
     last = max(r['match_date'] or r['tourney_date'] for r in rows)
     state = {
         'updated': datetime.now().isoformat(timespec='seconds'),
+        'first_year': first_year,
         'matches': len(rows),
         'last_match_date': last,
         'sackmann_until': cutoffs.get('atp', ''),
@@ -139,7 +154,8 @@ def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEV
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--full", action="store_true", help="alles neu laden")
-    parser.add_argument("--first-year", type=int, default=FIRST_YEAR)
+    parser.add_argument("--first-year", type=int, default=None,
+                        help=f"erstes Jahr (Standard: wie beim letzten Lauf, sonst {FIRST_YEAR})")
     parser.add_argument("--tours", default=",".join(TOURS), help="Kommagetrennt: atp, wta")
     parser.add_argument("--levels", default=",".join(LEVELS), help="Kommagetrennt: main, challenger, itf")
     args = parser.parse_args()

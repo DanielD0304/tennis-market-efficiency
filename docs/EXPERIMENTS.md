@@ -53,6 +53,9 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
   Tabelle unten wird daraus neu erzeugt. `--no-log` für Probeläufe.
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
   `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
+  Ausnahme sind `history=<jahr>` und `elo2=<satz>` (#53, `src/history.py`): Sie ändern den Datenstand, aus dem die
+  Feature-Tabelle der Variante gebaut wird (Historie ab diesem Jahr, Elo2-Parameter aus `history.ELO2_SETS`), nicht
+  die Trainingsmenge.
   `--params key=value` gilt für alle Varianten, nie für die Basis.
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
 - `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
