@@ -2,6 +2,7 @@
 Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.py und evaluation/experiment.py):
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox) und ein Rating aus
 früheren Marktpreisen (market, gemessen mit #49).
+Matchup-Gruppen speed, lefty und venue (Sammelname matchup) stehen in matchup.py (#54).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)): das Standard-gbdt und der Live-Pfad bleiben unverändert, bis eine
 Gruppe nach docs/EXPERIMENTS.md angenommen ist.
@@ -16,6 +17,8 @@ from collections import defaultdict, deque
 from functools import partial
 
 from .elo import expected, k_538
+from .matchup import (MATCHUP_ALIASES, MATCHUP_INPUT_COLUMNS, MATCHUP_PLAYER_FEATURES, MATCHUP_SHARED_FEATURES,
+                      MatchupState)
 from .score import _set_finished
 
 STAT_WINDOW = 20             # letzte N Matches mit Aufschlag-Stats
@@ -37,15 +40,19 @@ FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
-                         'market': MARKET_FEATURES}
+                         'market': MARKET_FEATURES, **MATCHUP_PLAYER_FEATURES}
 # Wahrscheinlichkeiten für A (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu 1 - p)
 GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a']}
+# Werte des Matches, für A und B gleich (bleiben bei swap stehen); Matchup-Gruppen und Sammelnamen aus matchup.py (#54)
+GROUP_SHARED_FEATURES = dict(MATCHUP_SHARED_FEATURES)
+GROUP_ALIASES = dict(MATCHUP_ALIASES)
 
 _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
 # predictors.MODEL_COLUMNS stehen, sonst fallen sie in prepare_matches(columns=...) weg (#80)
 STAT_COLUMNS = [f'{side}_{k}' for k in _STAT_KEYS for side in ('w', 'l')]
-GROUP_INPUT_COLUMNS = STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+GROUP_INPUT_COLUMNS = list(dict.fromkeys(STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+                                         + MATCHUP_INPUT_COLUMNS))
 _NAN = float('nan')
 _stat_rows = partial(deque, maxlen=STAT_WINDOW)  # partial statt lambda: der Stand bleibt picklebar
 
@@ -60,15 +67,16 @@ def _num(value, default=0.0):
 
 def _columns(g):
     """Spalten einer Gruppe in Tabellen-Reihenfolge: erst die Match-Features, dann a/b/diff je Spieler-Feature."""
-    return GROUP_MATCH_FEATURES.get(g, []) + [f'{f}_{x}' for f in GROUP_PLAYER_FEATURES[g] for x in ('a', 'b', 'diff')]
+    return GROUP_MATCH_FEATURES.get(g, []) + GROUP_SHARED_FEATURES.get(g, []) + [f'{f}_{x}' for f in GROUP_PLAYER_FEATURES[g] for x in ('a', 'b', 'diff')]
 
 
 GROUPS = {g: _columns(g) for g in GROUP_PLAYER_FEATURES}
 
 
 def normalize_groups(groups):
-    """Gruppen ohne Doppelte in der Reihenfolge von GROUPS. Unbekannte Gruppen -> ValueError."""
+    """Gruppen ohne Doppelte in der Reihenfolge von GROUPS, Sammelnamen ('matchup') aufgelöst. Unbekannte -> ValueError."""
     groups = [g.strip() for g in (groups or ()) if g and g.strip()]
+    groups = [x for g in groups for x in GROUP_ALIASES.get(g, (g,))]
     unknown = [g for g in groups if g not in GROUPS]
     if unknown:
         raise ValueError(f"Unbekannte Feature-Gruppe {', '.join(unknown)} (bekannt: {', '.join(GROUPS)})")
@@ -194,12 +202,18 @@ class GroupState:
         self.columns = group_columns(self.groups)
         self.players = defaultdict(_Extra)  # (Tour, Name) -> Stand
         self.slope = {}                     # Tour -> [Summe x*y, Summe x*x] für Game-Anteil ~ Elo-Erwartung
+        mu = [g for g in self.groups if g in MATCHUP_PLAYER_FEATURES]
+        self.matchup = MatchupState(mu) if mu else None
 
-    def values(self, tour, a, b, date, surface, best_of):
+    def values(self, tour, a, b, date, surface, best_of, m=None):
+        """m: Match-Dict, nur die Matchup-Gruppen lesen daraus (Turniername, Hand, Halle)."""
         xa, xb = self.players[(tour, a)], self.players[(tour, b)]
         out = []
         for g in self.groups:
-            if g == 'serve':
+            if g in MATCHUP_PLAYER_FEATURES:
+                shared, va, vb = self.matchup.values(g, tour, a, b, m or {}, date, surface)
+                out += shared
+            elif g == 'serve':
                 va, vb = _serve_values(xa, surface), _serve_values(xb, surface)
             elif g == 'form':
                 va, vb = _form_values(xa, date), _form_values(xb, date)
@@ -225,6 +239,8 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if self.matchup is not None:
+            self.matchup.update(m, tour, a, b, a_won, date, surface)
 
     @staticmethod
     def _serve(m, xw, xl, surface):

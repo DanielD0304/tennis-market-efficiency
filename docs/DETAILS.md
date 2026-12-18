@@ -216,6 +216,25 @@ python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
 
+**Matchup-Gruppen** (`src/matchup.py`, #54, noch nicht gemessen): drei Teilgruppen, einzeln wählbar, `matchup` steht
+für alle drei (`gbdt.matchup`).
+
+- `speed`: Court-Speed je Turnier und Untergrund aus den letzten 300 Aufschlag-Beobachtungen dort, als Rest gegen
+  Aufschläger, Rückschläger und gleitenden Tour-Schnitt (`court_ace`, `court_spw`, `court_n`, für A und B gleich),
+  dazu die Aufschlagabhängigkeit des Spielers (`ace_dep`, `serve_dep`) und das Produkt (`court_ace_x`, `court_spw_x`).
+  Aufschlagpunkte statt gehaltener Aufschlagspiele, weil `w_SvGms` nicht in `MODEL_COLUMNS` steht. Auf ATP-Haupttour
+  2015–2024 liegen Monte Carlo, Barcelona und Rom am langsamsten, Stuttgart, Halle und Antalya (Rasen) am schnellsten.
+- `lefty`: Ergebnis minus Elo2-Erwartung gegen Linkshänder (`lefty_res`, geschrumpft mit n + 10, `lefty_n`) und gegen
+  die Hand des heutigen Gegners (`hand_res`, NaN bei unbekannter Hand).
+- `venue`: Ergebnis minus Elo2-Erwartung bei diesem Turnier in früheren Austragungen (`tourney_res`, `tourney_n`;
+  Matches derselben Austragung, also weniger als 20 Tage zurück, zählen nicht), Indoor-Bilanz (`indoor_res`) und die
+  Bilanz unter der heutigen Bedingung (`cond_res`).
+
+Turniere ordnet `matchup.tourney_key` über den Namen zu, nicht über die `tourney_id`: 'Cincinnati Masters' und
+'ATP Cincinnati' werden zu `cincinnati`. Der Schlüssel entsteht allein aus der Zeile; `build._tourney_lookup` braucht
+alle Zeilen vorab und wäre ein Blick nach vorn. Grenze: 'Canada Masters' (Sackmann) und 'ATP Montreal' (Kalshi)
+bekommen verschiedene Schlüssel. Leakage-Tests in `tests/test_matchup.py`.
+
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
 unten), die Vorhersagen sind bitgleich.

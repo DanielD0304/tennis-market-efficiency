@@ -149,7 +149,7 @@ class FeatureBuilder:
     Stand (ohne ihn zu ändern), update(m) schreibt das Ergebnis ein. feature_table ruft beides im
     Wechsel auf, predict.MatchPredictor nutzt row() für Matches, die noch nicht gespielt sind.
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
-    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market'), Standard keine.
+    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market', Matchup aus #54), Standard keine.
     """
 
     def __init__(self, groups=()):
@@ -160,7 +160,7 @@ class FeatureBuilder:
     def extra_values(self, m):
         """Werte der Zusatzgruppen in der Reihenfolge von self.extra.columns (Stand vor dem Match)."""
         return self.extra.values(_text(m.get('tour')) or 'atp', m['player_a'], m['player_b'], m['date'],
-                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3)
+                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3, m=m)
 
     def row(self, m, with_extra=True):
         tour = _text(m.get('tour')) or 'atp'
