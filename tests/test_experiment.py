@@ -272,7 +272,7 @@ def test_log_basis_column(tmp_path):
     doc.write_text(f"{start}\n{end}\n", encoding='utf-8')
     experiment.update_doc(log, doc)
     text = doc.read_text(encoding='utf-8')
-    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + elox' in text
+    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + serve + elox' in text
 
 
 def test_repo_log_has_basis():
