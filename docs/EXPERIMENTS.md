@@ -129,4 +129,7 @@ Erzeugt von `python -m src.evaluation.experiment` aus `docs/experiments/log.csv`
 | Datum | Issue | Commit | Tour | Variante | Fenster, Refit | n (Haupttour) | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung | CPU |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.serve` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0001 | −0,0014 | −0,0023 | [−0,0024, −0,0004] | 13/16 | Vorlauf: verworfen (3: itf signifikant schlechter (+0.0010)) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.form` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0008 | +0,0002 | −0,0001 | [−0,0006, +0,0011] | 6/16 | Vorlauf: verworfen (1: Haupttour +0.0002, KI [-0.0006, +0.0011]; 2: Quartale besser 6/16; 4: +0.0002 liegt nicht über der Rauschgrenze 0.0005) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.elox` | dev 2021–2024, year, Vorlauf nach Port auf main | 16.977 | −0,0035 | −0,0013 | −0,0016 | [−0,0025, −0,0002] | 13/16 | Vorlauf: angenommen, wenn live verfügbar (Punkt 5) | 224 min |
 <!-- experiment-log:end -->
