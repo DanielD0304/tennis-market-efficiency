@@ -33,7 +33,7 @@ import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
 from ..feature_groups import group_columns, normalize_groups
-from ..features import FEATURE_COLUMNS, feature_table
+from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -41,6 +41,11 @@ ELO2_FEATURES = [f'{c}_{x}' for c in ('elo2', 'elo2_surf', 'elo2_mix', 'elo2_n')
     + ['elo2_prob_a']
 FEATURES = FEATURE_COLUMNS + ELO2_FEATURES
 REFIT = {'month': 'M', 'quarter': 'Q', 'year': 'Y'}
+# Feature-Matrix und Trainingsdaten (#80). float64 hält die Vorhersagen bitgleich zum Stand davor. float32 spart im
+# ATP-Walk-forward nur noch rund 0,35 GB Spitzenspeicher (2,2 -> 1,9 GB je Schritt), ändert aber das Binning von
+# LightGBM (gerundete Werte fallen zusammen) und damit die Bäume: auf den erfundenen Matches der Tests bis 0,04 in p.
+# Ein Wechsel auf float32 ist deshalb eine Modelländerung und wird nach docs/EXPERIMENTS.md gemessen.
+DTYPE = np.float64
 
 
 def model_path(tour):
@@ -48,12 +53,24 @@ def model_path(tour):
 
 
 def gbdt_table(matches, builder=None, groups=()):
-    """Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches."""
+    """
+    Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches. Alle FEATURES liegen
+    als ein Block (DTYPE) in einem vorab angelegten Array (#80): keine Zeilen-Dicts, und GBDTPredictor nimmt ihn als
+    Sicht ohne Kopie.
+    """
     if normalize_groups(groups):
         raise NotImplementedError("Zusatzgruppen baut feature_table erst mit #47")
-    table = feature_table(matches, builder)
+    values = np.empty((len(matches), len(FEATURES)), DTYPE)
+    fill_features(matches, builder if builder is not None else FeatureBuilder(), values)
+    n = len(FEATURE_COLUMNS)
+    for j, c in enumerate(ELO2_FEATURES):
+        values[:, n + j] = _elo2_column(matches, c)
+    if DTYPE == np.float32:
+        flip = swap_plan(FEATURES)[1]
+        values[:, flip] = on_grid(values[:, flip])
+    table = table_frame(matches, values, FEATURES)
     table.index = matches.index
-    return add_elo2(table, matches)
+    return table
 
 
 # Schlüssel in 'gbdt:<key>=<wert>', die den Predictor statt GBDTParams einstellen
@@ -134,7 +151,8 @@ class SharedTable:
     def _build(self, matches):
         self.built += 1
         table = gbdt_table(matches, groups=self.groups).set_index('match_id')
-        return table[~table.index.duplicated()]
+        dup = table.index.duplicated()
+        return table[~dup] if dup.any() else table
 
     def get(self, matches):
         if self._for is matches:
@@ -158,6 +176,15 @@ class SharedTable:
         return table
 
 
+def _elo2_column(matches, col):
+    """Elo2-Feature aus prepare_matches in float64, die Differenz wie in add_elo2."""
+    def get(c):
+        return matches[c].to_numpy(float) if c in matches else np.full(len(matches), np.nan)
+    if col.endswith('_diff'):
+        return get(col[:-len('_diff')] + '_a') - get(col[:-len('_diff')] + '_b')
+    return get(col)
+
+
 def add_elo2(table, matches):
     for c in ('elo2', 'elo2_surf', 'elo2_mix', 'elo2_n'):
         a = matches[f'{c}_a'] if f'{c}_a' in matches else np.nan
@@ -179,6 +206,46 @@ def swap(X):
             out[c] = 1 - X[c]
         elif c.endswith('_diff'):
             out[c] = -X[c]
+    return out
+
+
+def swap_plan(columns):
+    """
+    swap als Index-Plan für eine Matrix mit diesen Spalten: (Quellspalte je Spalte, Spalten mit 1 - x, Spalten mit -x).
+    Spiegelt dieselben Spalten wie swap, nur ohne DataFrame-Kopien.
+    """
+    columns = list(columns)
+    pos = {c: i for i, c in enumerate(columns)}
+    source, flip, negate = list(range(len(columns))), [], []
+    for i, c in enumerate(columns):
+        if c.endswith('_a') and c[:-2] + '_b' in pos:
+            j = pos[c[:-2] + '_b']
+            source[i], source[j] = j, i
+        elif c.endswith('_a'):
+            flip.append(i)
+        elif c.endswith('_diff'):
+            negate.append(i)
+    return np.array(source), np.array(flip, dtype=int), np.array(negate, dtype=int)
+
+
+# Nur mit DTYPE float32: Wahrscheinlichkeiten (Spalten, die swap zu 1 - x spiegelt) liegen auf dem Raster 2^-24, dort
+# ist 1 - x in float32 exakt, also 1 - (1 - x) == x. Ohne Raster weicht 1 - (1 - x) in float32 um ein ulp ab, und
+# LightGBM legt Schwellen auch zwischen Werte, die nur ein float32-ulp auseinanderliegen (z.B. h2h_pct_a = 1/3 und
+# 1 - 2/3); die symmetrische Vorhersage wäre dann nicht mehr exakt symmetrisch. Abweichung vom Wert höchstens 3e-8.
+GRID = 2.0 ** 24
+
+
+def on_grid(values):
+    """Werte auf das Raster 2^-24 runden (float32, NaN bleibt NaN)."""
+    return (np.round(np.asarray(values, np.float64) * GRID) / GRID).astype(DTYPE)
+
+
+def swap_into(X, out, plan):
+    """Gespiegelte Zeilen von X (Matrix) nach out schreiben, plan aus swap_plan."""
+    source, flip, negate = plan
+    np.take(X, source, axis=1, out=out)
+    out[:, flip] = 1 - out[:, flip]
+    out[:, negate] = -out[:, negate]
     return out
 
 
@@ -237,9 +304,38 @@ class GBDTModel:
     def booster(self):
         return self.boosters[0] if self.boosters else None
 
-    def _augment(self, X, y):
-        X = X[self.features]
-        return pd.concat([X, swap(X)], ignore_index=True), np.concatenate([y, 1 - np.asarray(y)])
+    def _matrix(self, X):
+        """
+        Feature-Matrix als DTYPE: DataFrame -> Spalten self.features, ndarray wird so genommen (gleiche Spalten).
+        Bei float32 Wahrscheinlichkeits-Spalten auf das Raster (on_grid); Werte aus gbdt_table liegen schon darauf.
+        """
+        if isinstance(X, pd.DataFrame):
+            X = X[self.features]
+        X = np.asarray(X, dtype=DTYPE)
+        flip = swap_plan(self.features)[1]
+        if DTYPE == np.float32 and len(flip) and len(X):
+            gridded = on_grid(X[:, flip])
+            if not np.array_equal(gridded, X[:, flip], equal_nan=True):
+                X = X.copy()
+                X[:, flip] = gridded
+        return X
+
+    def _augment(self, parts, y):
+        """
+        Zeilen aus parts (Matrizen, nacheinander) plus dieselben gespiegelt, in einem vorab angelegten Array.
+        Statt concat(X, swap(X)) mit DataFrame-Kopien: so liegt die Trainingsmenge nur einmal im Speicher.
+        """
+        parts = [self._matrix(X) for X in parts]
+        n = sum(len(X) for X in parts)
+        out = np.empty((2 * n, len(self.features)), DTYPE)
+        plan = swap_plan(self.features)
+        i = 0
+        for X in parts:
+            out[i:i + len(X)] = X
+            swap_into(X, out[n + i:n + i + len(X)], plan)
+            i += len(X)
+        y = np.asarray(y, float)
+        return out, np.concatenate([y, 1 - y])
 
     def _weights(self, dates, ref):
         """Zeitgewichte für die gespiegelte Tabelle (None ohne half_life_years oder ohne Datum)."""
@@ -249,10 +345,10 @@ class GBDTModel:
         w = 0.5 ** (np.clip(age, 0, None) / self.half_life_years)
         return np.concatenate([w, w])
 
-    def _dataset(self, X, y, dates, ref):
+    def _dataset(self, parts, y, dates, ref):
         import lightgbm as lgb
-        Xa, ya = self._augment(X, np.asarray(y, float))
-        return lgb.Dataset(Xa, ya, weight=self._weights(dates, ref), free_raw_data=True)
+        Xa, ya = self._augment(parts, y)
+        return lgb.Dataset(Xa, ya, weight=self._weights(dates, ref), feature_name=self.features, free_raw_data=True)
 
     def _train(self, data, rounds, seed_offset=0, **kwargs):
         import lightgbm as lgb
@@ -267,15 +363,17 @@ class GBDTModel:
                   default=None) if has_dates else None
         if not has_dates:
             dates_train = dates_val = None
-        train_set = self._dataset(X_train, y_train, dates_train, ref)
+        X_train, X_val = self._matrix(X_train), self._matrix(X_val)
+        train_set = self._dataset([X_train], y_train, dates_train, ref)
         self.n_rows = len(X_train)
         if not len(X_val):
             # Ohne Validierungsfenster: feste, vorsichtige Rundenzahl und keine Kalibrierung
             self.best_iteration = 300
             self.boosters = [self._train(train_set, 300, k) for k in range(self.n_seeds)]
             return self
-        Xv, yv = self._augment(X_val, np.asarray(y_val, float))
-        valid = lgb.Dataset(Xv, yv, reference=train_set)
+        Xv, yv = self._augment([X_val], y_val)
+        valid = lgb.Dataset(Xv, yv, reference=train_set, feature_name=self.features)
+        del Xv
         first = self._train(train_set, self.params.max_rounds, valid_sets=[valid],
                             callbacks=[lgb.early_stopping(self.params.early_stopping, verbose=False)])
         self.best_iteration = first.best_iteration or self.params.max_rounds
@@ -287,18 +385,20 @@ class GBDTModel:
             self.n_rows = len(X_train) + len(X_val)
             y_all = np.concatenate([np.asarray(y_train, float), np.asarray(y_val, float)])
             d_all = pd.concat([pd.Series(dates_train), pd.Series(dates_val)]) if has_dates else None
-            X_all = pd.concat([X_train, X_val])
+            # Das erste Modell hält die gebinnten Trainingsdaten: vor dem Refit freigeben (#80)
+            del first, train_set, valid
+            self.boosters = []
             # Datensatz je Seed neu: LightGBM gibt die Rohdaten nach dem ersten Training frei
-            self.boosters = [self._train(self._dataset(X_all, y_all, d_all, ref), self.best_iteration, k)
+            self.boosters = [self._train(self._dataset([X_train, X_val], y_all, d_all, ref), self.best_iteration, k)
                              for k in range(self.n_seeds)]
         else:
-            self.boosters += [self._train(self._dataset(X_train, y_train, dates_train, ref), self.best_iteration, k)
+            self.boosters += [self._train(self._dataset([X_train], y_train, dates_train, ref), self.best_iteration, k)
                               for k in range(1, self.n_seeds)]
         return self
 
     def predict_raw(self, X):
-        X = X[self.features]
-        Xs = swap(X)
+        X = self._matrix(X)
+        Xs = swap_into(X, np.empty_like(X), swap_plan(self.features))
         p = [(b.predict(X, num_iteration=self.best_iteration)
               + 1 - b.predict(Xs, num_iteration=self.best_iteration)) / 2 for b in self.boosters]
         return np.mean(p, axis=0)
@@ -338,12 +438,23 @@ def split_by_time(dates, val_months):
 
 
 def fit_on_history(table, labels, dates, params=None, calibration='platt', val_months=12, refit_all=True,
-                   half_life_years=None, n_seeds=1, features=FEATURES):
-    """Training < Grenze < Validierung (zeitlich danach), alles aus der übergebenen Historie."""
+                   half_life_years=None, n_seeds=1, features=FEATURES, rows=None):
+    """
+    Training < Grenze < Validierung (zeitlich danach), alles aus der übergebenen Historie.
+    table: DataFrame mit den Spalten features oder Matrix (DTYPE) mit genau diesen Spalten. rows: Zeilenpositionen der
+    Historie in table (labels und dates gehören dann zu rows); so wird die Historie nicht erst als Ganzes kopiert.
+    """
+    dates = pd.Series(dates).reset_index(drop=True) if not isinstance(dates, pd.Series) else dates
+    labels = np.asarray(labels, float)
     cut = split_by_time(dates, val_months)
-    train, val = dates <= cut, dates > cut
+    train, val = (dates <= cut).to_numpy(), (dates > cut).to_numpy()
     model = GBDTModel(params, calibration, features, refit_all, half_life_years, n_seeds)
-    return model.fit(table[train], labels[train], table[val], labels[val], dates[train], dates[val])
+    if rows is None:
+        take = (lambda m: table[m]) if isinstance(table, pd.DataFrame) else (lambda m: table[np.flatnonzero(m)])
+    else:
+        rows = np.asarray(rows)
+        take = (lambda m: table[rows[m]])
+    return model.fit(take(train), labels[train], take(val), labels[val], dates[train], dates[val])
 
 
 class GBDTPredictor(Predictor):
@@ -377,20 +488,30 @@ class GBDTPredictor(Predictor):
 
     def prepare(self, matches):
         self.table = self.shared.get(matches)
+        # Matrix der eigenen Spalten (bei der Standardtabelle eine Sicht auf den Feature-Block, keine Kopie), dazu
+        # Datum und Label je Zeile; _train und predict greifen über Zeilenpositionen zu statt über .loc-Kopien (#80)
+        self._X = self.table[self.features].to_numpy(DTYPE)
+        self._dates = self.table['date'].to_numpy()
+        self._labels = self.table['label'].to_numpy(float)
 
     def fit(self, history):
         super().fit(history)
         h = history[playable(history)]
         self.history_ids = h['match_id'].to_numpy()
 
+    def _rows(self, ids):
+        pos = self.table.index.get_indexer(ids)
+        assert (pos >= 0).all(), "gbdt: Match fehlt in der Feature-Tabelle"
+        return pos
+
     def _train(self, period):
         # Nur die eigenen Spalten: die geteilte Tabelle trägt auch die der anderen Varianten
-        rows = self.table.loc[self.history_ids, ['date', 'label'] + self.features]
-        assert rows['date'].max() <= self.fit_max_date, "gbdt: Trainingszeilen nach dem Ende der Historie"
-        dates = rows['date']
-        self.model = fit_on_history(rows, rows['label'].to_numpy(float), dates, self.params, self.calibration,
+        rows = self._rows(self.history_ids)
+        dates = pd.Series(self._dates[rows])
+        assert dates.max() <= self.fit_max_date, "gbdt: Trainingszeilen nach dem Ende der Historie"
+        self.model = fit_on_history(self._X, self._labels[rows], dates, self.params, self.calibration,
                                     self.val_months, self.refit_all, self.half_life_years, self.n_seeds,
-                                    self.features)
+                                    self.features, rows=rows)
         self.period = period
         self.fits.append({'period': str(period), 'train_until': dates.max(), 'n': len(rows),
                           'best_iteration': self.model.best_iteration, 'importance': self.model.importance()})
@@ -406,7 +527,7 @@ class GBDTPredictor(Predictor):
             if len(self.history_ids) < self.min_train:
                 return np.full(len(window), np.nan)
             self._train(period)
-        return self.model.predict(self.table.loc[window['match_id'], self.features])
+        return self.model.predict(self._X[self._rows(window['match_id'])])
 
     def importance(self):
         """Mittlerer Gain-Anteil je Feature über alle Fits, absteigend."""
@@ -441,7 +562,7 @@ def main(argv=None):
 
     from ..config import default_config
     from ..data_loader import load_matches
-    from ..evaluation.predictors import prepare_matches
+    from ..evaluation.predictors import MODEL_COLUMNS, prepare_matches
 
     ap = argparse.ArgumentParser(description="LightGBM-Live-Modell auf allen Daten trainieren")
     ap.add_argument('--tour', default='atp')
@@ -455,7 +576,7 @@ def main(argv=None):
     ap.add_argument('--no-refresh', action='store_true')
     args = ap.parse_args(argv)
     df = load_matches(first_year=default_config.data_years_start, refresh=not args.no_refresh, tour=args.tour)
-    model = train_live(prepare_matches(df), calibration=args.calibration, val_months=args.val_months,
+    model = train_live(prepare_matches(df, columns=MODEL_COLUMNS), calibration=args.calibration, val_months=args.val_months,
                        refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds)
     path = model_path(args.tour)
     model.save(path)

@@ -29,7 +29,7 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
    (`src/feature_groups.py`, die Gruppen kommen mit #47), `gbdt:<key>=<wert>` für Einstellungen.
 3. **Vorlauf** mit jährlichem Refit (`--gbdt-refit year`), um grobe Fehler billig zu finden.
 4. **Messung** mit quartalsweisem Refit auf dem Dev-Fenster, beide Touren, Variante gegen Basis auf derselben
-   Stichprobe (gepaarter Bootstrap).
+   Stichprobe (gepaarter Block-Bootstrap über Turnier × Woche, seit #85).
 5. **Entscheidung** nach der Annahmeregel.
 6. **Eintrag** im Log unten, Ergebnis ins Issue, bei Annahme: Standardmodell, Live-Pfad und Live-Modell nachziehen.
 
@@ -44,7 +44,12 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
 
 - Rechnet je Tour einen Walk-forward über das Dev-Fenster mit `market`, `gbdt` und den Varianten, druckt die Tabelle
   von `metrics.compare_to_base` (gepaarter Bootstrap auf derselben Stichprobe, je Level, „main, scharfer Preis") und
-  die Entscheidung nach der Annahmeregel. Je Tour und Variante kommt eine Zeile in `docs/experiments/log.csv`, die
+  die Entscheidung nach der Annahmeregel.
+- Das KI ist ein Block-Bootstrap (#85): gezogen werden ganze Cluster aus Tour, Turniername und Kalenderwoche
+  (`metrics.cluster_keys`, Spalte `n_clusters` in der Tabelle), weil Matches einer Turnierwoche nicht unabhängig sind.
+  `--cluster player_week` zieht stattdessen Gruppen von Matches, die in einer Woche einen Spieler teilen,
+  `--cluster none` jedes Match einzeln wie vor #85. Beides steht dann in der Notiz der Log-Zeile; entschieden wird mit
+  dem Standard (Entscheidung vom 11.12.2026 in `ROADMAP.md`). Je Tour und Variante kommt eine Zeile in `docs/experiments/log.csv`, die
   Tabelle unten wird daraus neu erzeugt. `--no-log` für Probeläufe.
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
   `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
@@ -58,7 +63,8 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
 - Fenster und Rauschgrenze stehen als `DEV`, `HOLDOUT` und `NOISE_LL` nur in `src/evaluation/experiment.py`.
 
 So setzt der Befehl die Annahmeregel um (`experiment.decide`): Punkt 1, 2 und 4 auf der Haupttour mit allen Matches
-(nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die Quartale in Punkt 2 sind die
+(nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die KI in Punkt 1 und 3 aus dem
+Block-Bootstrap, die Quartale in Punkt 2 sind die
 Quartale der Haupttour, „zwei Drittel" heißt mindestens 2/3 (z.B. 8 von 12). Punkt 3 prüft Challenger und ITF der
 gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0005 (untere Grenze aus #36).
 Punkt 5 prüft niemand automatisch: Erfüllt eine Variante 1 bis 4, steht „angenommen, wenn live verfügbar (Punkt 5)"
@@ -68,7 +74,8 @@ im Log.
 
 Eine Variante wird nur übernommen, wenn alle Punkte gelten:
 
-1. Haupttour: Log Loss besser als die Basis, das 95-%-Konfidenzintervall der Differenz schließt die 0 aus.
+1. Haupttour: Log Loss besser als die Basis, das 95-%-Konfidenzintervall der Differenz schließt die 0 aus
+   (Block-Bootstrap über Turnier × Woche, seit #85; die Schwelle selbst ist unverändert).
 2. Die Variante ist in mindestens zwei Dritteln der Quartale besser.
 3. Kein Level wird signifikant schlechter (Challenger, ITF, jeweils beide Touren).
 4. Die Differenz liegt über der Rauschgrenze (Streuung über Seeds, wird mit #36 gemessen und hier eingetragen).
@@ -79,9 +86,28 @@ unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als
 
 **Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
 
-**Laufzeit eines Experiments** (#36): ein Walk-forward über zwei Jahre mit jährlichem Refit braucht je Tour rund 2.000 bis 4.400 CPU-Sekunden, 7 bis 17 Minuten Uhrzeit und 6 bis 7 GB Speicher. Mit Browser und Claude-App lagert der Rechner dabei aus (#80). Laufzeiten deshalb als CPU-Zeit angeben, nicht als Uhrzeit. Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster
-2021–2024 mit quartalsweisem Refit, Basis und einer Variante: ATP 362 CPU-Minuten, 29 Minuten Uhrzeit (11.12.2026,
-erster Lauf, Feature-Tabelle neu gebaut). Mit `--gbdt-refit year` als Vorlauf deutlich weniger.
+**Laufzeit eines Experiments**: immer als **CPU-Zeit plus Spitzenspeicher** angeben, nicht als Uhrzeit. Die Uhrzeit
+hängt davon ab, ob der Rechner schläft, auslagert oder ein zweiter Lauf parallel rechnet; der Runner und der Backtest
+drucken beides am Ende jeder Tour („Laufzeit …: x CPU-Minuten, …, Spitzenspeicher y GB“, Prozess-Peak, braucht
+`psutil`). Je Schritt misst `python -m src.evaluation.memprofile` (#80).
+
+ATP-Walk-forward 2025–2026, jährlicher Refit, Warm-up 1 Jahr, nur market + gbdt, Daten ab 2015 (352.468 Matches),
+gemessen am 11.12.2026 mit
+`python -m src.evaluation.memprofile --tour atp --start 2025 --end 2026 --refit year --full`:
+
+| Stand | Spitzenspeicher (privat) | CPU-Zeit | Uhrzeit |
+|---|---:|---:|---:|
+| vor #80 (a3998f8) | 6,5 GB | 3.588 s | 12 min |
+| nach #80 | 2,5 GB | 3.268 s | 9 min |
+
+Die Vorhersagen sind bitgleich (75.083 Matches, größte Abweichung in `p_gbdt` 0). Die CPU-Zeit streut zwischen
+Läufen stark (einzelne Schritte um 35 % bis Faktor 2), weil parallel ein zweiter Agent rechnete; belastbar sind
+Speicher und Bitgleichheit; den größten Teil nehmen die drei gbdt-Fits (je rund
+900 CPU-Sekunden auf 16 Kernen). Je Schritt in `docs/DETAILS.md` unter „Speicher des Walk-forward“.
+
+Ein Experiment mit dem Runner (#37) auf dem Dev-Fenster 2021–2024 mit quartalsweisem Refit, Basis und einer Variante:
+ATP 362 CPU-Minuten (11.12.2026, erster Lauf, Feature-Tabelle neu gebaut, vor #80). Mit `--gbdt-refit year` als Vorlauf
+deutlich weniger.
 
 ## Was nicht erlaubt ist
 
@@ -123,6 +149,7 @@ Die beiden Zeilen vom 08.12. sind Datenkorrekturen, keine Modell-Experimente, un
 ### Mit dem Experiment-Runner
 
 Erzeugt von `python -m src.evaluation.experiment` aus `docs/experiments/log.csv`, nicht von Hand bearbeiten.
+Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danach ist es der Block-Bootstrap (#85).
 „n" ist die Zahl der Matches auf der Haupttour, „CPU" die CPU-Zeit des ganzen Laufs je Tour.
 
 <!-- experiment-log:start -->

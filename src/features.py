@@ -205,18 +205,42 @@ class FeatureBuilder:
 
 
 FEATURE_COLUMNS = MATCH_FEATURES + [f'{f}_{x}' for f in PLAYER_FEATURES for x in ('a', 'b', 'diff')]
+# Spalten von prepare_matches, die FeatureBuilder.row und update lesen
+INPUT_COLUMNS = list(dict.fromkeys(KEY_COLUMNS + [
+    'surface', 'tourney_ioc', 'best_of', 'court', 'score', 'minutes', 'elo_a', 'elo_b', 'rank_a', 'rank_b',
+    'winner_dob', 'loser_dob', 'winner_hand', 'loser_hand', 'winner_ioc', 'loser_ioc']))
+
+
+def fill_features(matches, builder, out):
+    """
+    Schreibt die FEATURE_COLUMNS je Match in die ersten Spalten von out (vorab angelegt, eine Zeile pro Match
+    in der Reihenfolge von matches). Liest nur INPUT_COLUMNS als Spalten-Arrays statt to_dict('records') über alle
+    Spalten. Erst die Zeile aus dem Stand VOR dem Match, dann fließt das Ergebnis ein.
+    """
+    from .data_loader import records
+    for i, m in enumerate(records(matches, INPUT_COLUMNS)):
+        row = builder.row(m)  # erst die Zeile aus dem Stand VOR dem Match ...
+        out[i, :len(FEATURE_COLUMNS)] = [row[c] for c in FEATURE_COLUMNS]
+        builder.update(m)     # ... dann fließt das Ergebnis ein
+    return out
+
+
+def table_frame(matches, values, columns):
+    """KEY_COLUMNS aus matches plus die Feature-Matrix values (ein Block, ohne Kopie) als DataFrame."""
+    table = pd.DataFrame(values, columns=columns, copy=False)
+    for i, c in enumerate(KEY_COLUMNS):
+        table.insert(i, c, matches[c].to_numpy() if c in matches.columns else None)
+    return table
 
 
 def feature_table(matches, builder=None):
     """
     matches: Ausgabe von evaluation.predictors.prepare_matches (A/B-Sicht, mit elo_a/elo_b).
-    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES,
+    -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES (float64 wie vor #80;
+    float32 würde die LightGBM-Bins verschieben),
     in der Reihenfolge von matches (die schon chronologisch ist). builder: FeatureBuilder, der danach
     den Stand nach dem letzten Match hält (für Live-Vorhersagen).
     """
     builder = builder if builder is not None else FeatureBuilder()
-    rows = []
-    for m in matches.to_dict('records'):
-        rows.append(builder.row(m))  # erst die Zeile aus dem Stand VOR dem Match ...
-        builder.update(m)            # ... dann fließt das Ergebnis ein
-    return pd.DataFrame(rows, columns=KEY_COLUMNS + FEATURE_COLUMNS)
+    values = fill_features(matches, builder, np.empty((len(matches), len(FEATURE_COLUMNS)), np.float64))
+    return table_frame(matches, values, FEATURE_COLUMNS)
