@@ -16,6 +16,12 @@ nach jedem Daten-Update. Die Modelle selbst (models/gbdt_<tour>.pkl) werden jede
 Der Untergrund wird, wenn nicht angegeben, aus dem Turniernamen bestimmt (build._tourney_lookup),
 sonst aus dem Turnier, das beide Spieler gerade spielen. Ein expliziter Untergrund hat Vorrang.
 
+Feature-Gruppen (#47): Der Feature-Stand führt die Gruppen aus feature_groups.live_groups() mit (Vereinigung der
+Standardgruppen aller Touren, DEFAULT_GROUPS), jedes gbdt-Modell liest daraus die Spalten seiner Tour. Ein Live-Modell,
+dessen Spalten nicht zu den Standardgruppen seiner Tour passen (z.B. trainiert vor #47), wird beim Laden abgelehnt.
+Die Live-Zeile gleicht der Zeile aus models.gbdt.gbdt_table (tests/test_predict.py), mit den bekannten Lücken: indoor
+ist live immer 0 (#74, kein Court in der Abfrage), W/O-Zeilen fehlen in der Historie wie im Training.
+
 Welches Modell rechnet, ist konfigurierbar (config.live_model oder MatchPredictor(model=...)):
     gbdt         LightGBM (models/gbdt_<tour>.pkl, erzeugt mit python -m src.models.gbdt --tour atp)
     elo2         Elo2 (src/elo.py), braucht kein trainiertes Modell
@@ -45,7 +51,8 @@ from . import cache
 from . import data_loader as dl
 from .chronology import match_dates
 from .config import default_config
-from .elo import Elo2, compute_elo_ratings
+from .elo import Elo2, _best_of, _surface, compute_elo_ratings
+from .feature_groups import STAT_COLUMNS, default_groups, group_columns, live_groups
 from .names import candidate_keys, player_key
 from .features import is_walkover
 from .sources.build import GRAND_SLAMS, VALID_SURFACES, _tourney_lookup
@@ -61,13 +68,15 @@ DEFAULT_SURFACE = 'Hard'
 LIVE_MODELS = ('gbdt', 'elo2')
 
 # Spalten, die der Durchlauf in _build_history liest (liest er ein neues Feld, gehört es hierher).
-ROW_COLUMNS = ('winner_name', 'loser_name', 'status', 'score', 'tour', 'surface', 'tourney_level', 'tourney_name',
-               'round', 'played_on', 'minutes', 'winner_rank', 'loser_rank', 'w_svpt', 'winner_elo_after',
-               'loser_elo_after') + tuple(f'{side}_{k}' for side in ('winner', 'loser') for k in ('dob', 'hand', 'ioc'))
+# Aufschlag-Stats (STAT_COLUMNS) und best_of für die Feature-Gruppen (feature_groups.GROUP_INPUT_COLUMNS, #47)
+ROW_COLUMNS = tuple(dict.fromkeys(
+    ('winner_name', 'loser_name', 'status', 'score', 'tour', 'surface', 'tourney_level', 'tourney_name', 'round',
+     'played_on', 'minutes', 'best_of', 'winner_rank', 'loser_rank', 'w_svpt', 'winner_elo_after', 'loser_elo_after')
+    + tuple(f'{side}_{k}' for side in ('winner', 'loser') for k in ('dob', 'hand', 'ioc')) + tuple(STAT_COLUMNS)))
 # Was im Cache landet, und der Code, von dem es abhängt: ändert sich eine dieser Dateien, wird neu gebaut
 STATE = ('h2h', 'players', '_index', 'matches', 'ranks', 'elo', 'tour', 'meta', 'elo2', 'features',
          'last_match_date', '_surface_rows')
-STATE_SOURCES = ('predict.py', 'elo.py', 'features.py', 'chronology.py', 'data_loader.py',
+STATE_SOURCES = ('predict.py', 'elo.py', 'features.py', 'feature_groups.py', 'chronology.py', 'data_loader.py',
                  'names.py', 'score.py', 'evaluation/predictors.py', 'sources/build.py', 'sources/common.py')
 
 
@@ -108,15 +117,31 @@ class MatchPredictor:
             self._init_gbdt(gbdt_dir or os.path.join(REPO_ROOT, 'models'))
 
     def _init_gbdt(self, folder):
-        """LightGBM pro Tour laden (den Feature-Stand bis heute baut _build_history bzw. liefert der Cache)."""
-        from .models.gbdt import GBDTModel
+        """
+        LightGBM pro Tour laden (den Feature-Stand bis heute baut _build_history bzw. liefert der Cache). Das Modell muss
+        genau die Spalten des Standard-gbdt seiner Tour erwarten (FEATURES + Standardgruppen), sonst ValueError: ein
+        Modell von vor #47 bekäme sonst still eine Zeile, die nicht zu seinem Training passt.
+        """
+        from .models.gbdt import FEATURES, GBDTModel
 
         self.gbdt = {}
         for tour in sorted(set(self.tour.values())):
             path = os.path.join(folder, f'gbdt_{tour}.pkl')
+            hint = f"python -m src.models.gbdt --tour {tour}"
             if not os.path.exists(path):
-                raise FileNotFoundError(f"Kein LightGBM-Modell unter {path} (python -m src.models.gbdt --tour {tour}).")
-            self.gbdt[tour] = GBDTModel.load(path)
+                raise FileNotFoundError(f"Kein LightGBM-Modell unter {path} ({hint}).")
+            model = GBDTModel.load(path)
+            groups = default_groups(tour)
+            if list(model.features) != FEATURES + group_columns(groups) or (model.groups or ()) != groups:
+                have = ', '.join(model.groups) if model.groups else 'keine'
+                raise ValueError(f"Das Live-Modell {path} passt nicht zum Standard-gbdt für {tour.upper()}: "
+                                 f"trainiert mit Feature-Gruppen {have}, erwartet {', '.join(groups) or 'keine'} "
+                                 f"(feature_groups.DEFAULT_GROUPS). Neu trainieren: {hint}")
+            extra = self.features.extra
+            missing = set(model.features) - set(FEATURES + (extra.columns if extra is not None else []))
+            if missing:
+                raise ValueError(f"Der Feature-Stand führt die Spalten {sorted(missing)} nicht mit (live_groups)")
+            self.gbdt[tour] = model
 
     # ------------------------------------------------------------------ Daten
 
@@ -185,7 +210,12 @@ class MatchPredictor:
         self.tour = {}  # Name -> 'atp'/'wta'
         self.meta = {}  # Name -> {'dob', 'hand', 'ioc'} (neuester Stand)
         self.elo2 = Elo2()  # Stand nach dem letzten Match, für predict_proba
-        self.features = FeatureBuilder() if self.model_name == 'gbdt' else None
+        # Ein Stand für alle Touren mit den Gruppen aller Touren; jedes Modell liest seine Spalten (siehe _init_gbdt)
+        self.features = FeatureBuilder(live_groups()) if self.model_name == 'gbdt' else None
+        extra = self.features.extra if self.features is not None else None
+        if extra is not None and 'market' in extra.groups:
+            # p_market_fair (faire Schlussquote) gibt es in diesem Durchlauf nicht; erst nachziehen, dann freischalten
+            raise NotImplementedError("Die Gruppe market läuft live noch nicht (p_market_fair fehlt in _build_history)")
         keys = {}  # Name -> player_key; die Kandidaten-Schlüssel stehen dann schon im Index
 
         statuses = match_status(df) if self.features is not None else repeat(None)
@@ -234,12 +264,24 @@ class MatchPredictor:
             # ELO nach dem Match
             self.elo[winner] = row['winner_elo_after']
             self.elo[loser] = row['loser_elo_after']
-            self.elo2.observe(row)
+            m = None
             if self.features is not None:
-                # wie feature_table(prepare_matches(...)): für den Stand ist egal, wer Spieler A ist
-                self.features.update({'tour': row.get('tour'), 'player_a': winner, 'player_b': loser, 'label': 1,
-                                      'date': row['played_on'], 'surface': row.get('surface'),
-                                      'score': row.get('score'), 'status': status, 'minutes': row.get('minutes')})
+                # wie feature_table(prepare_matches(...)): für den Stand ist egal, wer Spieler A ist (A = Sieger)
+                m = {'tour': row.get('tour'), 'player_a': winner, 'player_b': loser, 'label': 1,
+                     'date': row['played_on'], 'surface': row.get('surface'), 'score': row.get('score'),
+                     'status': status, 'minutes': row.get('minutes')}
+                if extra is not None:
+                    # Spalten der Gruppen (GROUP_INPUT_COLUMNS): Stats wie in den Daten (w_/l_ = Sieger/Verlierer),
+                    # Elo2 VOR dem Match aus Sicht des Siegers wie elo.elo2_features und prepare_matches
+                    m.update({c: row.get(c) for c in STAT_COLUMNS})
+                    elo_tour = row.get('tour') if isinstance(row.get('tour'), str) else 'atp'  # wie Elo2.observe
+                    surf = _surface(row)
+                    m['elo2_mix_a'] = self.elo2.rating(elo_tour, winner, surf)[2]
+                    m['elo2_mix_b'] = self.elo2.rating(elo_tour, loser, surf)[2]
+                    m['elo2_prob_a'] = self.elo2.prob(elo_tour, winner, loser, surf, _best_of(row))
+            self.elo2.observe(row)
+            if m is not None:
+                self.features.update(m)
 
         self.last_match_date = df['played_on'].max()
 
@@ -367,6 +409,7 @@ class MatchPredictor:
              'rank_a': self.ranks.get(pA, MISSING_RANK), 'rank_b': self.ranks.get(pB, MISSING_RANK),
              **{f'winner_{k}': meta_a.get(k, '') for k in ('dob', 'hand', 'ioc')},
              **{f'loser_{k}': meta_b.get(k, '') for k in ('dob', 'hand', 'ioc')}}
+        # Mit den Gruppen aus live_groups (alle Touren); das Modell nimmt davon seine Spalten
         row = pd.DataFrame([self.features.row(m)])
         elo2 = {}
         for x, p in (('a', pA), ('b', pB)):

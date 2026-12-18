@@ -14,10 +14,12 @@ Log geht:
     python -m src.evaluation.experiment --window verify --tour atp --variants <top 5> --issue 52
 
 Reihenfolge nach #52: erst suchen, wenn die Feature-Issues (#47, #48) entschieden sind, weil sich das Optimum mit den
-Features verschiebt. Deshalb verlangt die Wahl --prefix mit dem dann angenommenen Modell (z.B. gbdt.serve.form, oder
-gbdt, wenn keine Gruppe angenommen wurde); ohne --prefix bricht sie ab, bevor Daten geladen werden. --list und --rank
-gehen ohne. Bis dahin laufen nur die Einzelexperimente aus Punkt 3 und 4 (tuning.LEVEL_VARIANTS, MONOTONE_VARIANTS) mit
-dem Runner auf dem Dev-Fenster. Die Basis im Vergleich bleibt 'gbdt' ohne Gruppen.
+Features verschiebt. Deshalb verlangt die Wahl --prefix mit dem dann angenommenen Modell; ohne --prefix bricht sie ab,
+bevor Daten geladen werden. --list und --rank gehen ohne. Seit #47 ist 'gbdt' das Standardmodell der Tour (ATP und WTA
+serve + elox, feature_groups.DEFAULT_GROUPS): --prefix gbdt sucht auf dem Standardmodell, gbdt.<gruppe> nimmt eine
+weitere Gruppe dazu (z.B. eine aus #48), gbdt.plain rechnet ohne Gruppen wie vor #47. Bis #48 entschieden ist, laufen nur
+die Einzelexperimente aus Punkt 3 und 4 (tuning.LEVEL_VARIANTS, MONOTONE_VARIANTS) mit dem Runner auf dem Dev-Fenster.
+Die Basis im Vergleich ist 'gbdt', also das Standardmodell; die Varianten erben dessen Gruppen.
 """
 import argparse
 import os
@@ -35,8 +37,8 @@ OUT_PATH = os.path.join(REPO_ROOT, 'data', 'eval', 'search_52.csv')
 TOP = 5
 DEFAULT_PREFIX = 'gbdt'
 PREFIX_REQUIRED = ("Die Suche (#52) läuft erst nach den Feature-Issues #47 und #48, weil sich das Optimum mit den "
-                   "Features verschiebt. --prefix mit dem dann angenommenen Modell angeben (z.B. gbdt.serve.form, oder "
-                   "gbdt, wenn keine Gruppe angenommen wurde). Bis dahin nur tuning.LEVEL_VARIANTS und "
+                   "Features verschiebt. --prefix mit dem dann angenommenen Modell angeben (gbdt = Standardmodell "
+                   "serve + elox nach #47, gbdt.<gruppe> mit einer weiteren angenommenen Gruppe aus #48). Bis dahin nur tuning.LEVEL_VARIANTS und "
                    "MONOTONE_VARIANTS mit dem Experiment-Runner messen.")
 RESULT_COLUMNS = ['tour', 'variante', 'fenster', 'refit', 'n_main', 'dll_alle', 'dll_main', 'dll_main_scharf',
                   'ki_low', 'ki_high', 'quartale', 'dll_challenger', 'dll_itf']
@@ -119,7 +121,7 @@ def parse_args(argv=None):
     ap.add_argument('--n', type=int, default=MAX_CONFIGS, help=f"Konfigurationen (höchstens {MAX_CONFIGS})")
     ap.add_argument('--seed', type=int, default=SEARCH_SEED, help="Seed der Stichprobe (fest, damit Teile passen)")
     ap.add_argument('--prefix', default=None,
-                    help="Modell, auf dem gesucht wird, z.B. gbdt.serve.form; Pflicht für die Wahl (erst nach #47/#48), "
+                    help="Modell, auf dem gesucht wird, z.B. gbdt (Standardmodell) oder gbdt.<gruppe>; Pflicht für die Wahl (erst nach #47/#48), "
                          f"für --list und --rank Standard {DEFAULT_PREFIX}")
     ap.add_argument('--part', default='', metavar='K/N', help="Nur Teil K von N der Konfigurationen rechnen")
     ap.add_argument('--gbdt-refit', default='year', help="year (Standard der Suche nach #52) | quarter")

@@ -1,7 +1,8 @@
 """
 Hyperparameter-Suche für LightGBM (#52): Suchraum, Stichprobe der Konfigurationen als Variantennamen, Zeilengewichte
 nach Level und Monotonie-Constraints. Das Standardmodell 'gbdt' und der Live-Pfad nutzen nichts davon; alles ist nur
-über Varianten 'gbdt:<key>=<wert>' erreichbar (models/gbdt.py, PREDICTOR_KEYS).
+über Varianten 'gbdt:<key>=<wert>' erreichbar (models/gbdt.py, PREDICTOR_KEYS). Seit #47 sitzen diese Varianten auf dem
+Standardmodell der Tour (Gruppen serve + elox); 'gbdt.plain:<key>=<wert>' rechnet ohne Gruppen wie vor #47.
 
     gbdt:num_leaves=31:min_data_in_leaf=500:lambda_l1=1   # Einstellungen (Felder von GBDTParams oder LightGBM direkt)
     gbdt:main_weight=2                                    # Haupttour-Zeilen doppelt gewichtet, Rest 1

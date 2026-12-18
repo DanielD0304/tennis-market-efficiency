@@ -288,3 +288,153 @@ def test_state_cache_until_matches_change(matches_csv, tmp_path, monkeypatch, re
     third = MatchPredictor(model=model, **kwargs)
     assert len(built) == 3 and third.h2h_record("Nuno Borges", "Daniil Medvedev") != first.h2h_record(
         "Nuno Borges", "Daniil Medvedev")
+
+
+# ------------------------------------------------------------ Feature-Gruppen live (#47)
+
+TOUR_PLAYERS = {'atp': [f"Atp Spieler{i}" for i in range(8)], 'wta': [f"Wta Spielerin{i}" for i in range(8)]}
+SCORES = ['6-4 6-7(1) 7-5', '6-3 6-2', '7-6(5) 3-6 6-1', '6-1 2-0 RET', '6-4 3-6 7-6(8) 4-6 6-2']
+
+
+def _stats(rng):
+    out = {}
+    for side in ('w', 'l'):
+        svpt = rng.randint(50, 90)
+        first_in = rng.randint(svpt // 2, svpt - 5)
+        faced = rng.randint(0, 10)
+        out.update({f'{side}_svpt': svpt, f'{side}_1stIn': first_in, f'{side}_1stWon': rng.randint(20, first_in),
+                    f'{side}_2ndWon': rng.randint(5, svpt - first_in), f'{side}_ace': rng.randint(0, 15),
+                    f'{side}_df': rng.randint(0, 8), f'{side}_bpFaced': faced, f'{side}_bpSaved': rng.randint(0, faced)})
+    return out
+
+
+def _player_meta(name):
+    i = int(name[-1])
+    return {'rank': 10 * i + 3, 'hand': 'L' if i % 3 == 0 else 'R', 'dob': f"19{90 + i}0{1 + i % 9}15",
+            'ioc': ['GER', 'ESP', 'USA'][i % 3]}
+
+
+def group_matches(tours=('atp', 'wta'), n=160, seed=1):
+    """
+    Erfundene Matches beider Touren mit allem, was die Feature-Gruppen lesen: Aufschlag-Stats (nicht bei jedem Match),
+    verschiedene Spielstände inkl. Aufgabe, Best-of-5 (ATP-Slams), ein Walkover. Rang, Hand, Geburtstag und Land sind
+    je Spieler fest, damit die Live-Zeile (letzter Stand) und die Backtest-Zeile (Werte des Matches) gleich sein können.
+    """
+    rng = random.Random(seed)
+    rows = []
+    start = pd.Timestamp('2023-01-02')
+    for tour in tours:
+        for i in range(n):
+            w, l = rng.sample(TOUR_PLAYERS[tour], 2)
+            mw, ml = _player_meta(w), _player_meta(l)
+            slam = tour == 'atp' and i % 7 == 0
+            day = (start + pd.Timedelta(days=4 * i)).strftime('%Y%m%d')
+            score = SCORES[4] if slam else rng.choice(SCORES[:4])
+            rows.append({
+                'tour': tour, 'tourney_name': 'Wimbledon' if slam else rng.choice(['Halle Open', 'Rome Open']),
+                'tourney_date': day, 'match_date': day, 'match_num': i, 'round': 'R32',
+                'winner_name': w, 'loser_name': l, 'winner_rank': mw['rank'], 'loser_rank': ml['rank'],
+                **{f'winner_{k}': mw[k] for k in ('hand', 'dob', 'ioc')},
+                **{f'loser_{k}': ml[k] for k in ('hand', 'dob', 'ioc')},
+                'surface': rng.choice(['Hard', 'Clay', 'Grass']), 'best_of': 5 if slam else 3, 'score': score,
+                'status': 'RET' if 'RET' in score else 'completed',
+                **(_stats(rng) if rng.random() < 0.7 else {}),
+            })
+        # Ein Walkover: zählt weder im Backtest noch live
+        rows.append({**rows[-1], 'match_num': 999, 'score': 'W/O', 'status': 'W/O'})
+    return pd.DataFrame(rows)
+
+
+def _next_match(tour, a, b, history):
+    """Ein Match nach dem Ende der Historie (A gewinnt), mit den festen Spielerwerten."""
+    day = (pd.to_datetime(history['match_date']).max() + pd.Timedelta(days=9)).strftime('%Y%m%d')
+    ma, mb = _player_meta(a), _player_meta(b)
+    best_of = 5 if tour == 'atp' else 3
+    return {'tour': tour, 'tourney_name': 'Final Open', 'tourney_date': day, 'match_date': day, 'match_num': 0,
+            'round': 'F', 'winner_name': a, 'loser_name': b, 'winner_rank': ma['rank'], 'loser_rank': mb['rank'],
+            **{f'winner_{k}': ma[k] for k in ('hand', 'dob', 'ioc')},
+            **{f'loser_{k}': mb[k] for k in ('hand', 'dob', 'ioc')},
+            'surface': 'Clay', 'best_of': best_of, 'score': '6-4 6-4', 'status': 'completed'}
+
+
+@pytest.fixture(scope="module")
+def group_gbdt_dir(tmp_path_factory):
+    """gbdt_atp.pkl und gbdt_wta.pkl mit den Standardgruppen der Tour (train_live wie python -m src.models.gbdt)."""
+    pytest.importorskip('lightgbm')
+    from src.evaluation.predictors import prepare_matches
+    from src.models.gbdt import GBDTParams, train_live
+
+    folder = tmp_path_factory.mktemp("gbdt_groups")
+    df = group_matches()
+    for tour in ('atp', 'wta'):
+        train_live(prepare_matches(df[df['tour'] == tour]), params=GBDTParams(max_rounds=20, min_data_in_leaf=5),
+                   val_months=6).save(str(folder / f"gbdt_{tour}.pkl"))
+    return str(folder)
+
+
+@pytest.mark.parametrize("tour", ['atp', 'wta'])
+def test_live_row_like_gbdt_table(group_gbdt_dir, monkeypatch, tour):
+    """
+    Train/Serve-Parität (#47): Die Zeile, die MatchPredictor dem Live-Modell gibt, ist für das nächste Match die Zeile,
+    die gbdt_table im Backtest für dieses Match baut, über alle Spalten des Standard-gbdt (FEATURES + Gruppen der Tour).
+    """
+    from src.evaluation.predictors import prepare_matches
+    from src.feature_groups import default_groups, group_columns
+    from src.models.gbdt import FEATURES, gbdt_table
+
+    df = group_matches()
+    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=group_gbdt_dir)
+    model = pred.gbdt[tour]
+    assert model.groups == default_groups(tour)
+    assert model.features == FEATURES + group_columns(default_groups(tour))
+
+    history = df[df['tour'] == tour]
+    a, b = TOUR_PLAYERS[tour][1], TOUR_PLAYERS[tour][2]
+    nxt = _next_match(tour, a, b, history)
+    table = gbdt_table(prepare_matches(pd.concat([history, pd.DataFrame([nxt])], ignore_index=True)),
+                       groups=default_groups(tour))
+    ref = table[table['date'] == pd.Timestamp(nxt['match_date'])]
+    assert len(ref) == 1
+    ref = ref.iloc[0]
+
+    rows = []
+    monkeypatch.setattr(model, 'predict', lambda row, f=model.predict: rows.append(row) or f(row))
+    pred.predict(ref['player_a'], ref['player_b'], surface=nxt['surface'], match_date=ref['date'],
+                 best_of=nxt['best_of'])
+    live = rows[0].iloc[0]
+
+    group_cols = group_columns(default_groups(tour))
+    assert live[group_cols].notna().any()  # die Gruppen sind live gefüllt, nicht nur NaN
+    if 'serve' in default_groups(tour):
+        assert live['stat_matches_a'] > 0 and live['stat_matches_b'] > 0
+    expected = ref[model.features].to_numpy(float)
+    got = live[model.features].to_numpy(float)
+    diff = [c for c, x, y in zip(model.features, expected, got) if not (x == y or (x != x and y != y)
+                                                                         or abs(x - y) <= 1e-12)]
+    assert not diff, {c: (ref[c], live[c]) for c in diff}
+
+
+def test_live_rejects_model_without_groups(tmp_path):
+    """Ein Live-Modell ohne die Standardgruppen (trainiert vor #47) wird beim Laden abgelehnt, nicht still benutzt."""
+    import pickle
+
+    pytest.importorskip('lightgbm')
+    from src.evaluation.predictors import prepare_matches
+    from src.models.gbdt import FEATURES, GBDTParams, train_live
+
+    df = group_matches(tours=('atp',))
+    model = train_live(prepare_matches(df), params=GBDTParams(max_rounds=10, min_data_in_leaf=5), val_months=6,
+                       groups=())
+    assert model.features == FEATURES
+    path = tmp_path / "gbdt_atp.pkl"
+    model.save(str(path))
+    with pytest.raises(ValueError, match="Neu trainieren: python -m src.models.gbdt --tour atp"):
+        MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
+    # Dateien von vor #47 haben gar keinen Eintrag 'groups'
+    with open(path, 'rb') as f:
+        d = pickle.load(f)
+    del d['groups']
+    with open(path, 'wb') as f:
+        pickle.dump(d, f)
+    with pytest.raises(ValueError, match="trainiert mit Feature-Gruppen keine"):
+        MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))

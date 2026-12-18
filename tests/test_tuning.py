@@ -44,6 +44,21 @@ def test_variant_name_order():
     assert tuning.variant_name({'feature_fraction': 1.0}) == 'gbdt:feature_fraction=1'
 
 
+def test_tuning_variants_sit_on_standard_model():
+    """Seit #47 ist 'gbdt' das Standardmodell der Tour (serve + elox): #52-Varianten und Suchnamen erben dessen Gruppen,
+    'gbdt.plain:...' rechnet ohne Gruppen wie vor #47."""
+    from src.feature_groups import default_groups
+    from src.models.gbdt import make_gbdt
+
+    for tour in ('atp', 'wta'):
+        base = make_gbdt('gbdt', tour=tour).groups
+        assert base == default_groups(tour) and base
+        for name in tuning.LEVEL_VARIANTS + tuning.MONOTONE_VARIANTS + tuning.search_variants(3):
+            assert make_gbdt(name, tour=tour).groups == base, name
+        assert make_gbdt('gbdt.plain:main_weight=2', tour=tour).groups == ()
+    assert tuning.search_variants(3, prefix='gbdt.form')[0].startswith('gbdt.form:')
+
+
 # ------------------------------------------------------------------ Monotonie und Level-Gewichte
 
 def test_monotone_vector():
@@ -166,8 +181,8 @@ def test_search_needs_explicit_prefix(monkeypatch, capsys):
         assert '#47' in capsys.readouterr().err
     assert search.parse_args(['--list']).prefix == 'gbdt'
     assert search.parse_args(['--rank']).prefix == 'gbdt'
-    args = search.parse_args(['--prefix', 'gbdt.serve.form'])
-    assert all(v.startswith('gbdt.serve.form:') for v in args.variant_list)
+    args = search.parse_args(['--prefix', 'gbdt.form'])
+    assert all(v.startswith('gbdt.form:') for v in args.variant_list)
 
 
 def test_rank_and_spread():
