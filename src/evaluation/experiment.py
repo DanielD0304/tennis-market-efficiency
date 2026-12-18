@@ -14,7 +14,7 @@ erzeugt.
 
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
   Varianten (unbekannte Schlüssel gehen über GBDTParams.extra an LightGBM), nie für die Basis.
-- Basis 'gbdt' ist das Standardmodell der Tour mit den Gruppen aus feature_groups.DEFAULT_GROUPS (seit #47: ATP elox,
+- Basis 'gbdt' ist das Standardmodell der Tour mit den Gruppen aus feature_groups.DEFAULT_GROUPS (seit #47: ATP und
   WTA serve + elox). Gruppen im Variantennamen kommen dazu ('gbdt.form' = Standard + form), 'gbdt.plain...' rechnet
   ohne die Standardgruppen ('gbdt.plain' = Modell vor #47). Log-Zeilen vor der Übernahme (#47, 18.12.2026) messen
   gegen das Modell ohne Gruppen.
@@ -177,7 +177,7 @@ def apply_masks(df, score_mask, stat_mask, start_year):
 
 
 def basis_label(tour):
-    """Was 'gbdt' in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + elox' oder BASIS_PLAIN."""
+    """Was 'gbdt' in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN."""
     from ..feature_groups import default_groups
     groups = default_groups(tour)
     return 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN

@@ -85,11 +85,10 @@ def group_columns(groups):
 # Annahmeregel erfüllt: ATP elox und serve.elox (serve allein verworfen, ITF signifikant schlechter; form verworfen),
 # WTA serve, elox und serve.elox (form verworfen). Punkt 5 (live verfügbar) ist offen: serve liest Aufschlag-Stats,
 # elox den Score, und beide fehlen live seit dem Sackmann-Ende zum Teil (docs/DETAILS.md, „Standardmodell je Tour“,
-# Prüfung mit --mask-scores/--mask-stats). Die Wahl ATP elox statt serve.elox folgt einer Kombinationsregel, die erst
-# nach der Messung aufkam; sie steht als Vorschlag in docs/ROADMAP.md (Entscheidungen, 18.12.2026) und gilt erst, wenn
-# Daniel sie bestätigt. Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das
+# Prüfung mit --mask-scores/--mask-stats). ATP bekommt serve + elox nach der geschriebenen Annahmeregel; die nach der
+# Messung vorgeschlagene Kombinationsregel hat Daniel abgelehnt (docs/ROADMAP.md, Entscheidungen, 18.12.2026). Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das
 # Live-Modell neu trainieren.
-DEFAULT_GROUPS = {'atp': ('elox',), 'wta': ('serve', 'elox')}
+DEFAULT_GROUPS = {'atp': ('serve', 'elox'), 'wta': ('serve', 'elox')}
 
 
 def default_groups(tour):

@@ -104,14 +104,13 @@ nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
 | Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
 |---|---|---|
-| ATP | `elox` | `gbdt.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0018); `serve` verworfen (ITF signifikant schlechter), `form` verworfen. `gbdt.serve.elox` erfüllt Punkt 1 bis 4 ebenfalls und ist auf der Haupttour besser (−0,0024), wird aber nach dem Vorschlag unten nicht genommen |
+| ATP | `serve`, `elox` | `gbdt.serve.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0024, KI [−0,0039, −0,0011], 13/16) und ist besser als `gbdt.elox` (−0,0018). `serve` allein verworfen (ITF signifikant schlechter, +0,0007), in der Kombination ist ITF nicht schlechter (−0,0035). `form` verworfen |
 | WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen |
 
 Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
-„Bekannte Lücken“ unten). Die Wahl ATP `elox` statt `serve.elox` folgt der Regel „Kombinationen zählen nur aus
-Gruppen, die einzeln bestehen“. Diese Regel steht nicht in der Annahmeregel (`EXPERIMENTS.md`), sie kam erst nach der
-Messung auf; sie steht deshalb als Vorschlag unter „Entscheidungen“ in `ROADMAP.md` (18.12.2026) und gilt erst, wenn
-Daniel sie bestätigt. Nach der geschriebenen Regel allein wäre ATP `serve.elox` zu übernehmen. Die Zahlen stehen im
+„Bekannte Lücken“ unten). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
+Messung vorgeschlagene Zusatzregel („Kombinationen nur aus Gruppen, die einzeln bestehen“) hat Daniel abgelehnt
+(`ROADMAP.md`, Entscheidungen, 18.12.2026). Die Zahlen stehen im
 Experiment-Log (`docs/experiments/log.csv`,
 `python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`, gemessen
 gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
@@ -139,7 +138,7 @@ Wer liest `DEFAULT_GROUPS`:
 
 - Backtest und Experiment-Runner: `gbdt` ist das Standardmodell der Tour, die Tour kommt aus den Matches
   (`predictors.tour_of`, ein Lauf je Tour). Gruppen im Variantennamen kommen dazu (`gbdt.form` = Standard + `form`,
-  `gbdt.elox` ist auf der ATP dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen (Modell vor #47),
+  `gbdt.serve.elox` ist dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen (Modell vor #47),
   `gbdt.plain.serve` entspricht dem früheren `gbdt.serve`. `compare_to_base` misst weiter Basis gegen Variante auf
   derselben Stichprobe; der Cache-Schlüssel der Feature-Tabelle enthält alle Gruppen des Laufs.
 - Live-Training: `python -m src.models.gbdt --tour atp|wta` trainiert mit den Gruppen der Tour, das Modell speichert
@@ -259,7 +258,7 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 | Predictor | Datei | Modell |
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
-| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit #47: ATP `elox`, WTA `serve` + `elox`). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
+| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit #47: ATP und WTA `serve` + `elox`). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
 | `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend
