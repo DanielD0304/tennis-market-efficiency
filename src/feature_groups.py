@@ -1,7 +1,8 @@
 """
 Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.py und evaluation/experiment.py):
-Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox) und ein Rating aus
-früheren Marktpreisen (market, gemessen mit #49).
+Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox), ein Rating aus
+früheren Marktpreisen (market, gemessen mit #49) sowie Runde, Turnierkategorie und Turnierverlauf (context) und
+Setzung, Entry und Rang-Punkte (entry, braucht #46), beide aus src/context.py (#51).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)): das Standard-gbdt und der Live-Pfad bleiben unverändert, bis eine
 Gruppe nach docs/EXPERIMENTS.md angenommen ist.
@@ -15,6 +16,8 @@ import math
 from collections import defaultdict, deque
 from functools import partial
 
+from .context import (CONTEXT_INPUT_COLUMNS, CONTEXT_MATCH_FEATURES, CONTEXT_PLAYER_FEATURES, ENTRY_COLUMNS,
+                      ENTRY_MATCH_FEATURES, ENTRY_PLAYER_FEATURES, ContextState)
 from .elo import expected, k_538
 from .score import _set_finished
 
@@ -37,15 +40,20 @@ FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
-                         'market': MARKET_FEATURES}
-# Wahrscheinlichkeiten für A (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu 1 - p)
-GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a']}
+                         'market': MARKET_FEATURES, 'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES}
+# Match-Features: Wahrscheinlichkeiten für A enden auf _a (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu
+# 1 - p), alles andere ist für beide Seiten gleich (context, entry: src/context.py, #51)
+GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
+                        'entry': ENTRY_MATCH_FEATURES}
 
 _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
 # predictors.MODEL_COLUMNS stehen, sonst fallen sie in prepare_matches(columns=...) weg (#80)
 STAT_COLUMNS = [f'{side}_{k}' for k in _STAT_KEYS for side in ('w', 'l')]
-GROUP_INPUT_COLUMNS = STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+GROUP_INPUT_COLUMNS = list(dict.fromkeys(STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+                                         + CONTEXT_INPUT_COLUMNS))
+# Rohspalten, die predictors.MODEL_COLUMNS für die Gruppen behalten muss
+RAW_COLUMNS = STAT_COLUMNS + ENTRY_COLUMNS
 _NAN = float('nan')
 _stat_rows = partial(deque, maxlen=STAT_WINDOW)  # partial statt lambda: der Stand bleibt picklebar
 
@@ -194,8 +202,10 @@ class GroupState:
         self.columns = group_columns(self.groups)
         self.players = defaultdict(_Extra)  # (Tour, Name) -> Stand
         self.slope = {}                     # Tour -> [Summe x*y, Summe x*x] für Game-Anteil ~ Elo-Erwartung
+        self.context = ContextState() if {'context', 'entry'} & set(self.groups) else None
 
-    def values(self, tour, a, b, date, surface, best_of):
+    def values(self, tour, a, b, date, surface, best_of, m=None):
+        """m: Match-Dict (für context und entry: Runde, Turnier, Setzung, Entry, Rang-Punkte, label)."""
         xa, xb = self.players[(tour, a)], self.players[(tour, b)]
         out = []
         for g in self.groups:
@@ -206,6 +216,11 @@ class GroupState:
             elif g == 'elox':
                 out.append(match_prob(expected(xa.elo_set, xb.elo_set), best_of))
                 va, vb = _elox_values(xa), _elox_values(xb)
+            elif g in ('context', 'entry'):
+                m = m or {}
+                vm, va, vb = (self.context.context_values(m, tour, a, b, best_of) if g == 'context' else
+                              self.context.entry_values(m, int(_num(m.get('label'), 1)) == 1))
+                out += vm
             else:  # market
                 out.append(expected(xa.mkt, xb.mkt) if xa.mkt_n and xb.mkt_n else _NAN)
                 va, vb = _market_values(xa, date), _market_values(xb, date)
@@ -225,6 +240,8 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if self.context is not None:
+            self.context.update(m, tour, a, b, a_won, date, int(_num(m.get('best_of'), 3)) or 3)
 
     @staticmethod
     def _serve(m, xw, xl, surface):

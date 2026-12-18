@@ -123,6 +123,7 @@ def test_helpers_moved_from_preprocessing():
 # ------------------------------------------------------------------ Zusatzgruppen (src/feature_groups.py)
 
 STAT_PAIRS = [(f'w_{k}', f'l_{k}') for k in ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')]
+ENTRY_PAIRS = [(f'winner_{k}', f'loser_{k}') for k in ('seed', 'entry', 'rank_points')]
 
 
 @pytest.fixture(scope="module")
@@ -143,6 +144,22 @@ def raw_stats(raw):
         df[f'{side}_bpSaved'] = (df[f'{side}_bpFaced'] * rng.uniform(0.3, 0.9, n)).astype(int)
     # Jedes fünfte Match ohne Stats (wie ITF vor 2025 oder alles nach Juni 2026)
     df.loc[df.index % 5 == 0, [c for pair in STAT_PAIRS for c in pair]] = np.nan
+    # Kontext (#51): Runden samt Qualifikation, Kategorien, Best-of-5 bei Grand Slams; jede siebte Runde fehlt (Markt)
+    i = np.arange(n)
+    df['round'] = np.array(['Q1', 'Q2', 'R128', 'R64', 'R32', 'R16', 'QF', 'SF', 'F'])[i % 9]
+    df.loc[i % 7 == 0, 'round'] = np.nan
+    df['tourney_level'] = np.array(['G', 'A', 'M', 'C', '15', 'ITF'])[(df['match_date'].str[4:6].astype(int)) % 6]
+    df['level'] = df['tourney_level'].map({'G': 'main', 'A': 'main', 'M': 'main', 'C': 'challenger'}).fillna('itf')
+    df['tourney_name'] = np.where(df['tourney_level'] == 'ITF', 'M25 Somewhere', df['tourney_name'])
+    df['best_of'] = np.where(df['tourney_level'] == 'G', 5, 3)
+    # Entry-Spalten aus #46 (Sackmann-Namen), mit Lücken
+    df['winner_seed'] = np.where(i % 3 == 0, rng.integers(1, 17, n), np.nan)
+    df['loser_seed'] = np.where(i % 4 == 0, rng.integers(1, 17, n), np.nan)
+    df['winner_entry'] = np.array(['', 'Q', 'WC', 'LL', 'PR', ''])[i % 6]
+    df['loser_entry'] = np.array(['Q', '', '', 'WC', '', 'SE'])[i % 6]
+    df['winner_rank_points'] = rng.integers(0, 5000, n).astype(float)
+    df['loser_rank_points'] = np.where(i % 5 == 0, np.nan, rng.integers(0, 5000, n))
+    df['draw_size'] = np.where(df['tourney_level'] == 'G', 128, 32)
     return df
 
 
@@ -171,7 +188,7 @@ def test_groups_outcome_stats_and_price_do_not_leak(raw_stats):
     # Ab Match k: Sieger <-> Verlierer samt Stats und Quoten, dazu andere Stats und ein anderer Spielstand
     changed = raw_stats.copy()
     for w, l in [('winner_name', 'loser_name'), ('winner_rank', 'loser_rank'), ('PSW', 'PSL'), ('B365W', 'B365L'),
-                 ('AvgW', 'AvgL')] + STAT_PAIRS:
+                 ('AvgW', 'AvgL')] + STAT_PAIRS + ENTRY_PAIRS:
         changed.loc[sel, [w, l]] = raw_stats.loc[sel, [l, w]].to_numpy()
     changed.loc[sel, 'w_1stWon'] = changed.loc[sel, 'w_1stWon'] * 0.5
     changed.loc[sel & (changed['status'] == 'completed'), 'score'] = '6-0 6-0'
@@ -190,8 +207,8 @@ def test_groups_outcome_stats_and_price_do_not_leak(raw_stats):
         for f in player:
             expected = mine[f'{f}_a'] if same else mine[f'{f}_b']
             assert other[f'{f}_a'] == pytest.approx(expected, nan_ok=True, abs=1e-4), (key, f)
-        for c in probs:
-            expected = mine[c] if same else 1 - mine[c]
+        for c in probs:  # Wahrscheinlichkeiten für A drehen sich mit, die übrigen Match-Features nicht
+            expected = mine[c] if same or not c.endswith('_a') else 1 - mine[c]
             assert other[c] == pytest.approx(expected, nan_ok=True, abs=1e-5), (key, c)
     # Gegenprobe: nach Match k unterscheiden sich die Features (sonst würde der Test nichts prüfen)
     late = list(zip(order['tourney_id'], order['match_num']))[-1]
@@ -246,5 +263,121 @@ def test_gbdt_table_groups_on_slim_matches(raw_stats):
     t = gbdt_table(slim, groups=GROUPS)
     assert list(t.columns[-len(group_columns(GROUPS)):]) == group_columns(GROUPS)
     assert t['spw_a'].notna().any() and t['form_res_10_a'].notna().any() and t['mkt_prob_a'].notna().any()
+    assert t['round_ord'].notna().any() and t['tourney_cat'].notna().all() and t['cat_n_a'].gt(0).any()
+    assert t['seeded_a'].gt(0).any() and t['log_pts_a'].notna().any() and t['draw_size_log2'].notna().all()
     base = gbdt_table(slim)
     pd.testing.assert_frame_equal(t[FEATURES], base[FEATURES])
+
+
+# ------------------------------------------------------------------ Kontext (src/context.py, #51)
+
+def test_tourney_category():
+    from src.context import category_bucket, round_ord, tourney_category
+    assert tourney_category('main', 'G') == (8.0, pytest.approx(np.nan, nan_ok=True))
+    assert tourney_category('main', 'PM')[0] == tourney_category('main', 'M')[0] == 6.0
+    assert tourney_category('main', 'A')[0] > tourney_category('main', 'I')[0] > tourney_category('main', 'D')[0]
+    assert tourney_category('itf', '25') == (1.0, 25.0)
+    assert tourney_category('itf', 'ITF', 'M15 Lakewood, CA') == (1.0, 15.0)
+    assert tourney_category('main', '50+H', 'W50+H Leipzig') == (1.0, 50.0)  # ITF-Turnier mit level main
+    assert tourney_category('challenger', 'C', 'Bergamo 125') == (2.0, 125.0)
+    assert np.isnan(tourney_category('challenger', 'C', 'Bergamo')[1])
+    assert np.isnan(tourney_category('main', 'X')[0])
+    assert [category_bucket(c) for c in (8.0, 7.0, 4.5, 2.0, 1.0)] == ['slam', 'top', 'main', 'chal', 'itf']
+    assert round_ord('R128') == 10 and round_ord('q2') == 2 and np.isnan(round_ord(None)) and np.isnan(round_ord('?'))
+
+
+def _tourney_rows():
+    """Ein 64er-Feld mit Qualifikation: Q kommt durch die Quali bis ins Achtelfinale, dazu ein Turnier ohne Runden."""
+    base = dict(tourney_id='t1', tourney_name='Open', surface='Hard', tourney_date='20240101', score='6-4 6-4',
+                status='completed', tour='atp', level='main', tourney_level='A', best_of=3, winner_rank=50,
+                loser_rank=60)
+    rows = [
+        dict(round='Q1', winner_name='Q', loser_name='X1', winner_entry='', loser_entry=''),
+        dict(round='Q2', winner_name='Q', loser_name='X2'),
+        dict(round='R64', winner_name='Q', loser_name='S', winner_entry='Q', winner_seed=np.nan, loser_seed=3,
+             winner_rank_points=400.0, loser_rank_points=2000.0, draw_size=64),
+        dict(round='R32', winner_name='Q', loser_name='X3', winner_entry='Q'),
+        dict(round='R16', winner_name='Y', loser_name='Q', loser_entry='Q'),
+    ]
+    out = [{**base, 'match_num': i, 'match_date': '', **r} for i, r in enumerate(rows)]
+    # Nächste Woche, Markt-Quelle ohne Runde
+    out.append({**base, 'tourney_id': 'kalshi-Next', 'tourney_date': '20240108', 'match_num': 0, 'match_date': '',
+                'round': np.nan, 'winner_name': 'Q', 'loser_name': 'X4'})
+    return pd.DataFrame(out)
+
+
+def _side(row, name):
+    return 'a' if row['player_a'] == name else 'b'
+
+
+def test_context_values():
+    m = prepare_matches(_tourney_rows())
+    t = feature_table(m, groups=('context', 'entry'))
+    t['round'] = m['round'].to_numpy()
+    by_round = {r: row for r, row in zip(t['round'].fillna('none'), t.to_dict('records'))}
+    q1, r64, r32, r16, nxt = (by_round[r] for r in ('Q1', 'R64', 'R32', 'R16', 'none'))
+    assert q1['round_ord'] == 1 and r64['round_ord'] == 20 and np.isnan(nxt['round_ord'])
+    assert all(r['tourney_cat'] == 4.5 for r in (q1, r64, nxt))
+    # Feldgröße: in der Quali noch unbekannt, ab R64 aus der frühesten Hauptfeld-Runde
+    assert np.isnan(q1['draw_log2']) and r64['draw_log2'] == 6 and r16['draw_log2'] == 6
+    s = _side(q1, 'Q')
+    assert q1[f'tm_matches_{s}'] == 0
+    s = _side(r64, 'Q')
+    assert (r64[f'tm_matches_{s}'], r64[f'tm_quali_{s}']) == (2, 2)
+    assert r64[f"tm_matches_{'b' if s == 'a' else 'a'}"] == 0  # der Gesetzte startet erst
+    s = _side(r16, 'Q')
+    assert (r16[f'tm_matches_{s}'], r16[f'tm_quali_{s}']) == (4, 2)
+    s = _side(nxt, 'Q')
+    assert nxt[f'tm_matches_{s}'] == 0 and nxt[f'cat_n_{s}'] == 5  # neues Turnier, gleiche Kategorie
+    # Entry: aus winner_*/loser_* auf A/B gedreht
+    s, o = _side(r64, 'Q'), 'b' if _side(r64, 'Q') == 'a' else 'a'
+    assert r64[f'entry_q_{s}'] == 1 and r64[f'entry_q_{o}'] == 0
+    assert np.isnan(r64[f'seed_{s}']) and r64[f'seed_{o}'] == 3 and r64[f'seeded_{o}'] == 1
+    assert r64[f'log_pts_{s}'] == pytest.approx(np.log1p(400)) and r64['draw_size_log2'] == 6
+    assert r64['log_pts_diff'] == pytest.approx(r64['log_pts_a'] - r64['log_pts_b'])
+
+
+def test_context_residuals_and_best_of_5():
+    """Residuum je Kategorie: Ergebnis minus Elo2-Erwartung, nur aus früheren Matches, Best-of-5 getrennt."""
+    rows = _tourney_rows()
+    rows['best_of'] = 5
+    m = prepare_matches(rows)
+    t = feature_table(m, groups=('context',))
+    last = t.iloc[-1]
+    s = _side(last, 'Q')
+    # Q hat 4 von 5 Matches gewonnen, Elo2 erwartet anfangs 0,5: Residuum positiv, geteilt durch n + RES_PRIOR
+    from src.context import RES_PRIOR
+    rec = m.iloc[:-1]
+    res = sum((1.0 if (r['player_a'] == 'Q') == (r['label'] == 1) else 0.0)
+              - (r['elo2_prob_a'] if r['player_a'] == 'Q' else 1 - r['elo2_prob_a']) for _, r in rec.iterrows())
+    assert last[f'cat_res_{s}'] == pytest.approx(res / (5 + RES_PRIOR))
+    assert last[f'bo5_res_{s}'] == pytest.approx(res / (5 + RES_PRIOR)) and last[f'bo5_n_{s}'] == 5
+    first = t.iloc[0]
+    assert first['cat_n_a'] == 0 and first['cat_res_a'] == 0 and first['bo5_n_a'] == 0
+
+
+def test_context_missing_round_live(raw_stats):
+    """
+    Live ohne Runde (Markt-Quellen): FeatureBuilder.row für dasselbe Match mit und ohne Runde unterscheidet sich nur in
+    der Runde, und ein mit 'context' trainiertes Modell sagt in beiden Fällen etwas Endliches voraus (#51, Akzeptanz).
+    """
+    pytest.importorskip('lightgbm')
+    from src.models.gbdt import FEATURES, GBDTParams, fit_on_history, gbdt_table
+    m = prepare_matches(raw_stats)
+    features = FEATURES + group_columns(('context',))
+    table = gbdt_table(m, groups=('context',))
+    model = fit_on_history(table[features], table['label'], table['date'],
+                           GBDTParams(max_rounds=50, min_data_in_leaf=20), val_months=3, features=features)
+    builder = FeatureBuilder(('context',))
+    records = m.to_dict('records')
+    for rec in records[:-1]:
+        builder.update(rec)
+    last = dict(records[-1], round='QF')
+    with_round, without = builder.row(last), builder.row({**last, 'round': np.nan})
+    assert with_round['round_ord'] == 50 and np.isnan(without['round_ord'])
+    for c in group_columns(('context',)):
+        if c not in ('round_ord', 'draw_log2'):
+            assert with_round[c] == pytest.approx(without[c], nan_ok=True), c
+    X = table[features].iloc[[-1]].assign(round_ord=50.0)
+    p = model.predict(pd.concat([X, X.assign(round_ord=np.nan)], ignore_index=True))
+    assert np.isfinite(p).all() and ((p > 0) & (p < 1)).all()

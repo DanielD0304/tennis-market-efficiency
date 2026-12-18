@@ -216,6 +216,18 @@ python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
 
+**Kontext-Gruppen** (`src/context.py`, #51, noch nicht gemessen): `gbdt.context` ergänzt Runde (`ROUND_ORDER`, fehlt
+bei Kalshi/Polymarket und live ohne Runde: NaN), Turnierkategorie als Ordnungszahl (ITF 1, Challenger 2, Davis Cup 3,
+WTA 250/125 4, ATP 250/500 4,5, WTA 500 5, 1000er und Olympia 6, Finals 7, Grand Slam 8; Sackmann trennt ATP 250 und
+500 nicht), Preisgeld-Stufe bei ITF (aus `tourney_level` oder `M15 …`) und WTA 125 (ATP-Challenger-Namen tragen keine
+Stufe), Feldgröße aus der frühesten Hauptfeld-Runde des Turniers bis zum Match, Matches des Spielers im laufenden
+Turnier (davon Qualifikation, beides ohne W/O) und Ergebnis minus Elo2-Erwartung je Kategorie-Topf (Slam, 1000er/Finals,
+übrige Haupttour, Challenger, ITF) und im Best-of-5, geteilt durch n + 5. `gbdt.entry` liest Setzung, Entry (Q, LL,
+WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, `winner_entry`,
+`winner_rank_points`, `draw_size`; die reicht erst #46 durch, bis dahin ist die Gruppe leer (NaN bzw. 0).
+Turnier-Zuordnung über `tourney_id`: Live-Zeilen müssen dieselbe Kennung tragen wie die Matchdaten, sonst zählen die
+Matches im laufenden Turnier nicht (offen für Punkt 5 der Annahmeregel).
+
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
 unten), die Vorhersagen sind bitgleich.
