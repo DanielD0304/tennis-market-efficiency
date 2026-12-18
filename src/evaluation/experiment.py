@@ -47,7 +47,10 @@ LOG_MARKERS = ('<!-- experiment-log:start -->', '<!-- experiment-log:end -->')
 # Fenster aus docs/EXPERIMENTS.md, nur hier festgelegt
 DEV = (2021, 2024)
 HOLDOUT = (2025, 2026)
-WINDOWS = {'dev': DEV, 'holdout': HOLDOUT}
+# Verschachtelte Suche im Dev-Fenster (#52): wählen auf SELECT, bestätigen auf VERIFY
+SELECT = (2021, 2022)
+VERIFY = (2023, 2024)
+WINDOWS = {'dev': DEV, 'holdout': HOLDOUT, 'select': SELECT, 'verify': VERIFY}
 # Punkt 4 der Annahmeregel: Rauschgrenze aus #36 (Streuung über Seeds auf der Haupttour, docs/BASELINE.md). Eine
 # Verbesserung der Haupttour um weniger als diesen Betrag ist vom Seed nicht zu unterscheiden.
 NOISE_LL = 0.0005
@@ -279,7 +282,8 @@ def parse_args(argv=None):
     ap.add_argument('--issue', required=True, type=int, help="Issue, zu dem das Experiment gehört")
     ap.add_argument('--tour', default='all', help="atp | wta | all (jede Tour getrennt, eine Entscheidung je Tour)")
     ap.add_argument('--window', default='dev', choices=sorted(WINDOWS),
-                    help=f"dev = {DEV[0]}–{DEV[1]} (Standard), holdout = {HOLDOUT[0]}–{HOLDOUT[1]} (nur mit --confirm)")
+                    help=f"dev = {DEV[0]}–{DEV[1]} (Standard), holdout = {HOLDOUT[0]}–{HOLDOUT[1]} (nur mit --confirm), "
+                         f"select = {SELECT[0]}–{SELECT[1]} und verify = {VERIFY[0]}–{VERIFY[1]} für Suchen (#52)")
     ap.add_argument('--confirm', action='store_true', help="Holdout wirklich auswerten (Abnahme eines Milestones)")
     ap.add_argument('--gbdt-refit', default='quarter', help="quarter (Entscheidung) | year (Vorlauf) | month")
     ap.add_argument('--params', nargs='*', default=[], metavar='KEY=VALUE',

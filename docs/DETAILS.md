@@ -216,6 +216,19 @@ python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
 
+**Hyperparameter-Suche** (#52): `src/models/tuning.py` hält Suchraum (Blätter 7–63, `min_data_in_leaf` 50–1000,
+Feature-Anteil 0,5–1, L1, L2, `path_smooth`, Lernrate 0,02–0,05, `val_months` 6/12/18), eine feste Stichprobe von 40
+Konfigurationen, Zeilengewichte nach Level (`gbdt:main_weight=<w>`, `gbdt:challenger_weight=<w>`, Rest 1; gelten für
+Training und Early Stopping, nicht für den Kalibrator) und Monotonie-Constraints (`gbdt:monotone=1`). Gewählt wird
+verschachtelt mit `src/evaluation/search.py` auf 2021–2022, bestätigt mit dem Runner auf 2023–2024
+(`--window verify`). Standardmodell und Live-Modell nutzen nichts davon.
+
+```bash
+python -m src.evaluation.search --list
+python -m src.evaluation.search --tour atp --part 1/4      # ... bis 4/4, dann --tour wta
+python -m src.evaluation.search --rank
+```
+
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
 unten), die Vorhersagen sind bitgleich.

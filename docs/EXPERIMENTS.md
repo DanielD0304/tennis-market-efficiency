@@ -20,6 +20,8 @@ Der Holdout hat seit Juni 2026 schlechtere Daten (Scores, Ränge, siehe `ROADMAP
 berichtet: bis 05/2026 und ab 06/2026.
 
 Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2021–2022, bestätigen auf 2023–2024.
+Im Runner heißen die beiden Hälften `--window select` und `--window verify` (`SELECT`, `VERIFY` in
+`src/evaluation/experiment.py`); die Wahl selbst läuft mit `python -m src.evaluation.search` (siehe unten).
 
 ## Ablauf eines Experiments
 
@@ -52,8 +54,14 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
   dem Standard (Entscheidung vom 11.12.2026 in `ROADMAP.md`). Je Tour und Variante kommt eine Zeile in `docs/experiments/log.csv`, die
   Tabelle unten wird daraus neu erzeugt. `--no-log` für Probeläufe.
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
-  `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
-  `--params key=value` gilt für alle Varianten, nie für die Basis.
+  `half_life`, `val_months`, `calibration`, `refit_all`, `main_weight`, `challenger_weight` oder `monotone`; alles
+  andere geht über `GBDTParams.extra` an LightGBM. `--params key=value` gilt für alle Varianten, nie für die Basis.
+- Hyperparameter-Suche (#52, `src/evaluation/search.py`, Suchraum in `src/models/tuning.py`): höchstens 40 feste
+  Konfigurationen (`--list`), gewählt mit jährlichem Refit auf `SELECT` (Ergebnis in `data/eval/search_52.csv`, nicht im
+  Log, in Teilen mit `--part k/n`), `--rank` druckt die Top 5 mit KI, Quartalen und Streuung und den Befehl für die
+  Bestätigung auf `VERIFY` mit dem Runner, die ins Log geht. `gbdt:main_weight=2` gewichtet Haupttour-Zeilen im
+  Training und im Early Stopping doppelt (nicht im Kalibrator), `gbdt:monotone=1` erzwingt, dass p(A) in
+  `elo2_mix_diff` und `elo_diff` steigt (eigene Spalten: `monotone=elo2_mix_diff+elo2_diff`).
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
 - `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
 - `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).

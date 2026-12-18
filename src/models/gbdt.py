@@ -26,7 +26,7 @@ src/cache.py zwischen Läufen gespeichert werden kann. Das Standardmodell 'gbdt'
 import ast
 import os
 import pickle
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 
 import numpy as np
 import pandas as pd
@@ -35,6 +35,7 @@ from ..evaluation.predictors import Predictor, playable
 from ..feature_groups import group_columns, normalize_groups
 from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
+from .tuning import level_weights, monotone_vector
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ELO2_FEATURES = [f'{c}_{x}' for c in ('elo2', 'elo2_surf', 'elo2_mix', 'elo2_n') for x in ('a', 'b', 'diff')] \
@@ -77,7 +78,9 @@ def gbdt_table(matches, builder=None, groups=()):
 # Schlüssel in 'gbdt:<key>=<wert>', die den Predictor statt GBDTParams einstellen
 PREDICTOR_KEYS = {'seeds': 'n_seeds', 'n_seeds': 'n_seeds', 'half_life': 'half_life_years',
                   'half_life_years': 'half_life_years', 'val_months': 'val_months', 'calibration': 'calibration',
-                  'refit_all': 'refit_all'}
+                  'refit_all': 'refit_all',
+                  # #52: Zeilengewichte nach Level und Monotonie für Rating-Differenzen (models/tuning.py)
+                  'main_weight': 'main_weight', 'challenger_weight': 'challenger_weight', 'monotone': 'monotone'}
 
 
 def _value(text):
@@ -338,18 +341,25 @@ class GBDTModel:
         y = np.asarray(y, float)
         return out, np.concatenate([y, 1 - y])
 
-    def _weights(self, dates, ref):
-        """Zeitgewichte für die gespiegelte Tabelle (None ohne half_life_years oder ohne Datum)."""
-        if not self.half_life_years or dates is None:
-            return None
-        age = (ref - pd.to_datetime(pd.Series(dates))).dt.days.to_numpy(float) / 365.25
-        w = 0.5 ** (np.clip(age, 0, None) / self.half_life_years)
-        return np.concatenate([w, w])
+    def _weights(self, dates, ref, base=None):
+        """
+        Gewichte für die gespiegelte Tabelle: Zeitgewichte (half_life_years, braucht das Datum) mal base (Zeilengewichte
+        je Match, z.B. nach Level, #52). None, wenn beides fehlt.
+        """
+        w = None
+        if self.half_life_years and dates is not None:
+            age = (ref - pd.to_datetime(pd.Series(dates))).dt.days.to_numpy(float) / 365.25
+            w = 0.5 ** (np.clip(age, 0, None) / self.half_life_years)
+        if base is not None:
+            base = np.asarray(base, float)
+            w = base if w is None else w * base
+        return None if w is None else np.concatenate([w, w])
 
-    def _dataset(self, parts, y, dates, ref):
+    def _dataset(self, parts, y, dates, ref, base=None):
         import lightgbm as lgb
         Xa, ya = self._augment(parts, y)
-        return lgb.Dataset(Xa, ya, weight=self._weights(dates, ref), feature_name=self.features, free_raw_data=True)
+        return lgb.Dataset(Xa, ya, weight=self._weights(dates, ref, base), feature_name=self.features,
+                           free_raw_data=True)
 
     def _train(self, data, rounds, seed_offset=0, **kwargs):
         import lightgbm as lgb
@@ -357,7 +367,12 @@ class GBDTModel:
         params['seed'] = params['seed'] + seed_offset
         return lgb.train(params, data, num_boost_round=rounds, **kwargs)
 
-    def fit(self, X_train, y_train, X_val, y_val, dates_train=None, dates_val=None):
+    def fit(self, X_train, y_train, X_val, y_val, dates_train=None, dates_val=None, weights_train=None,
+            weights_val=None):
+        """
+        weights_train, weights_val: Zeilengewichte je Match (None = alle 1). Sie gelten auch für das Early Stopping auf
+        dem Validierungsfenster, nicht für den Kalibrator (#52).
+        """
         import lightgbm as lgb
         has_dates = dates_train is not None and (dates_val is not None or not len(X_val))
         ref = max([pd.to_datetime(pd.Series(d)).max() for d in (dates_train, dates_val) if d is not None and len(d)],
@@ -365,7 +380,7 @@ class GBDTModel:
         if not has_dates:
             dates_train = dates_val = None
         X_train, X_val = self._matrix(X_train), self._matrix(X_val)
-        train_set = self._dataset([X_train], y_train, dates_train, ref)
+        train_set = self._dataset([X_train], y_train, dates_train, ref, weights_train)
         self.n_rows = len(X_train)
         if not len(X_val):
             # Ohne Validierungsfenster: feste, vorsichtige Rundenzahl und keine Kalibrierung
@@ -373,7 +388,8 @@ class GBDTModel:
             self.boosters = [self._train(train_set, 300, k) for k in range(self.n_seeds)]
             return self
         Xv, yv = self._augment([X_val], y_val)
-        valid = lgb.Dataset(Xv, yv, reference=train_set, feature_name=self.features)
+        wv = None if weights_val is None else np.tile(np.asarray(weights_val, float), 2)
+        valid = lgb.Dataset(Xv, yv, weight=wv, reference=train_set, feature_name=self.features)
         del Xv
         first = self._train(train_set, self.params.max_rounds, valid_sets=[valid],
                             callbacks=[lgb.early_stopping(self.params.early_stopping, verbose=False)])
@@ -386,15 +402,17 @@ class GBDTModel:
             self.n_rows = len(X_train) + len(X_val)
             y_all = np.concatenate([np.asarray(y_train, float), np.asarray(y_val, float)])
             d_all = pd.concat([pd.Series(dates_train), pd.Series(dates_val)]) if has_dates else None
+            w_all = None if weights_train is None else np.concatenate([np.asarray(weights_train, float),
+                                                                        np.asarray(weights_val, float)])
             # Das erste Modell hält die gebinnten Trainingsdaten: vor dem Refit freigeben (#80)
             del first, train_set, valid
             self.boosters = []
             # Datensatz je Seed neu: LightGBM gibt die Rohdaten nach dem ersten Training frei
-            self.boosters = [self._train(self._dataset([X_train, X_val], y_all, d_all, ref), self.best_iteration, k)
-                             for k in range(self.n_seeds)]
+            self.boosters = [self._train(self._dataset([X_train, X_val], y_all, d_all, ref, w_all),
+                                         self.best_iteration, k) for k in range(self.n_seeds)]
         else:
-            self.boosters += [self._train(self._dataset([X_train], y_train, dates_train, ref), self.best_iteration, k)
-                              for k in range(1, self.n_seeds)]
+            self.boosters += [self._train(self._dataset([X_train], y_train, dates_train, ref, weights_train),
+                                          self.best_iteration, k) for k in range(1, self.n_seeds)]
         return self
 
     def predict_raw(self, X):
@@ -439,9 +457,10 @@ def split_by_time(dates, val_months):
 
 
 def fit_on_history(table, labels, dates, params=None, calibration='platt', val_months=12, refit_all=True,
-                   half_life_years=None, n_seeds=1, features=FEATURES, rows=None):
+                   half_life_years=None, n_seeds=1, features=FEATURES, rows=None, weights=None):
     """
     Training < Grenze < Validierung (zeitlich danach), alles aus der übergebenen Historie.
+    weights: Zeilengewicht je Historienzeile (wie labels), None = alle gleich (#52).
     table: DataFrame mit den Spalten features oder Matrix (DTYPE) mit genau diesen Spalten. rows: Zeilenpositionen der
     Historie in table (labels und dates gehören dann zu rows); so wird die Historie nicht erst als Ganzes kopiert.
     """
@@ -455,7 +474,8 @@ def fit_on_history(table, labels, dates, params=None, calibration='platt', val_m
     else:
         rows = np.asarray(rows)
         take = (lambda m: table[rows[m]])
-    return model.fit(take(train), labels[train], take(val), labels[val], dates[train], dates[val])
+    w = (None, None) if weights is None else (np.asarray(weights, float)[train], np.asarray(weights, float)[val])
+    return model.fit(take(train), labels[train], take(val), labels[val], dates[train], dates[val], *w)
 
 
 class GBDTPredictor(Predictor):
@@ -464,11 +484,14 @@ class GBDTPredictor(Predictor):
     nur aus Matches davor), fit(history) merkt sich die Historie, gefittet wird beim ersten Fenster
     einer neuen refit-Periode (refit = 'month' | 'quarter' | 'year').
     name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt.
+    main_weight, challenger_weight: Zeilengewicht der Haupttour bzw. Challenger gegenüber dem Rest (1); monotone:
+    Monotonie-Constraints für Rating-Differenzen (models/tuning.py). Beides nur in Varianten (#52).
     """
     name = "gbdt"
 
     def __init__(self, refit='quarter', val_months=12, calibration='platt', params=None, min_train=2000,
-                 refit_all=True, half_life_years=None, n_seeds=1, name=None, groups=(), shared=None):
+                 refit_all=True, half_life_years=None, n_seeds=1, name=None, groups=(), shared=None, main_weight=1.0,
+                 challenger_weight=1.0, monotone=None):
         super().__init__()
         self.name = name or self.name
         self.groups = normalize_groups(groups)
@@ -480,6 +503,11 @@ class GBDTPredictor(Predictor):
         self.refit, self.val_months, self.calibration = refit, val_months, calibration
         self.refit_all, self.half_life_years, self.n_seeds = refit_all, half_life_years, n_seeds
         self.params = params or GBDTParams()
+        if monotone:
+            self.params = replace(self.params, extra={**self.params.extra,
+                                                      'monotone_constraints': monotone_vector(self.features, monotone)})
+        self.level_weights = {'main': float(main_weight), 'challenger': float(challenger_weight)}
+        self._w = None
         self.min_train = min_train
         self.table = None
         self.model = None
@@ -494,6 +522,7 @@ class GBDTPredictor(Predictor):
         self._X = self.table[self.features].to_numpy(DTYPE)
         self._dates = self.table['date'].to_numpy()
         self._labels = self.table['label'].to_numpy(float)
+        self._w = level_weights(matches, self.table.index, self.level_weights)
 
     def fit(self, history):
         super().fit(history)
@@ -512,7 +541,8 @@ class GBDTPredictor(Predictor):
         assert dates.max() <= self.fit_max_date, "gbdt: Trainingszeilen nach dem Ende der Historie"
         self.model = fit_on_history(self._X, self._labels[rows], dates, self.params, self.calibration,
                                     self.val_months, self.refit_all, self.half_life_years, self.n_seeds,
-                                    self.features, rows=rows)
+                                    self.features, rows=rows,
+                                    weights=None if self._w is None else self._w[rows])
         self.period = period
         self.fits.append({'period': str(period), 'train_until': dates.max(), 'n': len(rows),
                           'best_iteration': self.model.best_iteration, 'importance': self.model.importance()})
