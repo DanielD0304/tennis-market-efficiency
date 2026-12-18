@@ -197,6 +197,8 @@ def _surface(row):
     return s if isinstance(s, str) and s else None
 
 
+# Spalten, die Elo2.prob/observe je Match lesen
+ELO2_INPUT_COLUMNS = ('winner_name', 'loser_name', 'surface', 'best_of', 'status', 'score', 'tourney_level')
 ELO2_COLUMNS = ['winner_elo2', 'loser_elo2', 'winner_elo2_surf', 'loser_elo2_surf', 'winner_elo2_mix',
                 'loser_elo2_mix', 'winner_elo2_n', 'loser_elo2_n', 'elo2_p_winner']
 
@@ -211,7 +213,9 @@ def elo2_features(df, params=None):
     ordered = chronological(df)
     tours = ordered['tour'].fillna('atp') if 'tour' in ordered.columns else pd.Series('atp', index=ordered.index)
     out = np.empty((len(ordered), len(ELO2_COLUMNS)))
-    for i, (row, tour) in enumerate(zip(ordered.to_dict('records'), tours)):
+    # Nur die gelesenen Spalten als Spalten-Arrays statt to_dict('records') über alle Spalten (#80)
+    rows = records(ordered, ELO2_INPUT_COLUMNS)
+    for i, (row, tour) in enumerate(zip(rows, tours)):
         surface = _surface(row)
         w = elo.rating(tour, row['winner_name'], surface)
         l = elo.rating(tour, row['loser_name'], surface)

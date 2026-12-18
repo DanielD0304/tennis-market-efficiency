@@ -8,8 +8,8 @@ Annahmeregel, Eintrag ins Log.
     python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
 
 Ablauf je Tour: Walk-forward über das Fenster (Standard DEV) mit 'market', 'gbdt' und den Varianten, Tabelle von
-metrics.compare_to_base (gepaarter Bootstrap auf derselben Stichprobe), Entscheidung nach decide(), je Variante eine
-Zeile in docs/experiments/log.csv. Die Tabelle in docs/EXPERIMENTS.md zwischen den LOG_MARKERS wird aus der CSV neu
+metrics.compare_to_base (gepaarter Block-Bootstrap über Turnier × Woche auf derselben Stichprobe, #85; --cluster none
+für den naiven), Entscheidung nach decide(), je Variante eine Zeile in docs/experiments/log.csv. Die Tabelle in docs/EXPERIMENTS.md zwischen den LOG_MARKERS wird aus der CSV neu
 erzeugt.
 
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
@@ -35,8 +35,9 @@ import pandas as pd
 
 from .. import cache
 from . import metrics
-from .backtest import _fmt, walk_forward
-from .predictors import make_predictors, prepare_matches
+from .backtest import TOURS, _fmt, load_prepared, walk_forward
+from .memprofile import peak_text
+from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'log.csv')
@@ -149,21 +150,30 @@ def table_cache_key(tour, first_year, last_year, mask, matches_path=None):
 
 
 def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, cache_key=None, n_boot=2000, seed=0,
-             log=print):
+             log=print, cluster=metrics.DEFAULT_CLUSTER):
     """
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
     """
+    matches = prepare_matches(mask_scores(df, mask or {}, window[0]), columns=MODEL_COLUMNS)
+    return run_tour_prepared(matches, variants, window, refit=refit, overrides=overrides, cache_key=cache_key,
+                             n_boot=n_boot, seed=seed, log=log, cluster=cluster)
+
+
+def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None, cache_key=None, n_boot=2000, seed=0,
+                      log=print, cluster=metrics.DEFAULT_CLUSTER):
+    """
+    Wie run_tour, aber auf vorbereiteten Matches (backtest.load_prepared, Maske schon angewandt). main nimmt diesen
+    Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
+    """
     start, end = window
-    df = mask_scores(df, mask or {}, start)
     predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides)
     gbdts = [p for p in predictors if hasattr(p, 'shared')]
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
-    matches = prepare_matches(df)
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
-    table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed)
+    table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed, cluster=cluster)
     return predictions, table, predictors
 
 
@@ -280,6 +290,9 @@ def parse_args(argv=None):
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start)
     ap.add_argument('--bootstrap', type=int, default=2000)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--cluster', default=metrics.DEFAULT_CLUSTER, choices=[*metrics.CLUSTERS, 'none'],
+                    help="Cluster für die Bootstrap-KI (#85): tourney_week (Standard), player_week oder none (naiv, wie "
+                         "vor #85). Abweichungen vom Standard stehen in der Notiz der Log-Zeile")
     ap.add_argument('--refresh', action='store_true', help="data/matches.csv vorher aktualisieren")
     ap.add_argument('--no-cache', action='store_true', help="Feature-Tabelle nicht aus dem Cache laden/speichern")
     ap.add_argument('--no-log', action='store_true', help="Nichts ins Log schreiben (Probelauf)")
@@ -305,8 +318,6 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    from ..data_loader import load_matches
-
     args = parse_args(argv)
     window = WINDOWS[args.window]
     variants = [v for v in args.variant_list if v != 'gbdt']
@@ -319,26 +330,31 @@ def main(argv=None):
         notes.append('Maske ' + ','.join(f"{k}={v:g}" for k, v in args.mask.items()))
     if args.overrides:
         notes.append('--params ' + ' '.join(args.params))
+    if args.cluster != metrics.DEFAULT_CLUSTER:
+        notes.append(f"KI {'naiv' if args.cluster == 'none' else args.cluster}")
     if args.gbdt_refit != DECISION_REFIT:
         print(f"Refit {args.gbdt_refit}: Vorlauf, die Entscheidung fällt mit --gbdt-refit {DECISION_REFIT}.")
 
-    df_all = load_matches(first_year=args.data_start, last_year=window[1], refresh=args.refresh)
-    tours = sorted(df_all['tour'].unique()) if args.tour == 'all' else [args.tour]
+    # Je Tour laden, maskieren und vorbereiten; der Rohframe ist vor dem Walk-forward frei (#80)
+    tours = list(TOURS) if args.tour == 'all' else [args.tour]
     commit = git_commit()
-    for tour in tours:
+    for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask)
-        df = df_all[df_all['tour'] == tour].reset_index(drop=True)
-        _, table, _ = run_tour(df, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
-                               mask=args.mask, cache_key=key, n_boot=args.bootstrap, seed=args.seed)
+        matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
+                                transform=lambda d: mask_scores(d, args.mask or {}, window[0]))
+        _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
+                                        cache_key=key, n_boot=args.bootstrap, seed=args.seed,
+                                        cluster=args.cluster)
+        del matches
         cpu, wall = time.process_time() - c0, time.time() - t0
         print("\n=== Varianten gegen gbdt (negativ = besser als gbdt) ===")
         print(_fmt(table))
         decisions = {v: decide(table, v, refit=args.gbdt_refit) for v in variants}
         for v, (decision, failed) in decisions.items():
             print(f"\n{v}: {decision}" + ''.join(f"\n  - {f}" for f in failed))
-        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit")
+        print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit{peak_text()}")
         if args.no_log:
             continue
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
