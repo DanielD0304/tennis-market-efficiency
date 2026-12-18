@@ -8,8 +8,9 @@ Kontext beim ersten gespielten Match (alles vor dem Match bekannt):
 
 Die Abbildung Kontext -> Start lernt sich selbst, nur aus früheren Spielern (StartModel): Erreicht ein Spieler sein
 COLD_TARGET_MATCHES-tes Match, wird sein Gesamt-Elo2 danach das Ziel für seinen Debüt-Kontext (Ridge-Regression,
-Prior 1500). Spätere Debütanten bekommen die Vorhersage als Start. So sieht kein Start ein späteres Match, und die
-Abbildung ist live genauso verfügbar wie in der Tabelle. Unter COLD_MIN_SAMPLES Zielen pro Tour bleibt es bei 1500.
+Prior 1500). Spätere Debütanten bekommen die Vorhersage als Start. So sieht kein Start ein späteres Match. Live
+fehlt der Pfad noch: predict.py gibt Level, Runde, Rang und Geburtsdatum nicht an den FeatureBuilder weiter (siehe
+docs/DETAILS.md, Kaltstart). Unter COLD_MIN_SAMPLES Zielen pro Tour bleibt es bei 1500.
 
 Bekannte Verzerrung: Wer COLD_TARGET_MATCHES erreicht, ist im Mittel besser als wer vorher aufhört; das Ziel liegt
 dadurch eher zu hoch. Die Ridge-Schrumpfung Richtung 1500 dämpft das, gemessen wird es mit `python -m src.cold_start`.

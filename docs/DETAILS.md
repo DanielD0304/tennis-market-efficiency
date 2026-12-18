@@ -220,8 +220,14 @@ python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all
 `ELO2_PARAMS`, in dem ein neuer Spieler nicht bei 1500 beginnt, sondern bei einem Start aus seinem ersten Auftritt:
 Level × Quali/Hauptfeld, log-Rang je Level (fehlt bei ITF oft), Alter. Die Abbildung lernt sich selbst aus früheren
 Spielern (Ridge auf das Gesamt-Elo2 nach `COLD_TARGET_MATCHES` = 20 Matches, Prior 1500, erst ab 100 Zielen je Tour),
-sieht also kein späteres Match und ist live genauso verfügbar. Spalten: `elo2c`, `elo2c_mix`, `elo2c_start`
-(a/b/diff) und `elo2c_prob_a`, neben den Standard-Elo2-Features. Ohne gelerntes Modell ist die Gruppe genau das
+sieht also kein späteres Match. Spalten: `elo2c`, `elo2c_mix`, `elo2c_start`
+(a/b/diff) und `elo2c_prob_a`, neben den Standard-Elo2-Features. **Live erst nach Erweiterung von `predict.py`:**
+`MatchPredictor` baut seinen `FeatureBuilder` ohne Gruppen, `_build_history` gibt weder Level noch Runde, Rang oder
+Geburtsdatum an `features.update` weiter (`level` fehlt auch in `ROW_COLUMNS`), und `predict`/`_gbdt_proba` kennen
+Level und Runde des anstehenden Matches nicht. Ein Debütant käme live also immer als Haupttour-Hauptfeld ohne Rang
+und Alter an. Rang und Geburtsdatum liegen live vor (`ranks`, `meta`), Level und Runde nicht. Punkt 5 der
+Annahmeregel ist für `gbdt.cold` damit offen; `tests/test_predict.py::test_live_history_has_cold_context` hält den
+Stand fest (strict xfail, schlägt um, sobald der Live-Pfad die Felder liefert). Ohne gelerntes Modell ist die Gruppe genau das
 Standard-Elo2 (Test). `Elo2.start(tour, spieler)` ist der Hook dafür; im Standard-Elo2 liefert er immer `par.start`.
 Elo2 gegen Elo2 mit Kaltstart je Level und Karriere-Matches, nur Daten vor 2020:
 `python -m src.cold_start --tour atp --no-refresh` (`--grid` für Ziel-Matches × Ridge).

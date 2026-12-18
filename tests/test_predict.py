@@ -288,3 +288,21 @@ def test_state_cache_until_matches_change(matches_csv, tmp_path, monkeypatch, re
     third = MatchPredictor(model=model, **kwargs)
     assert len(built) == 3 and third.h2h_record("Nuno Borges", "Daniil Medvedev") != first.h2h_record(
         "Nuno Borges", "Daniil Medvedev")
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Live-Pfad für die Gruppe 'cold' fehlt noch (#50, Punkt 5 der Annahmeregel): "
+                                       "_build_history gibt Level, Runde, Rang und Geburtsdatum nicht weiter")
+def test_live_history_has_cold_context(live_gbdt_dir, monkeypatch):
+    """Die Gruppe 'cold' liest beim Debüt Level, Runde, Rang und Geburtsdatum aus dem Match-Dict (wie
+    prepare_matches sie liefert). Live müssen dieselben Felder in features.update ankommen, sonst lernt das
+    StartModel live eine andere Abbildung als in der Tabelle. Schlägt um (XPASS -> Fehler), sobald predict.py die
+    Felder liefert: dann Doku (DETAILS.md, Kaltstart) nachziehen und das xfail entfernen."""
+    from src.features import FeatureBuilder
+
+    seen = []
+    monkeypatch.setattr(FeatureBuilder, 'update', lambda self, m: seen.append(m))
+    df = fake_matches(years=LIVE_YEARS)
+    df['level'] = 'main'
+    MatchPredictor(matches=df, model='gbdt', gbdt_dir=live_gbdt_dir)
+    need = {'level', 'round', 'tourney_level', 'rank_a', 'rank_b', 'winner_dob', 'loser_dob'}
+    assert seen and need <= set(seen[0])
