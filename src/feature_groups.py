@@ -109,8 +109,16 @@ def group_columns(groups):
 # Punkt 5, Maskenlauf vom 19.12.2026 (Scores und Stats maskiert wie live): WTA serve + elox besteht, ATP nicht
 # (serve + elox und elox allein: Haupttour ohne signifikanten Gewinn, ITF signifikant schlechter). ATP fällt deshalb
 # nach der vorab geschriebenen Regel (ROADMAP, 18.12.2026, Punkt c) auf das Modell ohne Gruppen zurück.
+# Kombination M2 (#68, Kaggle, Dev 2021–2024, Quartals-Refit, ATP mit Live-Masken wie oben): Gegen diese Basis
+# angenommen sind ATP activity + context + speed mit Historie ab 2005 (Haupttour -0,0032 [-0,0051, -0,0014], 13/16;
+# die Gruppen ohne Historie und jede Gruppe einzeln verworfen) und WTA serve + elox + activity mit Historie ab 2005
+# (-0,0047 [-0,0066, -0,0028], 15/16). lefty und venue obendrauf auf beiden Touren verworfen.
 # Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das Live-Modell neu trainieren.
-DEFAULT_GROUPS = {'atp': (), 'wta': ('serve', 'elox')}
+DEFAULT_GROUPS = {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elox', 'activity')}
+# Erstes Jahr der Vorgeschichte des Standard-gbdt je Tour (Rezept history=<jahr>, src/history.py, #53): Ratings und
+# Feature-Historien laufen ab diesem Jahr, trainiert wird weiter ab config.data_years_start. Gemessen mit der
+# Kombination oben (#68). Der Live-Pfad führt einen Stand für alle Touren, die Jahre müssen deshalb gleich sein.
+DEFAULT_HISTORY = {'atp': 2005, 'wta': 2005}
 
 
 def default_groups(tour):
@@ -120,6 +128,22 @@ def default_groups(tour):
     if tour not in DEFAULT_GROUPS:
         raise ValueError(f"Keine Standardgruppen für Tour {tour!r} (bekannt: {', '.join(DEFAULT_GROUPS)})")
     return normalize_groups(DEFAULT_GROUPS[tour])
+
+
+def default_history(tour):
+    """Erstes Jahr der Vorgeschichte des Standard-gbdt einer Tour (DEFAULT_HISTORY), unbekannte Tour -> ValueError."""
+    if tour not in DEFAULT_HISTORY:
+        raise ValueError(f"Keine Standard-Historie für Tour {tour!r} (bekannt: {', '.join(DEFAULT_HISTORY)})")
+    return DEFAULT_HISTORY[tour]
+
+
+def live_history():
+    """Erstes Jahr, ab dem der Live-Pfad (predict.py) den Stand aller Touren aufbaut: für alle Touren dasselbe."""
+    years = set(DEFAULT_HISTORY.values())
+    if len(years) != 1:
+        raise ValueError(f"DEFAULT_HISTORY {DEFAULT_HISTORY}: Der Live-Pfad führt einen Stand für alle Touren und "
+                         f"braucht dasselbe Jahr für alle")
+    return years.pop()
 
 
 def live_groups():

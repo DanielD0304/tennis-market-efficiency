@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
-from ..feature_groups import DEFAULT_GROUPS, default_groups, group_columns, normalize_groups  # noqa: F401
+from ..feature_groups import DEFAULT_GROUPS, default_groups, default_history, group_columns, normalize_groups  # noqa: F401
 from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
@@ -330,6 +330,9 @@ class GBDTModel:
         # Feature-Gruppen (feature_groups.py), mit denen train_live das Modell gebaut hat; None = unbekannt (Datei
         # von vor #47 oder Modell nicht aus train_live)
         self.groups = None
+        # Erstes Jahr der Vorgeschichte, mit der train_live die Tabelle gebaut hat (Rezept history=, #53, #68); None =
+        # unbekannt (Datei von vor #68) oder ab config.data_years_start
+        self.history = None
 
     @property
     def booster(self):
@@ -448,7 +451,7 @@ class GBDTModel:
                          'calibration': self.calibration, 'features': self.features,
                          'params': asdict(self.params), 'best_iteration': self.best_iteration,
                          'refit_all': self.refit_all, 'half_life_years': self.half_life_years,
-                         'n_seeds': self.n_seeds, 'groups': self.groups}, f)
+                         'n_seeds': self.n_seeds, 'groups': self.groups, 'history': self.history}, f)
 
     @classmethod
     def load(cls, path):
@@ -461,6 +464,7 @@ class GBDTModel:
         m.boosters = [lgb.Booster(model_str=b) for b in d.get('boosters') or [d['booster']]]
         m.calibrator, m.best_iteration = d['calibrator'], d['best_iteration']
         m.groups = tuple(d['groups']) if d.get('groups') is not None else None  # fehlt in Dateien von vor #47
+        m.history = d.get('history')  # fehlt in Dateien von vor #68
         return m
 
 
@@ -591,18 +595,26 @@ def make_gbdt(name, refit='quarter', shared=None, overrides=None, tour=None):
 
 
 def train_live(matches, params=None, calibration='platt', val_months=12, refit_all=True, half_life_years=None,
-               n_seeds=1, groups=None):
+               n_seeds=1, groups=None, train_from=None, history=None):
     """
     Live-Modell auf allen gespielten Matches (Ausgabe von prepare_matches, eine Tour). groups: Feature-Gruppen, Standard
     (None) die der Tour aus DEFAULT_GROUPS. Das Modell merkt sich seine Gruppen (GBDTModel.groups), predict.py prüft sie.
+    train_from: trainiert wird nur auf Matches ab diesem Turnierjahr; die Matches davor sind nur Vorgeschichte für
+    Ratings und Features (Rezept history=, src/history.py, #53). history: erstes Jahr dieser Vorgeschichte, das Modell
+    merkt es sich (GBDTModel.history), predict.py prüft es gegen feature_groups.live_history().
     """
     from ..evaluation.predictors import tour_of
+    from ..history import tourney_year
     groups = default_groups(tour_of(matches)) if groups is None else normalize_groups(groups)
     table = gbdt_table(matches, groups=groups)
-    rows = table[playable(matches).to_numpy()]
+    keep = playable(matches).to_numpy()
+    if train_from is not None:
+        keep &= (tourney_year(matches) >= train_from).to_numpy()
+    rows = table[keep]
     model = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months,
                            refit_all, half_life_years, n_seeds, features=FEATURES + group_columns(groups))
     model.groups = groups
+    model.history = history
     return model
 
 
@@ -610,8 +622,8 @@ def main(argv=None):
     import argparse
 
     from ..config import default_config
-    from ..data_loader import load_matches
     from ..evaluation.predictors import MODEL_COLUMNS, prepare_matches
+    from ..history import load_long
 
     ap = argparse.ArgumentParser(description="LightGBM-Live-Modell auf allen Daten trainieren")
     ap.add_argument('--tour', default='atp')
@@ -624,14 +636,18 @@ def main(argv=None):
     ap.add_argument('--seeds', type=int, default=1, help="So viele Modelle mit verschiedenen Seeds mitteln")
     ap.add_argument('--no-refresh', action='store_true')
     args = ap.parse_args(argv)
-    df = load_matches(first_year=default_config.data_years_start, refresh=not args.no_refresh, tour=args.tour)
+    # Vorgeschichte ab DEFAULT_HISTORY (vor update_data.FIRST_YEAR aus data/matches_from<jahr>.csv), trainiert wird ab
+    # config.data_years_start: wie die Variante gbdt:history=<jahr> im Experiment-Runner (#53, #68)
+    first = default_history(args.tour)
+    df = load_long(first, None, args.tour, refresh=not args.no_refresh)
     groups = default_groups(args.tour)
     model = train_live(prepare_matches(df, columns=MODEL_COLUMNS), calibration=args.calibration, val_months=args.val_months,
                        refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds,
-                       groups=groups)
+                       groups=groups, train_from=default_config.data_years_start, history=first)
     path = model_path(args.tour)
     model.save(path)
-    print(f"Gespeichert: {path} (beste Runde {model.best_iteration}, Gruppen {', '.join(groups) or 'keine'})")
+    print(f"Gespeichert: {path} (beste Runde {model.best_iteration}, Gruppen {', '.join(groups) or 'keine'}, "
+          f"Historie ab {first}, Training ab {default_config.data_years_start})")
     print(model.importance().sort_values(ascending=False).head(20).to_string(float_format=lambda v: f"{v:.3f}"))
 
 

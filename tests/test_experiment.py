@@ -63,13 +63,13 @@ def test_default_groups_per_tour():
     from src.feature_groups import DEFAULT_GROUPS, group_columns, live_groups
     from src.models.gbdt import FEATURES, parse_variant, variant_groups
 
-    assert DEFAULT_GROUPS == {'atp': (), 'wta': ('serve', 'elox')}
-    assert live_groups() == ('serve', 'elox')
-    assert variant_groups('gbdt', 'atp') == ()
-    assert variant_groups('gbdt', 'wta') == ('serve', 'elox')
-    assert variant_groups('gbdt.form:seed=1', 'wta') == ('serve', 'form', 'elox')
+    assert DEFAULT_GROUPS == {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elox', 'activity')}
+    assert live_groups() == ('serve', 'elox', 'activity', 'context', 'speed')
+    assert variant_groups('gbdt', 'atp') == ('activity', 'context', 'speed')
+    assert variant_groups('gbdt', 'wta') == ('serve', 'elox', 'activity')
+    assert variant_groups('gbdt.form:seed=1', 'wta') == ('serve', 'form', 'elox', 'activity')
     assert variant_groups('gbdt.elox', 'wta') == variant_groups('gbdt', 'wta')
-    assert variant_groups('gbdt.elox', 'atp') == ('elox',)
+    assert variant_groups('gbdt.elox', 'atp') == ('elox', 'activity', 'context', 'speed')
     assert variant_groups('gbdt.plain', 'wta') == ()
     assert variant_groups('gbdt.plain.serve', 'atp') == ('serve',)
     assert variant_groups('gbdt', None) == ()  # ohne Tour keine Standardgruppen
@@ -79,10 +79,10 @@ def test_default_groups_per_tour():
 
     preds = make_predictors(['gbdt', 'gbdt.form', 'gbdt.plain'], tour='wta')
     base, form, plain = [p for p in preds if p.name.startswith('gbdt')]
-    assert base.features == FEATURES + group_columns(('serve', 'elox'))
-    assert form.groups == ('serve', 'form', 'elox') and plain.features == FEATURES
+    assert base.features == FEATURES + group_columns(('serve', 'elox', 'activity'))
+    assert form.groups == ('serve', 'form', 'elox', 'activity') and plain.features == FEATURES
     # Eine Tabelle für alle mit allen Gruppen; die Gruppen stehen im Cache-Schlüssel (SharedTable.get)
-    assert base.shared is plain.shared and base.shared.groups == ('serve', 'form', 'elox')
+    assert base.shared is plain.shared and base.shared.groups == ('serve', 'form', 'elox', 'activity')
 
 
 def test_tour_of():
@@ -257,8 +257,8 @@ def test_stat_mask_args_and_cache_key():
 def test_log_basis_column(tmp_path):
     """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
     assert experiment.LOG_COLUMNS[-1] == 'basis'
-    assert experiment.basis_label('atp') == experiment.BASIS_PLAIN
-    assert experiment.basis_label('wta') == 'gbdt + serve + elox'
+    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed'
+    assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
     log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
     old_cols = experiment.LOG_COLUMNS[:-1]
@@ -268,12 +268,12 @@ def test_log_basis_column(tmp_path):
                             'variante': 'gbdt.form', 'basis': experiment.basis_label('wta')}], log)
     csv = pd.read_csv(log, dtype=str, keep_default_na=False)
     assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
-    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox']
+    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox + activity']
     start, end = experiment.LOG_MARKERS
     doc.write_text(f"{start}\n{end}\n", encoding='utf-8')
     experiment.update_doc(log, doc)
     text = doc.read_text(encoding='utf-8')
-    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + serve + elox' in text
+    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + serve + elox + activity' in text
 
 
 def test_repo_log_has_basis():

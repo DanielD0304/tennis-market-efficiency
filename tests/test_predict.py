@@ -2,6 +2,7 @@
 Smoke-Test für MatchPredictor mit synthetischen Matchdaten (Schema von data/matches.csv). Prüft, dass die Pipeline
 (Stand aufbauen -> Modell) durchläuft und konsistente Werte liefert.
 """
+import os
 import random
 
 import pandas as pd
@@ -168,6 +169,10 @@ def test_live_model_elo2(predictor):
 LIVE_YEARS = (2022, 2023, 2024, 2025)
 
 
+# Erstes Jahr von fake_matches(): Vorgeschichte der Live-Modelle in den Tests (GBDTModel.history)
+TEST_HISTORY = 2024
+
+
 @pytest.fixture(scope="module")
 def live_gbdt_dir(tmp_path_factory):
     """Ordner mit einem einmal trainierten gbdt_atp.pkl (nur gelesen; MatchPredictor schreibt nicht hinein)."""
@@ -177,7 +182,7 @@ def live_gbdt_dir(tmp_path_factory):
 
     folder = tmp_path_factory.mktemp("gbdt")
     train_live(prepare_matches(fake_matches(years=LIVE_YEARS)), params=GBDTParams(max_rounds=30, min_data_in_leaf=5),
-               val_months=6).save(str(folder / "gbdt_atp.pkl"))
+               val_months=6, history=TEST_HISTORY).save(str(folder / "gbdt_atp.pkl"))
     return str(folder)
 
 
@@ -253,10 +258,15 @@ def test_live_gbdt_state_like_feature_table(live_gbdt_dir):
 
 @pytest.fixture
 def matches_csv(tmp_path, monkeypatch):
-    """Standard-Datenpfad auf eine eigene matches.csv, Cache in tmp_path/cache, kein Daten-Update."""
-    from src import cache, data_loader, update_data
+    """
+    Standard-Datenpfad auf eine eigene matches.csv, Cache in tmp_path/cache, kein Daten-Update. Die Historie des
+    Live-Stands (DEFAULT_HISTORY) beginnt mit dem ersten Jahr der erfundenen Daten, ohne lange Historie davor.
+    """
+    from src import cache, data_loader, feature_groups, update_data
     path = tmp_path / "matches.csv"
     fake_matches().to_csv(path, index=False)
+    monkeypatch.setattr(feature_groups, 'DEFAULT_HISTORY', {'atp': TEST_HISTORY, 'wta': TEST_HISTORY})
+    monkeypatch.setattr(update_data, 'FIRST_YEAR', TEST_HISTORY)
     monkeypatch.setattr(data_loader, 'MATCHES_PATH', str(path))
     monkeypatch.setattr(update_data, 'is_stale', lambda *a, **k: False)
     monkeypatch.setattr(cache, 'CACHE_DIR', str(tmp_path / "cache"))
@@ -400,7 +410,7 @@ def test_live_row_like_gbdt_table(group_gbdt_dir, monkeypatch, tour):
     rows = []
     monkeypatch.setattr(model, 'predict', lambda row, f=model.predict: rows.append(row) or f(row))
     pred.predict(ref['player_a'], ref['player_b'], surface=nxt['surface'], match_date=ref['date'],
-                 best_of=nxt['best_of'])
+                 best_of=nxt['best_of'], tournament=nxt['tourney_name'], rnd=nxt['round'])
     live = rows[0].iloc[0]
 
     group_cols = group_columns(default_groups(tour))
@@ -413,6 +423,88 @@ def test_live_row_like_gbdt_table(group_gbdt_dir, monkeypatch, tour):
     diff = [c for c, x, y in zip(model.features, expected, got) if not (x == y or (x != x and y != y)
                                                                          or abs(x - y) <= 1e-12)]
     assert not diff, {c: (ref[c], live[c]) for c in diff}
+
+
+def _edition_rows(tour, history):
+    """
+    Eine laufende Austragung nach dem Ende der Historie (mit tourney_id wie in den echten Daten): R32 A schlägt X und
+    B schlägt Y, danach ein W/O, das A gegen Z abgibt (in einem anderen Turnier). Das nächste Match ist A gegen B
+    in der R16 derselben Austragung.
+    """
+    a, b, x, y, z = (TOUR_PLAYERS[tour][i] for i in (1, 2, 3, 4, 5))
+    start = pd.to_datetime(history['match_date']).max() + pd.Timedelta(days=9)
+    day = [(start + pd.Timedelta(days=i)).strftime('%Y%m%d') for i in range(3)]
+    base = {'tour': tour, 'tourney_name': 'Halle Open', 'tourney_id': f'{tour}-halle', 'tourney_level': 'A',
+            'level': 'main', 'tourney_ioc': 'GER', 'tourney_date': day[0], 'surface': 'Grass', 'best_of': 3,
+            'status': 'completed'}
+
+    def row(w, l, d, **kw):
+        mw, ml = _player_meta(w), _player_meta(l)
+        return {**base, 'winner_name': w, 'loser_name': l, 'match_date': d, 'winner_rank': mw['rank'],
+                'loser_rank': ml['rank'], **{f'winner_{k}': mw[k] for k in ('hand', 'dob', 'ioc')},
+                **{f'loser_{k}': ml[k] for k in ('hand', 'dob', 'ioc')}, **kw}
+    rng = random.Random(7)
+    rows = [row(a, x, day[0], round='R32', match_num=1, score='6-4 6-4', **_stats(rng)),
+            row(b, y, day[0], round='R32', match_num=2, score='7-6(3) 6-3', **_stats(rng)),
+            row(z, a, day[1], round='R32', match_num=1, score='W/O', status='W/O', tourney_name='Other Cup',
+                tourney_id=f'{tour}-other', tourney_date=day[1])]
+    nxt = row(a, b, day[2], round='R16', match_num=3, score='6-3 6-4')
+    return rows, nxt
+
+
+@pytest.mark.parametrize("tour", ['atp', 'wta'])
+def test_live_row_like_gbdt_table_same_edition(group_gbdt_dir, monkeypatch, tour):
+    """
+    Wie test_live_row_like_gbdt_table, aber mitten in einer Austragung (#68): Live kennt die Runde nicht und nimmt die
+    nach dem letzten Sieg (NEXT_ROUND), das Turnier über den Namen (gleiche tourney_id, Turnierverlauf zählt), und
+    das W/O steht im Stand von activity. Alle Spalten des Standard-gbdt gleich der Zeile aus gbdt_table.
+    """
+    from src.evaluation.predictors import prepare_matches
+    from src.feature_groups import default_groups
+    from src.models.gbdt import gbdt_table
+
+    history = group_matches()
+    rows, nxt = _edition_rows(tour, history[history['tour'] == tour])
+    df = pd.concat([history, pd.DataFrame(rows)], ignore_index=True)
+    pred = MatchPredictor(matches=df, model='gbdt', gbdt_dir=group_gbdt_dir)
+    model = pred.gbdt[tour]
+
+    own = df[df['tour'] == tour]
+    table = gbdt_table(prepare_matches(pd.concat([own, pd.DataFrame([nxt])], ignore_index=True)),
+                       groups=default_groups(tour))
+    ref = table[table['date'] == pd.Timestamp(nxt['match_date'])]
+    assert len(ref) == 1
+    ref = ref.iloc[0]
+
+    info = pred.tourney_for('Halle Open', (ref['player_a'], ref['player_b']), ref['date'])
+    assert info['tourney_id'] == f'{tour}-halle' and info['round'] == 'R16' and info['level'] == 'main'
+
+    seen = []
+    monkeypatch.setattr(model, 'predict', lambda row, f=model.predict: seen.append(row) or f(row))
+    pred.predict(ref['player_a'], ref['player_b'], surface='Grass', match_date=ref['date'], best_of=3,
+                 tournament='Halle Open')
+    live = seen[0].iloc[0]
+    if 'context' in default_groups(tour):
+        assert live['round_ord'] == ref['round_ord'] and live[['tm_matches_a', 'tm_matches_b']].max() == 1
+    if 'activity' in default_groups(tour):
+        a_col = 'a' if ref['player_a'] == TOUR_PLAYERS[tour][1] else 'b'
+        assert live[f'wo_last_{a_col}'] == 1  # A hat das W/O abgegeben
+    expected = ref[model.features].to_numpy(float)
+    got = live[model.features].to_numpy(float)
+    diff = [c for c, x, y in zip(model.features, expected, got) if not (x == y or (x != x and y != y)
+                                                                         or abs(x - y) <= 1e-12)]
+    assert not diff, {c: (ref[c], live[c]) for c in diff}
+
+
+def test_live_rejects_model_with_other_history(matches_csv, live_gbdt_dir, monkeypatch):
+    """Ein Live-Modell mit anderer Vorgeschichte als der Live-Stand (DEFAULT_HISTORY, #68) wird abgelehnt."""
+    from src.models.gbdt import GBDTModel
+
+    model = GBDTModel.load(os.path.join(live_gbdt_dir, "gbdt_atp.pkl"))
+    assert model.history == TEST_HISTORY
+    monkeypatch.setattr(GBDTModel, 'load', classmethod(lambda cls, path: setattr(model, 'history', 2015) or model))
+    with pytest.raises(ValueError, match="Vorgeschichte ab 2015"):
+        MatchPredictor(model='gbdt', gbdt_dir=live_gbdt_dir, use_cache=False)
 
 
 def test_live_rejects_model_without_groups(tmp_path):
