@@ -404,7 +404,8 @@ def test_live_row_like_gbdt_table(group_gbdt_dir, monkeypatch, tour):
     live = rows[0].iloc[0]
 
     group_cols = group_columns(default_groups(tour))
-    assert live[group_cols].notna().any()  # die Gruppen sind live gefüllt, nicht nur NaN
+    if group_cols:  # ATP hat seit 19.12.2026 keine Standardgruppen
+        assert live[group_cols].notna().any()  # die Gruppen sind live gefüllt, nicht nur NaN
     if 'serve' in default_groups(tour):
         assert live['stat_matches_a'] > 0 and live['stat_matches_b'] > 0
     expected = ref[model.features].to_numpy(float)
@@ -422,13 +423,13 @@ def test_live_rejects_model_without_groups(tmp_path):
     from src.evaluation.predictors import prepare_matches
     from src.models.gbdt import FEATURES, GBDTParams, train_live
 
-    df = group_matches(tours=('atp',))
+    df = group_matches(tours=('wta',))
     model = train_live(prepare_matches(df), params=GBDTParams(max_rounds=10, min_data_in_leaf=5), val_months=6,
                        groups=())
     assert model.features == FEATURES
-    path = tmp_path / "gbdt_atp.pkl"
+    path = tmp_path / "gbdt_wta.pkl"
     model.save(str(path))
-    with pytest.raises(ValueError, match="Neu trainieren: python -m src.models.gbdt --tour atp"):
+    with pytest.raises(ValueError, match="Neu trainieren: python -m src.models.gbdt --tour wta"):
         MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
     # Dateien von vor #47 haben gar keinen Eintrag 'groups'
     with open(path, 'rb') as f:
