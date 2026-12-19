@@ -340,6 +340,32 @@ def test_run_tour_cache_and_probe(small_matches, tmp_path, monkeypatch):
     assert preds['p_gbdt:seed=1'].notna().mean() > 0.95
 
 
+def test_run_tour_other_base(tmp_path, monkeypatch):
+    """--base: Die Varianten werden gegen ein anderes Modell gemessen, 'gbdt' darf dann selbst Variante sein."""
+    import src.models.gbdt as gbdt
+
+    raw = synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30)
+    monkeypatch.setattr(experiment, 'make_predictors', lambda *a, **k: _shrink(make_predictors(*a, **k)))
+    monkeypatch.setattr(gbdt.SharedTable, '__init__', _with_root(gbdt.SharedTable.__init__, tmp_path))
+    preds, table, _ = experiment.run_tour(raw, ['gbdt', 'gbdt.plain'], (2020, 2020), refit='year', n_boot=50,
+                                          log=lambda *a: None, base='gbdt.plain')
+    assert set(table['model']) == {'gbdt'}
+    assert 'll_gbdt.plain' in table.columns
+    assert preds['p_gbdt.plain'].notna().mean() > 0.95
+
+
+def test_parse_args_base():
+    args = experiment.parse_args(['--variants', 'gbdt,gbdt.plain.elox', '--issue', '47', '--base', 'gbdt.plain'])
+    assert args.base == 'gbdt.plain' and args.variant_list == ['gbdt', 'gbdt.plain.elox']
+    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN
+    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox'
+    assert experiment.basis_label('atp', 'gbdt.plain:num_leaves=31') == f"{experiment.BASIS_PLAIN} (num_leaves=31)"
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--base', 'gbdt.plain'])
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt', '--issue', '47', '--base', 'gbdt.plain', '--params', 'max_bin=63'])
+
+
 def _with_root(init, root):
     def wrapped(self, *a, **k):
         k.setdefault('cache_root', str(root))

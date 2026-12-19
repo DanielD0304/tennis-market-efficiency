@@ -176,11 +176,16 @@ def apply_masks(df, score_mask, stat_mask, start_year):
     return mask_stats(mask_scores(df, score_mask or {}, start_year), stat_mask or {}, start_year)
 
 
-def basis_label(tour):
-    """Was 'gbdt' in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN."""
-    from ..feature_groups import default_groups
-    groups = default_groups(tour)
-    return 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN
+def basis_label(tour, base='gbdt'):
+    """
+    Was die Basis in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN,
+    bei einer Basis mit Einstellungen (--base gbdt:num_leaves=31) mit diesen dahinter.
+    """
+    from ..models.gbdt import variant_groups
+    groups = variant_groups(base, tour)
+    label = 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN
+    _, _, settings = base.partition(':')
+    return f"{label} ({settings})" if settings else label
 
 
 # ------------------------------------------------------------------ Lauf
@@ -195,31 +200,34 @@ def table_cache_key(tour, first_year, last_year, mask, matches_path=None, stat_m
 
 
 def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, cache_key=None, n_boot=2000, seed=0,
-             log=print, cluster=metrics.DEFAULT_CLUSTER, stat_mask=None):
+             log=print, cluster=metrics.DEFAULT_CLUSTER, stat_mask=None, base='gbdt'):
     """
     Walk-forward einer Tour mit market, gbdt und den Varianten. df: Rohdaten (Schema data/matches.csv) einer Tour.
     -> (Vorhersagen, Tabelle von compare_to_base, Predictor-Objekte).
     """
     matches = prepare_matches(apply_masks(df, mask, stat_mask, window[0]), columns=MODEL_COLUMNS)
     return run_tour_prepared(matches, variants, window, refit=refit, overrides=overrides, cache_key=cache_key,
-                             n_boot=n_boot, seed=seed, log=log, cluster=cluster)
+                             n_boot=n_boot, seed=seed, log=log, cluster=cluster, base=base)
 
 
 def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None, cache_key=None, n_boot=2000, seed=0,
-                      log=print, cluster=metrics.DEFAULT_CLUSTER):
+                      log=print, cluster=metrics.DEFAULT_CLUSTER, base='gbdt'):
     """
     Wie run_tour, aber auf vorbereiteten Matches (backtest.load_prepared, Maske schon angewandt). main nimmt diesen
-    Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80).
+    Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80). base: Modell, gegen das die Varianten
+    gemessen werden (Standard 'gbdt', --base); 'gbdt' darf dann selbst eine Variante sein.
     """
+    variants = [v for v in variants if v != base]
     start, end = window
-    predictors = make_predictors(['market', 'gbdt'] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides,
+    predictors = make_predictors(['market', base] + list(variants), gbdt_refit=refit, gbdt_overrides=overrides,
                                  tour=tour_of(matches))
     gbdts = [p for p in predictors if hasattr(p, 'shared')]
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
-    table = metrics.compare_to_base(predictions, ['gbdt'] + list(variants), n_boot=n_boot, seed=seed, cluster=cluster)
+    table = metrics.compare_to_base(predictions, [base] + list(variants), base=base, n_boot=n_boot, seed=seed,
+                                    cluster=cluster)
     return predictions, table, predictors
 
 
@@ -332,6 +340,9 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="gbdt-Varianten nach docs/EXPERIMENTS.md messen und ins Log eintragen")
     ap.add_argument('--variants', required=True,
                     help="Kommagetrennt, z.B. gbdt.serve,gbdt.serve.form oder gbdt:seed=1 (siehe models/gbdt.py)")
+    ap.add_argument('--base', default='gbdt',
+                    help="Basis, gegen die gemessen wird (Standard gbdt = Standardmodell der Tour), z.B. gbdt.plain; "
+                         "dann darf gbdt unter --variants stehen")
     ap.add_argument('--issue', required=True, type=int, help="Issue, zu dem das Experiment gehört")
     ap.add_argument('--tour', default='all', help="atp | wta | all (jede Tour getrennt, eine Entscheidung je Tour)")
     ap.add_argument('--window', default='dev', choices=sorted(WINDOWS),
@@ -361,12 +372,14 @@ def parse_args(argv=None):
         ap.error("--window holdout nur zusammen mit --confirm: Der Holdout dient nur der Abnahme eines Milestones "
                  "(docs/EXPERIMENTS.md)")
     args.variant_list = [v.strip() for v in args.variants.split(',') if v.strip()]
-    if not [v for v in args.variant_list if v != 'gbdt']:
-        ap.error("--variants braucht mindestens eine Variante neben der Basis gbdt")
+    if not [v for v in args.variant_list if v != args.base]:
+        ap.error(f"--variants braucht mindestens eine Variante neben der Basis {args.base}")
+    if args.base != 'gbdt' and args.params:
+        ap.error("--params gilt nur für Varianten; mit --base die Einstellungen in die Namen schreiben")
     from ..models.gbdt import parse_overrides, parse_variant
     try:
         args.overrides = parse_overrides(args.params)
-        for v in args.variant_list:
+        for v in args.variant_list + [args.base]:
             if parse_variant(v) is None:
                 raise ValueError(f"{v} ist keine gbdt-Variante")
         args.mask = parse_mask(args.mask_scores)
@@ -379,7 +392,7 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     window = WINDOWS[args.window]
-    variants = [v for v in args.variant_list if v != 'gbdt']
+    variants = [v for v in args.variant_list if v != args.base]
     notes = [args.note] if args.note else []
     if args.window == 'holdout':
         print("\n" + "!" * 78 + "\nHOLDOUT: Nur zur Abnahme eines Milestones. Nach diesem Lauf nichts mehr am Modell "
@@ -408,10 +421,10 @@ def main(argv=None):
                                 transform=lambda d: apply_masks(d, args.mask, args.stat_mask, window[0]))
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
-                                        cluster=args.cluster)
+                                        cluster=args.cluster, base=args.base)
         del matches
         cpu, wall = time.process_time() - c0, time.time() - t0
-        print("\n=== Varianten gegen gbdt (negativ = besser als gbdt) ===")
+        print(f"\n=== Varianten gegen {args.base} (negativ = besser als {args.base}) ===")
         print(_fmt(table))
         decisions = {v: decide(table, v, refit=args.gbdt_refit) for v in variants}
         for v, (decision, failed) in decisions.items():
@@ -422,7 +435,7 @@ def main(argv=None):
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
                 'fenster': f"{args.window} {window[0]}–{window[1]}", 'refit': args.gbdt_refit,
                 'cpu_s': round(cpu), 'uhr_s': round(wall), 'notiz': '; '.join(notes),
-                'basis': basis_label(tour)}
+                'basis': basis_label(tour, args.base)}
         append_log(log_rows(table, variants, decisions, meta), args.log_path)
         update_doc(args.log_path, args.doc_path)
         print(f"Eingetragen: {args.log_path}, {args.doc_path}")

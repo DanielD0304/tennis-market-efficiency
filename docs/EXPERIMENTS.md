@@ -62,6 +62,8 @@ python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scor
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
   `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
   `--params key=value` gilt für alle Varianten, nie für die Basis.
+- `--base <modell>` misst gegen ein anderes Modell als das Standardmodell, etwa `--base gbdt.plain --variants
+  gbdt,gbdt.plain.elox`; `gbdt` darf dann selbst Variante sein, die Spalte `basis` im Log nennt die Basis.
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
 - `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
 - `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).
