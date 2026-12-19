@@ -248,3 +248,140 @@ def test_gbdt_table_groups_on_slim_matches(raw_stats):
     assert t['spw_a'].notna().any() and t['form_res_10_a'].notna().any() and t['mkt_prob_a'].notna().any()
     base = gbdt_table(slim)
     pd.testing.assert_frame_equal(t[FEATURES], base[FEATURES])
+
+
+# ------------------------------------------------------------------ Pausen und Comeback (#48, src/activity.py)
+
+def _seq(matches):
+    """Erfundene Matches (Datum, Sieger, Verlierer, Status) in je einem eigenen Turnier, Spielstand passend zum Status."""
+    rows = []
+    for i, (day, w, l, status) in enumerate(matches):
+        score = {'W/O': 'W/O', 'RET': '6-4 2-1 RET'}.get(status, '6-4 6-4')
+        rows.append(dict(tourney_id=f't{i}', tourney_name=f'Open {i}', surface='Hard', tourney_date=day,
+                         match_date=day, match_num=1, round='R32', winner_name=w, loser_name=l, winner_rank=10,
+                         loser_rank=20, tour='atp', score=score, status=status))
+    return pd.DataFrame(rows)
+
+
+def _side(row, player):
+    return 'a' if row['player_a'] == player else 'b'
+
+
+def _activity_table(raw):
+    m = prepare_matches(raw)
+    t = feature_table(m, groups=('activity',))
+    t['match_date'] = m['date'].dt.strftime('%Y%m%d').to_numpy()
+    return t.set_index('match_date')
+
+
+def test_activity_counts_gap_comeback_and_walkover():
+    raw = _seq([
+        ('20230101', 'A', 'B', 'completed'),
+        ('20230115', 'C', 'A', 'RET'),        # A verliert durch eigene Aufgabe
+        ('20230201', 'A', 'C', 'completed'),
+        ('20230210', 'B', 'A', 'W/O'),        # A tritt nicht an
+        ('20230601', 'A', 'B', 'completed'),  # Rückkehr nach 120 Tagen ohne gespieltes Match
+        ('20230610', 'A', 'C', 'completed'),
+        ('20230620', 'B', 'A', 'completed'),
+    ])
+    t = _activity_table(raw)
+
+    def val(day, f):
+        row = t.loc[day]
+        return row[f'{f}_{_side(row, "A")}']
+
+    first = t.loc['20230101']
+    assert val('20230101', 'act_365d') == 0 and np.isnan(val('20230101', 'act_gap_365'))
+    assert val('20230101', 'rating_rd') == pytest.approx(350.0)
+    # Vor dem W/O: drei gespielte Matches, eine Aufgabe, letzte Lücke 17 Tage
+    assert val('20230210', 'act_30d') == 2 and val('20230210', 'act_365d') == 3
+    assert val('20230210', 'retire_365') == 1 and val('20230210', 'wo_last') == 0
+    # Rückkehr: das W/O zählt nicht als Match, wohl aber als abgegebenes Match
+    assert val('20230601', 'act_90d') == 0 and val('20230601', 'act_365d') == 3
+    assert val('20230601', 'wo_last') == 1 and val('20230601', 'wo_days') == 111
+    assert val('20230601', 'comeback_days') == 0 and val('20230601', 'comeback_matches') == 0
+    assert val('20230601', 'act_gap_365') == 120
+    # Nach der Rückkehr
+    assert val('20230610', 'wo_last') == 0 and val('20230610', 'wo_days') == 120
+    assert val('20230610', 'comeback_days') == 9 and val('20230610', 'comeback_matches') == 1
+    assert val('20230620', 'comeback_matches') == 2 and not np.isnan(val('20230620', 'comeback_res'))
+    # Unsicherheit: nach der langen Pause größer als nach kurzer, sinkt mit jedem Match
+    assert val('20230601', 'rating_rd') > val('20230610', 'rating_rd')
+    assert val('20230115', 'rating_rd') < val('20230101', 'rating_rd')
+    # Der Gegner beim W/O (B) bekommt kein Match gutgeschrieben
+    row = t.loc['20230601']
+    assert row[f'act_365d_{_side(row, "B")}'] == 1
+    assert np.isnan(first[f'comeback_days_{_side(first, "A")}'])
+
+
+def test_activity_own_walkover_and_status_do_not_leak():
+    """Status und Ergebnis eines Matches (W/O, Aufgabe) ändern seine eigenen activity-Werte nicht, nur spätere."""
+    games = [('20230101', 'A', 'B', 'completed'), ('20230301', 'A', 'B', 'completed'),
+             ('20230310', 'A', 'C', 'completed')]
+    base = _activity_table(_seq(games))
+    for status in ('W/O', 'RET'):
+        changed = list(games)
+        changed[1] = ('20230301', 'B', 'A', status)
+        t = _activity_table(_seq(changed))
+        cols = [c for c in t.columns if c.startswith(tuple(f'{f}_' for f in GROUP_PLAYER_FEATURES['activity']))]
+        for day in ('20230101', '20230301'):
+            mine, other = base.loc[day], t.loc[day]
+            for f in GROUP_PLAYER_FEATURES['activity']:
+                assert other[f'{f}_{_side(other, "A")}'] == pytest.approx(mine[f'{f}_{_side(mine, "A")}'],
+                                                                         nan_ok=True), (status, day, f)
+        assert not t.loc['20230310', cols].equals(base.loc['20230310', cols])
+
+
+def test_pause_elo_without_pause_terms_equals_elo2():
+    """PauseElo ohne Abschlag und K-Bonus ist Elo2: elop_prob_a gleich elo2_prob_a."""
+    from src.activity import PauseParams
+    from src.feature_groups import GroupState
+    raw = synthetic_matches(years=(2020,), per_month=15, n_players=12, seed=5)
+    m = prepare_matches(raw)
+    state = GroupState(('elop',))
+    state.act.elo.pause = PauseParams(penalty=0.0, k_boost=0.0)
+    builder = FeatureBuilder(('elop',))
+    builder.extra = state
+    t = feature_table(m, builder=builder)
+    np.testing.assert_allclose(t['elop_prob_a'], m['elo2_prob_a'], atol=1e-9)
+
+
+def test_pause_elo_penalises_return():
+    from src.activity import PAUSE_PARAMS, PauseElo
+    from src.elo import expected
+    elo = PauseElo()
+    d = pd.Timestamp
+    for day in ('2023-01-01', '2023-01-05', '2023-01-09'):
+        elo.play('atp', 'A', 'B', 'Hard', d(day))
+    before = elo.mix_at('atp', 'A', 'Hard', d('2023-01-20'))
+    after = elo.mix_at('atp', 'A', 'Hard', d('2023-07-09'))  # 181 Tage Pause
+    assert before - after == pytest.approx(PAUSE_PARAMS.penalty * 181 / 365)
+    elo.play('atp', 'B', 'D', 'Hard', d('2023-07-01'))  # B ist wieder aktiv, nur A kommt aus der Pause
+    unpenalised = expected(elo.rating('atp', 'A', 'Hard')[2], elo.mix_at('atp', 'B', 'Hard', d('2023-07-09')))
+    assert elo.prob_at('atp', 'A', 'B', 'Hard', 3, d('2023-07-09')) < unpenalised - 0.01
+    elo.play('atp', 'B', 'A', 'Hard', d('2023-07-09'))
+    assert elo.boost[('atp', 'A')] == PAUSE_PARAMS.boost_matches - 1
+
+
+def test_tune_pause_runs_on_old_data_only():
+    from src.activity import tune_pause
+    raw = synthetic_matches(years=(2018, 2019), per_month=10, n_players=10, seed=2)
+    grid = {'penalty': (0.0, 50.0), 'k_boost': (0.0,), 'boost_matches': (5,)}
+    result = tune_pause(raw, 2019, 2019, grid, log=lambda *a: None)
+    assert len(result) == 2 and result['log_loss'].between(0.3, 1.5).all()
+    with pytest.raises(AssertionError):
+        tune_pause(raw, 2018, 2018, grid, log=lambda *a: None)
+
+
+def test_activity_on_slim_matches():
+    """Backtest und Runner laden mit MODEL_COLUMNS (#80): Status und Spielstand für W/O und Aufgaben bleiben da."""
+    from src.evaluation.predictors import MODEL_COLUMNS
+    from src.models.gbdt import gbdt_table
+    raw = _seq([('20230101', 'A', 'B', 'completed'), ('20230105', 'C', 'A', 'W/O'),
+                ('20230110', 'B', 'A', 'RET'), ('20230120', 'A', 'C', 'completed')])
+    slim = prepare_matches(raw, columns=MODEL_COLUMNS)
+    t = gbdt_table(slim, groups=('activity', 'elop'))
+    last = t.iloc[-1]
+    s = _side(last, 'A')
+    assert last[f'wo_days_{s}'] == 15 and last[f'retire_365_{s}'] == 1 and last[f'act_30d_{s}'] == 2
+    assert t['elop_prob_a'].between(0, 1).all()
