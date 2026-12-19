@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "dashboard/data_display/templates/predictor/center.html"
+        ],
+        "createdAt": "2026-12-19T11:59:45.719Z",
+        "reason": "Codex verified computed CSS in Chromium. The main heading is 32px on desktop and 26px on mobile against 14px body text, above the 1.25 ratio."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "dashboard/predictor/static/court/style.css"
+        ],
+        "createdAt": "2026-12-19T11:59:45.818Z",
+        "reason": "Codex selected locally hosted Inter for tabular probabilities, set scores and start times in the CourtIQ dashboard, as documented in DESIGN.md."
+      }
+    ]
+  }
+}

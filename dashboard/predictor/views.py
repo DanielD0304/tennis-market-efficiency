@@ -1,6 +1,7 @@
 from datetime import date
 
 from data_processing.predictor import get_predictor
+from django.http import JsonResponse
 from django.shortcuts import render
 
 SURFACES = ['Hard', 'Clay', 'Grass', 'Carpet']
@@ -69,3 +70,20 @@ def predict_match(request):
         'info_b': predictor.player_info(resolved['b'], pred.surface),
     }
     return render(request, 'predictor/predict.html', context)
+
+
+def matchup(request):
+    """Small JSON response for the dashboard's custom matchup dialog."""
+
+    a, b = (request.GET.get(k, '').strip() for k in ('a', 'b'))
+    surface = request.GET.get('surface')
+    try:
+        predictor = get_predictor()
+        pred = predictor.predict(a, b, surface=surface if surface in SURFACES else None)
+    except (FileNotFoundError, ImportError):
+        return JsonResponse({'error': 'Local model files or dependencies are missing.'})
+    if not pred:
+        return JsonResponse({'error': 'Choose two different players with local match history.'})
+    return JsonResponse(dict(a=pred.player_a, b=pred.player_b, p=pred.prob_a, model=pred.model,
+                             surface=pred.surface, warnings=pred.warnings, date=predictor.last_match_date.date(),
+                             h2h=predictor.h2h_record(pred.player_a, pred.player_b)))

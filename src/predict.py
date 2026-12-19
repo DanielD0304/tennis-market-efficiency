@@ -86,7 +86,7 @@ class Prediction:
 
 
 class MatchPredictor:
-    def __init__(self, config=default_config, matches=None, model=None, gbdt_dir=None, use_cache=True):
+    def __init__(self, config=default_config, matches=None, model=None, gbdt_dir=None, use_cache=True, read_only=False):
         """
         matches: DataFrame im Schema von data/matches.csv (für Tests, ohne Cache). Standard: dl.load_matches()
         ab config.data_years_start, damit ELO dieselbe Basis hat wie im Training; der Zustand dazu kommt aus
@@ -100,7 +100,7 @@ class MatchPredictor:
             raise ValueError(f"Unbekanntes Live-Modell {self.model_name!r} (bekannt: {', '.join(LIVE_MODELS)})")
 
         if matches is None:
-            self._load_state(use_cache)
+            self._load_state(use_cache, read_only)
         else:
             self._build_history(matches)
 
@@ -120,9 +120,10 @@ class MatchPredictor:
 
     # ------------------------------------------------------------------ Daten
 
-    def _load_state(self, use_cache=True):
+    def _load_state(self, use_cache=True, read_only=False):
         """Zustand zu data/matches.csv aus data/cache/predictor_<modell>.pkl oder neu aufbauen (und speichern)."""
-        dl.refresh_matches()
+        if not read_only:
+            dl.refresh_matches()
         name = f"predictor_{self.model_name}"
         key = {'matches': cache.file_stamp(dl.MATCHES_PATH), 'first_year': self.config.data_years_start,
                'code': cache.code_hash(STATE_SOURCES), 'versions': (sys.version, pd.__version__)}
@@ -132,7 +133,7 @@ class MatchPredictor:
             print(f"Predictor ({self.model_name}): Stand bis {self.last_match_date:%Y-%m-%d} aus dem Cache")
             return
         self._build_history(dl.load_matches(first_year=self.config.data_years_start, refresh=False))
-        if use_cache:
+        if use_cache and not read_only:
             cache.save(name, key, {k: getattr(self, k) for k in STATE})
 
     def _restore(self, state):

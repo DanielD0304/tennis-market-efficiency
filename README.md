@@ -83,6 +83,29 @@ python -m pytest                               # 235 tests
 
 Data and model files are created locally under `data/` and `models/` and are not committed.
 
+## Local dashboard
+
+Run `python dashboard/manage.py runserver` and open [CourtIQ](http://127.0.0.1:8000/).
+The calendar uses Berlin time. **Upcoming** shows scheduled singles in the next seven days.
+**Finished** opens the rolling 365-day archive. Search by player or tournament, or choose
+a date. Stars and pre-match forecasts are saved in the current browser.
+
+- Fixtures and recent scores come from Kalshi's public events and live data endpoints.
+  The page checks on opening and when you click Refresh. Listings and scores can be incomplete.
+- The archive reads the most recently modified of `data/matches.csv` and
+  `data/matches_from2005.csv`. Refresh it separately with the project's data pipeline.
+  The dashboard never refreshes that file. Some dates are tournament start dates.
+- Match probabilities and performance use chronological Elo2 with two years of warm-up.
+  Historical performance is a replay. It uses neither the browser's saved predictions
+  nor the full training window used by the research benchmark.
+- **Predict match** uses the separately trained local model and `data/matches.csv`.
+  The first prediction may take a minute to build its in-memory state. The original
+  German form remains available at [Predict](http://127.0.0.1:8000/predict/).
+
+The dashboard bundles [Inter](https://fontsource.org/fonts/inter) and
+[flag-icons](https://github.com/lipis/flag-icons) with their licenses under
+`dashboard/predictor/static/court/`.
+
 ## Documentation
 
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): goals, key metrics, milestones and decisions (German). Work is tracked in
