@@ -56,7 +56,18 @@ vulture src vulture_whitelist.py --min-confidence 80   # toter Code; bewusst beh
 cd dashboard
 python manage.py runserver
 ```
-Dann http://127.0.0.1:8000/ öffnen. Unter **Vorhersage** zwei Spieler wählen (Autovervollständigung,
+Unter http://127.0.0.1:8000/ zeigt **CourtIQ** Einzel mit Startzeiten in Berliner Zeit.
+**Upcoming** zeigt anstehende Matches, **Finished** die letzten 365 Tage. Spielplan und aktuelle
+Ergebnisse kommen von Kalshi, soweit dort erfasst. Die Seite fragt sie beim Öffnen und bei
+manueller Aktualisierung ab. Favoriten und vor Spielbeginn angezeigte Prognosen bleiben im Browser.
+
+Für **Performance** spielt CourtIQ die Matches chronologisch mit Elo2 nach, mit bis zu zwei
+Jahren Vorlauf. Das ist eine Rückrechnung, keine Messung gespeicherter Live-Prognosen. Das
+Archiv liest die zuletzt geänderte Datei aus `data/matches.csv` und `data/matches_from2005.csv`.
+Der Aufruf ändert diese Dateien nicht. Fehlende Satzstände lassen sich mit **With set scores** ausblenden.
+
+**Predict match** nutzt das lokale Live-Modell. Im [ausführlichen Formular](http://127.0.0.1:8000/predict/)
+zwei Spieler wählen (Autovervollständigung,
 Namen in jedem Format wie „Medvedev D.“ oder „D. Medvedev“), dazu optional das Turnier, Untergrund und
 Datum. Mit Untergrund „Auto“ (Standard) wird er aus dem Turniernamen bestimmt, ohne Turnier aus dem
 laufenden Turnier der Spieler; eine manuelle Auswahl hat Vorrang. Die Seite zeigt
