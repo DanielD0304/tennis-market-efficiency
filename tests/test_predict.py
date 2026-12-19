@@ -585,6 +585,20 @@ def test_load_state_long_history_per_tour(matches_csv, monkeypatch):
     assert calls == []
 
 
+def test_train_live_from_year():
+    """train_from (#68): die Jahre davor sind nur Vorgeschichte, trainiert wird auf den Matches ab train_from."""
+    pytest.importorskip('lightgbm')
+    from src.evaluation.predictors import prepare_matches
+    from src.models.gbdt import GBDTParams, train_live
+
+    matches = prepare_matches(fake_matches(years=LIVE_YEARS))
+    params = GBDTParams(max_rounds=10, min_data_in_leaf=5)
+    full = train_live(matches, params=params, val_months=6)
+    part = train_live(matches, params=params, val_months=6, train_from=2024, history=2022)
+    assert part.history == 2022 and full.history is None
+    assert 0 < part.n_rows < full.n_rows
+
+
 def test_live_rejects_model_with_other_history(matches_csv, live_gbdt_dir, monkeypatch):
     """Ein Live-Modell mit anderer Vorgeschichte als der Live-Stand (DEFAULT_HISTORY, #68) wird abgelehnt."""
     from src.models.gbdt import GBDTModel

@@ -609,9 +609,9 @@ def train_live(matches, params=None, calibration='platt', val_months=12, refit_a
     from ..history import tourney_year
     groups = default_groups(tour_of(matches)) if groups is None else normalize_groups(groups)
     table = gbdt_table(matches, groups=groups)
-    keep = playable(matches).to_numpy()
+    keep = playable(matches).to_numpy(bool)
     if train_from is not None:
-        keep &= (tourney_year(matches) >= train_from).to_numpy()
+        keep = keep & (tourney_year(matches) >= train_from).to_numpy(bool)
     rows = table[keep]
     model = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months,
                            refit_all, half_life_years, n_seeds, features=FEATURES + group_columns(groups))
