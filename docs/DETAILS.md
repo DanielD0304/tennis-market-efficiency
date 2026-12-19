@@ -298,6 +298,34 @@ WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, 
 Turnier-Zuordnung über `tourney_id`: Live-Zeilen müssen dieselbe Kennung tragen wie die Matchdaten, sonst zählen die
 Matches im laufenden Turnier nicht (offen für Punkt 5 der Annahmeregel).
 
+**Matchup-Gruppen** (`src/matchup.py`, #54, noch nicht gemessen): drei Teilgruppen, einzeln wählbar, `matchup` steht
+für alle drei (`gbdt.matchup`).
+
+- `speed`: Court-Speed je Turnier und Untergrund aus den letzten 300 Aufschlag-Beobachtungen dort vor dem Matchtag
+  (andere Matches desselben Tages zählen nicht, auch nicht für den Tour-Schnitt: ihre Reihenfolge innerhalb des Tages
+  ist unbekannt), als Rest gegen
+  Aufschläger, Rückschläger und gleitenden Tour-Schnitt (`court_ace`, `court_spw`, `court_n`, für A und B gleich),
+  dazu die Aufschlagabhängigkeit des Spielers (`ace_dep`, `serve_dep`) und das Produkt (`court_ace_x`, `court_spw_x`).
+  Aufschlagpunkte statt gehaltener Aufschlagspiele, weil `w_SvGms` nicht in `MODEL_COLUMNS` steht. Auf ATP-Haupttour
+  2015–2024 liegen Monte Carlo, Barcelona und Rom am langsamsten, Stuttgart, Halle und Antalya (Rasen) am schnellsten.
+- `lefty`: Ergebnis minus Elo2-Erwartung gegen Linkshänder (`lefty_res`, geschrumpft mit n + 10, `lefty_n`) und gegen
+  die Hand des heutigen Gegners (`hand_res`, NaN bei unbekannter Hand).
+- `venue`: Ergebnis minus Elo2-Erwartung bei diesem Turnier in früheren Austragungen (`tourney_res`, `tourney_n`;
+  Matches derselben Austragung, also weniger als 20 Tage zurück, zählen nicht), Indoor-Bilanz (`indoor_res`) und die
+  Bilanz unter der heutigen Bedingung (`cond_res`).
+
+Turniere ordnet `matchup.tourney_key` über den Namen zu, nicht über die `tourney_id`: 'Cincinnati Masters' und
+'ATP Cincinnati' werden zu `cincinnati`. Der Schlüssel entsteht allein aus der Zeile; `build._tourney_lookup` braucht
+alle Zeilen vorab und wäre ein Blick nach vorn. Grenze: 'Canada Masters' (Sackmann) und 'ATP Montreal' (Kalshi)
+bekommen verschiedene Schlüssel. Leakage-Tests in `tests/test_matchup.py`.
+
+Live (`src/predict.py`) sind die Matchup-Gruppen derzeit **nicht verfügbar** (Annahmeregel Punkt 5): `_build_history`
+baut `FeatureBuilder()` ohne Gruppen und übergibt an `features.update` nur Tour, Spieler, Ergebnis, Datum, Untergrund,
+Spielstand, Status und Minuten. Für eine Annahme müsste (1) das Update-Dict Hände, Turniername, `tourney_ioc`, `court`,
+die Stat-Spalten und `elo2_prob_a` vor dem Match bekommen (`ROW_COLUMNS` erweitern, `elo2_prob_a` vor
+`elo2.observe`), (2) `_gbdt_proba` `tourney_name` und `court` setzen und (3) ein Test über `MatchPredictor` (nicht nur
+`FeatureBuilder.row`) Live-Wert und Tabellenwert vergleichen.
+
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
 unten), die Vorhersagen sind bitgleich.

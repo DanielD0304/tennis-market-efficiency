@@ -69,7 +69,7 @@ LOG_COLUMNS = ['datum', 'commit', 'issue', 'tour', 'variante', 'fenster', 'refit
 BASIS_PLAIN = 'gbdt ohne Gruppen'
 
 # Quelldateien, aus denen die Feature-Tabelle entsteht (Teil des Cache-Schlüssels)
-TABLE_CODE = ['features.py', 'feature_groups.py', 'activity.py', 'context.py', 'elo.py', 'score.py', 'chronology.py',
+TABLE_CODE = ['features.py', 'feature_groups.py', 'activity.py', 'context.py', 'matchup.py', 'elo.py', 'score.py', 'chronology.py',
               'data_loader.py', os.path.join('evaluation', 'predictors.py'), os.path.join('models', 'gbdt.py')]
 
 

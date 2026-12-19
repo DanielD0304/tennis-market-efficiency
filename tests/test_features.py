@@ -514,3 +514,18 @@ def test_context_missing_round_live(raw_stats):
     X = table[features].iloc[[-1]].assign(round_ord=50.0)
     p = model.predict(pd.concat([X, X.assign(round_ord=np.nan)], ignore_index=True))
     assert np.isfinite(p).all() and ((p > 0) & (p < 1)).all()
+
+
+def test_all_groups_together_on_slim_matches(raw_stats):
+    """Kombination M2: alle Gruppen in einem Lauf, keine doppelten Spalten, Werte wie bei den Gruppen einzeln."""
+    from src.evaluation.predictors import MODEL_COLUMNS
+    from src.feature_groups import GROUP_PLAYER_FEATURES
+    from src.models.gbdt import gbdt_table
+    groups = tuple(GROUP_PLAYER_FEATURES)
+    m = prepare_matches(raw_stats, columns=MODEL_COLUMNS)
+    together = gbdt_table(m, groups=groups)
+    assert together.columns.is_unique
+    for g in ('activity', 'context', 'speed', 'venue'):
+        alone = gbdt_table(m, groups=(g,))
+        cols = group_columns((g,))
+        pd.testing.assert_frame_equal(together[cols], alone[cols], check_dtype=False)

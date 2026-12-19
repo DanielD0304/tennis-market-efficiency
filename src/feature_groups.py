@@ -4,6 +4,7 @@ Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varia
 früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
 (elop), beide aus activity.py (#48), sowie Runde, Turnierkategorie und Turnierverlauf (context) und Setzung, Entry
 und Rang-Punkte (entry, braucht #46), beide aus src/context.py (#51).
+Matchup-Gruppen speed, lefty und venue (Sammelname matchup) stehen in matchup.py (#54).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)). Welche Gruppen das Standard-gbdt je Tour nutzt, steht an genau einer
 Stelle: DEFAULT_GROUPS unten (Messung #47, docs/experiments/log.csv). Backtest, Experiment-Runner, Live-Training
@@ -22,6 +23,8 @@ from .activity import ACTIVITY_FEATURES, ELOP_FEATURES, ELOP_MATCH_FEATURES, Act
 from .context import (CONTEXT_INPUT_COLUMNS, CONTEXT_MATCH_FEATURES, CONTEXT_PLAYER_FEATURES, ENTRY_COLUMNS,
                       ENTRY_MATCH_FEATURES, ENTRY_PLAYER_FEATURES, ContextState)
 from .elo import expected, k_538
+from .matchup import (MATCHUP_ALIASES, MATCHUP_INPUT_COLUMNS, MATCHUP_PLAYER_FEATURES, MATCHUP_SHARED_FEATURES,
+                      MatchupState)
 from .score import _set_finished
 
 STAT_WINDOW = 20             # letzte N Matches mit Aufschlag-Stats
@@ -44,18 +47,22 @@ ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
                          'market': MARKET_FEATURES, 'activity': ACTIVITY_FEATURES, 'elop': ELOP_FEATURES,
-                         'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES}
+                         'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES,
+                         **MATCHUP_PLAYER_FEATURES}
 # Match-Features: Wahrscheinlichkeiten für A enden auf _a (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu
 # 1 - p), alles andere ist für beide Seiten gleich (context, entry: src/context.py, #51)
 GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
                         'entry': ENTRY_MATCH_FEATURES, 'elop': ELOP_MATCH_FEATURES}
+# Werte des Matches, für A und B gleich (bleiben bei swap stehen); Matchup-Gruppen und Sammelnamen aus matchup.py (#54)
+GROUP_SHARED_FEATURES = dict(MATCHUP_SHARED_FEATURES)
+GROUP_ALIASES = dict(MATCHUP_ALIASES)
 
 _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFaced')
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
 # predictors.MODEL_COLUMNS stehen, sonst fallen sie in prepare_matches(columns=...) weg (#80)
 STAT_COLUMNS = [f'{side}_{k}' for k in _STAT_KEYS for side in ('w', 'l')]
 GROUP_INPUT_COLUMNS = list(dict.fromkeys(STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
-                                         + CONTEXT_INPUT_COLUMNS))
+                                         + CONTEXT_INPUT_COLUMNS + MATCHUP_INPUT_COLUMNS))
 # Rohspalten, die predictors.MODEL_COLUMNS für die Gruppen behalten muss
 RAW_COLUMNS = STAT_COLUMNS + ENTRY_COLUMNS
 _NAN = float('nan')
@@ -72,15 +79,16 @@ def _num(value, default=0.0):
 
 def _columns(g):
     """Spalten einer Gruppe in Tabellen-Reihenfolge: erst die Match-Features, dann a/b/diff je Spieler-Feature."""
-    return GROUP_MATCH_FEATURES.get(g, []) + [f'{f}_{x}' for f in GROUP_PLAYER_FEATURES[g] for x in ('a', 'b', 'diff')]
+    return GROUP_MATCH_FEATURES.get(g, []) + GROUP_SHARED_FEATURES.get(g, []) + [f'{f}_{x}' for f in GROUP_PLAYER_FEATURES[g] for x in ('a', 'b', 'diff')]
 
 
 GROUPS = {g: _columns(g) for g in GROUP_PLAYER_FEATURES}
 
 
 def normalize_groups(groups):
-    """Gruppen ohne Doppelte in der Reihenfolge von GROUPS. Unbekannte Gruppen -> ValueError."""
+    """Gruppen ohne Doppelte in der Reihenfolge von GROUPS, Sammelnamen ('matchup') aufgelöst. Unbekannte -> ValueError."""
     groups = [g.strip() for g in (groups or ()) if g and g.strip()]
+    groups = [x for g in groups for x in GROUP_ALIASES.get(g, (g,))]
     unknown = [g for g in groups if g not in GROUPS]
     if unknown:
         raise ValueError(f"Unbekannte Feature-Gruppe {', '.join(unknown)} (bekannt: {', '.join(GROUPS)})")
@@ -234,12 +242,22 @@ class GroupState:
         self.act = ActivityState(self.groups) if {'activity', 'elop'} & set(self.groups) else None
         self.context = ContextState() if {'context', 'entry'} & set(self.groups) else None
 
+        mu = [g for g in self.groups if g in MATCHUP_PLAYER_FEATURES]
+        self.matchup = MatchupState(mu) if mu else None
+
+
     def values(self, tour, a, b, date, surface, best_of, m=None):
-        """m: Match-Dict (für context und entry: Runde, Turnier, Setzung, Entry, Rang-Punkte, label)."""
+        """
+        m: Match-Dict, nur context, entry und die Matchup-Gruppen lesen daraus (Runde, Turnier, Setzung, Entry,
+        Rang-Punkte, label; Turniername, Hand, Halle).
+        """
         xa, xb = self.players[(tour, a)], self.players[(tour, b)]
         out = []
         for g in self.groups:
-            if g == 'serve':
+            if g in MATCHUP_PLAYER_FEATURES:
+                shared, va, vb = self.matchup.values(g, tour, a, b, m or {}, date, surface)
+                out += shared
+            elif g == 'serve':
                 va, vb = _serve_values(xa, surface), _serve_values(xb, surface)
             elif g == 'form':
                 va, vb = _form_values(xa, date), _form_values(xb, date)
@@ -279,6 +297,8 @@ class GroupState:
             self.act.update(m, tour, a, b, a_won, date, surface, retired)
         if self.context is not None:
             self.context.update(m, tour, a, b, a_won, date, int(_num(m.get('best_of'), 3)) or 3)
+        if self.matchup is not None:
+            self.matchup.update(m, tour, a, b, a_won, date, surface)
 
     def walkover(self, tour, a, b, a_won, date):
         """W/O: kein gespieltes Match, nur 'activity' merkt sich, wer es abgegeben hat (features.FeatureBuilder.update)."""
