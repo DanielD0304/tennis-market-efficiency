@@ -149,7 +149,8 @@ class FeatureBuilder:
     Stand (ohne ihn zu ändern), update(m) schreibt das Ergebnis ein. feature_table ruft beides im
     Wechsel auf, predict.MatchPredictor nutzt row() für Matches, die noch nicht gespielt sind.
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
-    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market'), Standard keine.
+    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market', 'activity', 'elop'), Standard
+    keine.
     """
 
     def __init__(self, groups=()):
@@ -196,13 +197,15 @@ class FeatureBuilder:
         return row
 
     def update(self, m):
-        # W/O ist kein gespieltes Match
-        if is_walkover(m):
-            return
         tour = _text(m.get('tour')) or 'atp'
         a, b = m['player_a'], m['player_b']
         a_won = int(m['label']) == 1
         date = m['date']
+        # W/O ist kein gespieltes Match; nur die Gruppe activity merkt sich, wer es abgegeben hat (#48)
+        if is_walkover(m):
+            if getattr(self, 'extra', None) is not None:
+                self.extra.walkover(tour, a, b, a_won, date)
+            return
         surface = _text(m.get('surface'))
         score = _score(_text(m.get('score')))
         retired = is_retired(m)

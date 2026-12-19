@@ -356,3 +356,38 @@ def test_compare_to_base_columns(small_matches):
     assert row['ci_low'] <= row['mean_diff'] <= row['ci_high']
     assert row['quarters_better'].endswith('/4')
     assert 'main, scharfer Preis' in set(table['scope'])
+
+
+def test_table_code_covers_feature_modules():
+    """Jede Moduldatei, die die Feature-Bausteine auf Modulebene importieren, gehört in den Cache-Schlüssel (#48).
+    Sonst lädt ein Experiment nach einer Code-Änderung dort still eine alte Feature-Tabelle."""
+    import ast
+    import os
+
+    from src import cache
+
+    src_dir = cache.SRC_DIR
+    covered = {os.path.normpath(name) for name in experiment.TABLE_CODE}
+    missing = set()
+    todo, seen = ['feature_groups.py', 'features.py'], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        tree = ast.parse(open(os.path.join(src_dir, name), encoding='utf-8').read())
+        base = os.path.dirname(name)
+        for node in tree.body:                                   # nur Modulebene
+            if not isinstance(node, ast.ImportFrom) or not node.level or not node.module:
+                continue
+            pkg = base
+            for _ in range(node.level - 1):
+                pkg = os.path.dirname(pkg)
+            target = os.path.normpath(os.path.join(pkg, *node.module.split('.')) + '.py')
+            if not os.path.exists(os.path.join(src_dir, target)):
+                continue
+            if target not in covered:
+                missing.add(target)
+            elif target in ('activity.py', 'feature_groups.py', 'features.py'):
+                todo.append(target)
+    assert not missing, f"in experiment.TABLE_CODE fehlen: {sorted(missing)}"
