@@ -2,7 +2,7 @@
 
 Diese Datei sagt, wohin das Projekt will und in welcher Reihenfolge. Die Arbeit selbst steht in den GitHub-Issues,
 je Milestone gibt es ein Übersichts-Issue. Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), die
-Arbeitsregeln für Claude in [`../CLAUDE.md`](../CLAUDE.md).
+Arbeitsregeln für Agenten in [`../AGENTS.md`](../AGENTS.md).
 
 ## Wofür das Projekt steht
 
