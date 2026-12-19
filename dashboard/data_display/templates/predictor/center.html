@@ -1,0 +1,61 @@
+﻿{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CourtIQ · Match center</title>
+<link rel="stylesheet" href="{% static 'court/style.css' %}">
+<link rel="stylesheet" href="{% static 'court/flags.css' %}">
+<link rel="preload" href="{% static 'court/court.png' %}" as="image">
+<script defer src="{% static 'court/app.js' %}"></script>
+</head>
+<body data-today="{{ today }}">
+<header><div class="wrap top">
+<a href="/" class="brand"><svg viewBox="0 0 42 38" aria-hidden="true"><g fill="currentColor"><circle cx="23" cy="19" r="17"/><path d="M1 14h12v3H0zm3-6h14v3H3zM0 20h15v3H1z"/></g><path stroke="white" fill="none" stroke-width="2.8" d="M8 27C23 29 32 17 30 3M17 35C15 24 28 12 40 14"/></svg>Court<span>IQ</span></a>
+<nav><button class="active" data-page="matches"><i data-icon="court"></i>Matches</button>
+<button data-page="performance"><i data-icon="trend"></i>Performance</button>
+<button data-page="health"><i data-icon="pulse"></i>Data health</button></nav>
+<button class="primary" id="predict"><i data-icon="spark"></i>Predict match</button>
+</div></header>
+<main class="wrap">
+<section id="matches">
+<div class="title"><h1>Match center</h1>
+<div class="tools"><button id="refresh" class="box" title="Refresh schedule" aria-label="Refresh schedule"><i data-icon="refresh"></i></button>
+<div class="box calendar"><button id="prev" aria-label="Previous day"><i data-icon="left"></i></button>
+<label><i data-icon="calendar"></i><span id="day"></span><input aria-label="Choose match date" type="date" id="date"></label>
+<button id="next" aria-label="Next day"><i data-icon="right"></i></button></div></div></div>
+<div class="features">
+<section class="hero"><div id="spot"><div class="eyebrow">Match spotlight</div><h2>Loading matches…</h2></div>
+<div class="arrows" hidden><button aria-label="Previous match" id="back"><i data-icon="left"></i></button><button aria-label="Next match" id="forward"><i data-icon="right"></i></button></div>
+</section>
+<section class="panel accuracy"><div class="split"><h2>Prediction accuracy</h2>
+<select id="period" aria-label="Accuracy period"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option></select></div>
+<div id="chart">Replaying Elo2 results…</div></section>
+</div>
+<div id="notice" role="status"></div>
+<section class="panel board">
+<div class="toolbar"><div class="tabs">
+<button class="active" data-tab="All">All matches</button><button data-tab="Upcoming">Upcoming</button><button data-tab="Finished">Finished</button>
+<button data-tab="Saved" aria-label="Saved matches" title="Saved matches"><i data-icon="star"></i></button></div>
+<div class="tools"><label class="box search"><i data-icon="search"></i><input id="query" type="search" aria-label="Search players or tournaments" placeholder="Search players, tournaments"></label>
+<button id="filters" aria-expanded="false" class="box"><i data-icon="filter"></i>Filters</button></div></div>
+<div id="options" hidden>
+<select id="tour" aria-label="Tour"><option value="">All tours</option><option>ATP</option><option>WTA</option></select>
+<select id="level" aria-label="Level"><option value="">All levels</option><option value="main">Main tour</option><option value="challenger">Challenger</option><option value="itf">ITF</option></select>
+<select id="surface" aria-label="Surface"><option value="">All surfaces</option><option>Hard</option><option>Clay</option><option>Grass</option><option>Carpet</option></select>
+<select id="sort" aria-label="Sort"><option>Match time</option><option>Highest confidence</option><option>Closest matches</option></select>
+<label><input id="scores" type="checkbox"> With set scores</label>
+<button class="link" id="clear">Reset filters</button>
+</div>
+<div class="grid headings"><span>Time · Berlin</span><span>Players</span><span>Tournament</span><span>Win probability</span><span>Score</span></div>
+<div id="list"><p class="empty">Loading the schedule and one year of results…</p></div>
+<div class="split foot"><span id="count"></span><button class="link" id="more" hidden>Load more matches</button></div>
+</section>
+</section>
+<section id="performance" hidden></section>
+<section id="health" hidden></section>
+<footer>Times in Berlin · Schedule and same-day scores from Kalshi · Historical probabilities from Elo2 replay</footer>
+</main>
+<dialog id="dialog"><form method="dialog"><button class="close" aria-label="Close"><i data-icon="close"></i></button></form><div id="detail"></div></dialog>
+</body></html>

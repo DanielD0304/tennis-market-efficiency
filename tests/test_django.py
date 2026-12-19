@@ -109,7 +109,7 @@ def match_predictor(monkeypatch):
 
 
 def test_predict_page_empty_form(client, match_predictor):
-    r = client.get("/")
+    r = client.get("/predict/")
     assert r.status_code == 200
     assert r.context['result'] is None
     assert r.context['players'] == ["Medvedev D.", "Struff J.L."]
@@ -171,3 +171,66 @@ def test_removed_page_is_gone(client, match_predictor, url, label):
     assert client.get(url).status_code == 404
     html = client.get("/").content.decode()
     assert label not in html and url not in html
+
+
+def test_center_is_read_only_on_load(client, monkeypatch):
+    def forbidden():
+        pytest.fail('Opening the match center must not build the LightGBM predictor')
+
+    monkeypatch.setattr(predictor_views, 'get_predictor', forbidden)
+    assert 'Match center' in client.get('/').content.decode()
+
+
+def test_matchup_json(client, match_predictor):
+    data = client.get('/api/matchup/', {'a': 'Medvedev D.', 'b': 'Struff J.L.', 'surface': 'Hard'}).json()
+    assert data['p'] == .75 and data['h2h'] == [2, 1]
+    assert data['surface'] == 'Hard'
+
+
+def test_rolling_archive_read_only(tmp_path, monkeypatch):
+    from datetime import date
+    import csv
+    from predictor.archive import archive, COLUMNS
+
+    monkeypatch.setattr(settings, 'REPO_ROOT', tmp_path)
+    assert not archive(date(2026, 12, 19))[0]
+    directory = tmp_path / 'data'
+    directory.mkdir()
+    path = directory / 'matches.csv'
+    with path.open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        writer.writeheader()
+        for day, status in [('20251219', 'completed'), ('20251220', 'completed'),
+                            ('20261219', 'W/O'), ('20261220', 'completed')]:
+            writer.writerow(dict(match_date=day, tourney_date=day, status=status,
+                                 tour='atp', winner_name='A', loser_name='B', surface='Hard',
+                                 PSW='1.5', PSL='3', score='6-2 6-4'))
+    stamp = path.stat().st_mtime_ns
+    results, ratings, *_ = archive(date(2026, 12, 19))
+    assert [r['date'] for r in results] == ['2026-12-19', '2025-12-20']
+    assert results[0]['p'] is None
+    assert .5 < results[1]['p'] < ratings.prob('atp', 'A', 'B', 'Hard')
+    assert ratings.n['atp', 'A'] == 2
+    assert results[1]['market'] == [0.66667, 'Pinnacle']
+    assert path.stat().st_mtime_ns == stamp
+
+
+def test_schedule_scores_ordered_by_winner(monkeypatch):
+    from predictor import schedule
+
+    data = {'live_datas': [{'milestone_id': 'm', 'details': {
+        'competitor1_id': 'a', 'competitor2_id': 'b',
+        'competitor1_round_scores': [{'score': 4}, {'score': 3}],
+        'competitor2_round_scores': [{'score': 6}, {'score': 6}],
+    }}]}
+    monkeypatch.setattr(schedule, 'fetch', lambda *a, **kw: data)
+    row = dict(id='m', competitor='b', status='Final')
+    schedule.add_scores([row])
+    assert row['score'] == '6-4 6-3'
+
+
+def test_offline_schedule(client, monkeypatch, tmp_path):
+    from predictor import center
+    monkeypatch.setattr(settings, 'REPO_ROOT', tmp_path)
+    monkeypatch.setattr(center, 'schedule', lambda _: ([], 12))
+    assert client.get('/api/schedule/').json() == {'matches': [], 'failed': 12}
