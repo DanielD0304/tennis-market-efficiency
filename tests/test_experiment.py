@@ -63,12 +63,13 @@ def test_default_groups_per_tour():
     from src.feature_groups import DEFAULT_GROUPS, group_columns, live_groups
     from src.models.gbdt import FEATURES, parse_variant, variant_groups
 
-    assert DEFAULT_GROUPS == {'atp': ('serve', 'elox'), 'wta': ('serve', 'elox')}
+    assert DEFAULT_GROUPS == {'atp': (), 'wta': ('serve', 'elox')}
     assert live_groups() == ('serve', 'elox')
-    assert variant_groups('gbdt', 'atp') == ('serve', 'elox')
+    assert variant_groups('gbdt', 'atp') == ()
     assert variant_groups('gbdt', 'wta') == ('serve', 'elox')
-    assert variant_groups('gbdt.form:seed=1', 'atp') == ('serve', 'form', 'elox')
-    assert variant_groups('gbdt.elox', 'atp') == variant_groups('gbdt', 'atp')
+    assert variant_groups('gbdt.form:seed=1', 'wta') == ('serve', 'form', 'elox')
+    assert variant_groups('gbdt.elox', 'wta') == variant_groups('gbdt', 'wta')
+    assert variant_groups('gbdt.elox', 'atp') == ('elox',)
     assert variant_groups('gbdt.plain', 'wta') == ()
     assert variant_groups('gbdt.plain.serve', 'atp') == ('serve',)
     assert variant_groups('gbdt', None) == ()  # ohne Tour keine Standardgruppen
@@ -256,7 +257,7 @@ def test_stat_mask_args_and_cache_key():
 def test_log_basis_column(tmp_path):
     """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
     assert experiment.LOG_COLUMNS[-1] == 'basis'
-    assert experiment.basis_label('atp') == 'gbdt + serve + elox'
+    assert experiment.basis_label('atp') == experiment.BASIS_PLAIN
     assert experiment.basis_label('wta') == 'gbdt + serve + elox'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
     log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
@@ -264,7 +265,7 @@ def test_log_basis_column(tmp_path):
     log.write_text(','.join(old_cols) + '\n' + ','.join(['2026-12-18', 'abc', '47', 'atp', 'gbdt.serve']
                                                        + [''] * (len(old_cols) - 5)) + '\n', encoding='utf-8')
     experiment.append_log([{'datum': '2026-12-19', 'commit': 'def', 'issue': 47, 'tour': 'atp',
-                            'variante': 'gbdt.form', 'basis': experiment.basis_label('atp')}], log)
+                            'variante': 'gbdt.form', 'basis': experiment.basis_label('wta')}], log)
     csv = pd.read_csv(log, dtype=str, keep_default_na=False)
     assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
     assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox']

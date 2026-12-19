@@ -104,8 +104,8 @@ nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
 | Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
 |---|---|---|
-| ATP | `serve`, `elox` | `gbdt.serve.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0024, KI [−0,0039, −0,0011], 13/16) und ist besser als `gbdt.elox` (−0,0018). `serve` allein verworfen (ITF signifikant schlechter, +0,0007), in der Kombination ist ITF nicht schlechter (−0,0035). `form` verworfen |
-| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen |
+| ATP | keine (seit 19.12.2026) | Maskenlauf Punkt 5 (19.12.2026): mit live fehlenden Scores und Stats bringen `serve` + `elox` und `elox` allein auf der Haupttour keinen signifikanten Gewinn, ITF wird signifikant schlechter (+0,0024 bzw. +0,0019); Rückfall auf `gbdt.plain` nach ROADMAP 18.12.2026 (c). Vorher: `gbdt.serve.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0024, KI [−0,0039, −0,0011], 13/16) und ist besser als `gbdt.elox` (−0,0018). `serve` allein verworfen (ITF signifikant schlechter, +0,0007), in der Kombination ist ITF nicht schlechter (−0,0035). `form` verworfen |
+| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen. Punkt 5 bestanden (Maskenlauf 19.12.2026, ITF und 42 % der Haupttour ohne Scores und Stats: Haupttour −0,0025, KI [−0,0046, −0,0006]) |
 
 Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
 „Bekannte Lücken“ unten). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
