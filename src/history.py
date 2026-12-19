@@ -43,8 +43,19 @@ RECIPE_KEYS = ('history', 'elo2')
 # und werden hier eingetragen, bevor die Variante gemessen wird. Vorregistriert für #53:
 #   'alle2015': Daten ab 2015, alle Level, Log Loss 2017-2019 über alle Level (Kommentar in #53 vom 27.11.2026)
 #   'h2005':    dasselbe mit Daten ab 2005
+# Abgestimmt am 19.12.2026 mit `python -m src.history --tour <tour> --data-start <2005|2015> --name <satz>` auf
+# 2017-2019 (Log Loss Elo2 allein, alle Level). Bei 'alle2015' liegt das Optimum auf dem Rand s = 0,7, der Grat
+# c/s ist dort aber flach: der letzte Schritt (c 700 -> 1000, s 0,6 -> 0,7) bringt ATP 0,0002, WTA 0,0001.
 ELO2_SETS = {
     'standard': ELO2_PARAMS,
+    'h2005': {
+        'atp': Elo2Params(c=300.0, s=0.4, surface_weight=0.25, bo5=True),     # 0,5763 (heute 0,5861)
+        'wta': Elo2Params(c=400.0, s=0.4, surface_weight=0.25, bo5=False),    # 0,5769 (heute 0,5868)
+    },
+    'alle2015': {
+        'atp': Elo2Params(c=1000.0, s=0.7, surface_weight=0.25, bo5=True),    # 0,5815 (heute 0,5985)
+        'wta': Elo2Params(c=1000.0, s=0.7, surface_weight=0.25, bo5=True),    # 0,5886 (heute 0,6039)
+    },
 }
 
 # Grid für die Neuabstimmung: TUNE_GRID aus elo.py, c nach unten erweitert (die heutigen Werte c = 100/125 lagen
