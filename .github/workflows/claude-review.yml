@@ -1,7 +1,7 @@
 name: Claude-Review
 
 # Automatisches Review jedes PRs gegen main. Claude liest den Diff, prüft ihn gegen die festen Regeln aus
-# CLAUDE.md und kommentiert im PR. Es ändert keinen Code und pusht nichts.
+# AGENTS.md und kommentiert im PR. Es ändert keinen Code und pusht nichts.
 #
 # Braucht ein Repo-Secret: ANTHROPIC_API_KEY (API-Schlüssel) oder CLAUDE_CODE_OAUTH_TOKEN (Abo, über
 # `claude setup-token` oder `/install-github-app`). Ohne Secret wird der Schritt übersprungen, der Check
@@ -46,11 +46,11 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
 
             Du reviewst einen Pull Request in einem Repo zur Prognose von Tennis-Matches, gemessen am Markt
-            (Gap = Log Loss Modell minus Log Loss Markt). Der PR-Branch ist ausgecheckt. Lies zuerst CLAUDE.md
+            (Gap = Log Loss Modell minus Log Loss Markt). Der PR-Branch ist ausgecheckt. Lies zuerst AGENTS.md
             und den Diff (`gh pr diff`, `gh pr view`). Daten (`data/`, `models/`) gibt es hier nicht, also nichts
             ausführen, nur lesen.
 
-            Prüfe vor allem diese Regeln aus CLAUDE.md:
+            Prüfe vor allem diese Regeln aus AGENTS.md:
             1. Kein Blick in die Zukunft: Features, Elo und Fits dürfen nur Matches vor dem vorhergesagten Match
                sehen. Die Leakage-Asserts in `src/evaluation/backtest.py` und `src/evaluation/predictors.py` und
                die Tests in `tests/test_features.py` bleiben. Neue Feature-Gruppen brauchen denselben Test.
