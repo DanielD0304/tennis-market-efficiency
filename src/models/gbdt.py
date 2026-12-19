@@ -15,13 +15,15 @@ Training:
   - Im Walk-forward wird nur pro refit-Periode (Quartal oder Jahr) neu gefittet, immer nur auf Matches
     vor dem Testfenster.
 
-Standardmodell (#47): FEATURES plus die Feature-Gruppen der Tour aus feature_groups.DEFAULT_GROUPS (WTA serve +
-elox, ATP seit dem Maskenlauf vom 19.12.2026 keine). Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
+Standardmodell (#47, #68): FEATURES plus die Feature-Gruppen der Tour aus feature_groups.DEFAULT_GROUPS (ATP activity +
+context + speed, WTA serve + elox + activity) mit Vorgeschichte ab feature_groups.DEFAULT_HISTORY (2005). Die Historie
+gilt im Live-Training (main) und im Live-Pfad; im Runner ist sie das Rezept 'gbdt:history=2005', 'gbdt' allein läuft
+ab --data-start. Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
 Matches (predictors.tour_of), ohne Tour (tour=None, z.B. in Tests mit GBDTPredictor direkt) gibt es keine Gruppen.
 
 Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
 'gbdt:seed=1' oder 'gbdt.form:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, #47) und kommen zu
-den Standardgruppen der Tour hinzu: auf WTA ist 'gbdt.form' serve + elox + form und 'gbdt.elox' dasselbe Modell
+den Standardgruppen der Tour hinzu: auf WTA ist 'gbdt.form' serve + elox + activity + form und 'gbdt.elox' dasselbe Modell
 wie 'gbdt'. Die Pseudo-Gruppe 'plain' lässt die Standardgruppen weg: 'gbdt.plain' ist das Modell vor #47 (nur FEATURES),
 'gbdt.plain.serve' entspricht dem früheren 'gbdt.serve' (so lassen sich die Log-Zeilen vom 18.12.2026 nachrechnen).
 key=wert setzt ein Feld von GBDTParams (unbekannte Schlüssel landen in GBDTParams.extra und gehen an LightGBM) oder

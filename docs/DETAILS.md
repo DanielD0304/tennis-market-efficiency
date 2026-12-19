@@ -100,12 +100,12 @@ nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 | `elox` | Elo auf Satzebene (mit Match-Wahrscheinlichkeit `elo_set_prob_a`), Elo auf den Game-Anteil, schnelles minus langsames Elo |
 | `market` | Rating aus früheren Marktpreisen (#49, live noch nicht angeschlossen) |
 
-**Standardmodell je Tour** (`feature_groups.DEFAULT_GROUPS`, die eine Stelle dafür):
+**Standardmodell je Tour** (`feature_groups.DEFAULT_GROUPS` und `DEFAULT_HISTORY`, die eine Stelle dafür):
 
 | Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
 |---|---|---|
-| ATP | keine (seit 19.12.2026) | Maskenlauf Punkt 5 (19.12.2026): mit live fehlenden Scores und Stats bringen `serve` + `elox` und `elox` allein auf der Haupttour keinen signifikanten Gewinn, ITF wird signifikant schlechter (+0,0024 bzw. +0,0019); Rückfall auf `gbdt.plain` nach ROADMAP 18.12.2026 (c). Vorher: `gbdt.serve.elox` erfüllt Punkt 1 bis 4 (Haupttour −0,0024, KI [−0,0039, −0,0011], 13/16) und ist besser als `gbdt.elox` (−0,0018). `serve` allein verworfen (ITF signifikant schlechter, +0,0007), in der Kombination ist ITF nicht schlechter (−0,0035). `form` verworfen |
-| WTA | `serve`, `elox` | `gbdt.serve`, `gbdt.elox` und `gbdt.serve.elox` erfüllen Punkt 1 bis 4, `form` verworfen. Punkt 5 bestanden (Maskenlauf 19.12.2026, ITF und 42 % der Haupttour ohne Scores und Stats: Haupttour −0,0025, KI [−0,0046, −0,0006]) |
+| ATP | `activity`, `context`, `speed`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | Gegen das Modell ohne Gruppen, mit Live-Masken (Kaggle, #68): `gbdt.activity.context.speed:history=2005` Haupttour −0,0032, KI [−0,0051, −0,0014], 13/16, Challenger −0,0041, ITF −0,0037 (beide signifikant besser). Ohne Historie (−0,0006) und jede Gruppe einzeln (activity −0,0004, context +0,0005, speed −0,0004, history=2005 −0,0010) verworfen; `matchup` statt `speed` und `lefty`/`venue` obendrauf verworfen. Davor (19.12.2026): Rückfall auf das Modell ohne Gruppen, weil `serve` + `elox` maskiert nicht besteht (ROADMAP 18.12.2026 (c)) |
+| WTA | `serve`, `elox`, `activity`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | `serve` + `elox` erfüllt Punkt 1 bis 5 (Maskenlauf 19.12.2026: Haupttour −0,0025, KI [−0,0046, −0,0006]). Darauf `gbdt.activity:history=2005` (#68, Kaggle, ohne Masken): Haupttour −0,0047, KI [−0,0066, −0,0028], 15/16, ITF −0,0034; der Maskenlauf für Punkt 5 läuft. `lefty`/`venue` obendrauf verworfen |
 
 Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
 „Bekannte Lücken“ unten). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
@@ -116,6 +116,18 @@ Experiment-Log (`docs/experiments/log.csv`,
 gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
 `--variants gbdt.plain.serve,gbdt.plain.form,gbdt.plain.elox,gbdt.plain.serve.elox`, mit der Basis `gbdt.plain` statt
 `gbdt`, siehe unten).
+
+**Live-Pfad der Kombination M2 (#68).** Training (`python -m src.models.gbdt --tour <tour>`) lädt die Daten ab
+`DEFAULT_HISTORY` (vor 2015 aus `data/matches_from2005.csv`, `history.load_long`) und trainiert auf den Matches ab
+`config.data_years_start`, wie die Variante `gbdt:history=2005` im Runner. `MatchPredictor` baut seinen Stand ab
+demselben Jahr und lehnt ein Modell mit anderer Vorgeschichte ab (`GBDTModel.history`). Für `context` und `speed`
+sucht `predict()` zum Turniernamen die letzte Austragung in den Daten (sonst das laufende Turnier der Spieler); ist sie
+höchstens 10 Tage alt, zählt der Turnierverlauf, sonst gilt sie als neue Austragung mit Kategorie und Land der alten.
+Die Runde kommt vom Aufrufer (`rnd`, z.B. aus dem Spielplan) oder aus dem letzten Sieg der Spieler in der Austragung;
+in der ersten Runde ohne Angabe bleibt sie leer (in den Daten fehlt sie bei 31 % der Matches ab 2025 ebenfalls).
+W/O-Zeilen gehen live wie im Training nur in `activity` ein. Paritätstests: `test_live_row_like_gbdt_table` und
+`test_live_row_like_gbdt_table_same_edition`. Offen: Der Runner misst `gbdt` weiter ohne die Historie ab 2005; das
+Standardmodell im Runner ist `--base gbdt:history=2005`.
 
 **Bekannte Lücken, Punkt 5 der Annahmeregel (live verfügbar).** Gemessen wurde auf 2021–2024 mit fast vollständigen
 Sackmann-Scores und -Stats. Live fehlen seit dem Sackmann-Ende (01.06.2026) beide Eingänge zum Teil:
