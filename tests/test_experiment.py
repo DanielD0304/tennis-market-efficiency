@@ -417,3 +417,16 @@ def test_table_code_covers_feature_modules():
             elif target in ('activity.py', 'feature_groups.py', 'features.py'):
                 todo.append(target)
     assert not missing, f"in experiment.TABLE_CODE fehlen: {sorted(missing)}"
+
+
+def test_run_tour_base_with_recipe(tmp_path, monkeypatch):
+    """--base mit eigenem Datenstand (#53): die Basis bekommt ihren Rezept-Frame wie eine Variante."""
+    import src.models.gbdt as gbdt
+
+    raw = synthetic_matches(years=(2017, 2018, 2019, 2020), per_month=30, n_players=30)
+    monkeypatch.setattr(experiment, 'make_predictors', lambda *a, **k: _shrink(make_predictors(*a, **k)))
+    monkeypatch.setattr(gbdt.SharedTable, '__init__', _with_root(gbdt.SharedTable.__init__, tmp_path))
+    preds, table, _ = experiment.run_tour(raw, ['gbdt'], (2020, 2020), refit='year', n_boot=50, data_start=2018,
+                                          log=lambda *a: None, base='gbdt:history=2017')
+    assert set(table['model']) == {'gbdt'}
+    assert preds['p_gbdt:history=2017'].notna().mean() > 0.95
