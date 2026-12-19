@@ -28,7 +28,8 @@ import pandas as pd
 
 from . import betting, metrics
 from .memprofile import peak_text
-from .predictors import MODEL_COLUMNS, Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches
+from .predictors import (MODEL_COLUMNS, Elo2Predictor, EloPredictor, MarketPredictor, make_predictors, prepare_matches,
+                         tour_of)
 from .venues import VENUES
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -118,8 +119,12 @@ def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='q
 
 def run_prepared(matches, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter',
                  with_predictors=False):
-    """Walk-forward auf vorbereiteten Matches (prepare_matches mit MODEL_COLUMNS, z.B. aus load_prepared)."""
-    predictors = make_predictors(models, gbdt_refit=gbdt_refit)
+    """
+    Walk-forward auf vorbereiteten Matches (prepare_matches mit MODEL_COLUMNS, z.B. aus load_prepared), eine Tour: das
+    Standard-gbdt nutzt die Feature-Gruppen dieser Tour (feature_groups.DEFAULT_GROUPS).
+    """
+    uses_gbdt = any(n.strip().split('.')[0].split(':')[0] == 'gbdt' for n in models)
+    predictors = make_predictors(models, gbdt_refit=gbdt_refit, tour=tour_of(matches) if uses_gbdt else None)
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
     return (predictions, names, predictors) if with_predictors else (predictions, names)

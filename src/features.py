@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .elo import is_retired
+from .feature_groups import GROUP_INPUT_COLUMNS, GroupState
 from .score import parse_score
 
 # Fehlt die Spielzeit (tennis-data, ESPN), wird sie für die Müdigkeit aus den Games geschätzt
@@ -148,13 +149,21 @@ class FeatureBuilder:
     Stand (ohne ihn zu ändern), update(m) schreibt das Ergebnis ein. feature_table ruft beides im
     Wechsel auf, predict.MatchPredictor nutzt row() für Matches, die noch nicht gespielt sind.
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
+    groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market', 'activity', 'elop', 'context',
+    'entry', Matchup aus #54), Standard keine.
     """
 
-    def __init__(self):
+    def __init__(self, groups=()):
         self.players = defaultdict(_Player)  # (Tour, Name) -> Stand
         self.h2h = defaultdict(int)          # (Tour, Sieger, Verlierer) -> Siege
+        self.extra = GroupState(groups) if groups else None
 
-    def row(self, m):
+    def extra_values(self, m):
+        """Werte der Zusatzgruppen in der Reihenfolge von self.extra.columns (Stand vor dem Match)."""
+        return self.extra.values(_text(m.get('tour')) or 'atp', m['player_a'], m['player_b'], m['date'],
+                                 _text(m.get('surface')), int(_num(m.get('best_of'), 3)) or 3, m=m)
+
+    def row(self, m, with_extra=True):
         tour = _text(m.get('tour')) or 'atp'
         a, b = m['player_a'], m['player_b']
         a_won = int(m['label']) == 1
@@ -183,16 +192,20 @@ class FeatureBuilder:
             'h2h_pct_a': wins_a / (wins_a + wins_b) if wins_a + wins_b else 0.5,
             'elo_prob_a': 1 / (1 + 10 ** ((row['elo_b'] - row['elo_a']) / 400)),
         })
+        if with_extra and getattr(self, 'extra', None) is not None:
+            row.update(zip(self.extra.columns, self.extra_values(m)))
         return row
 
     def update(self, m):
-        # W/O ist kein gespieltes Match
-        if is_walkover(m):
-            return
         tour = _text(m.get('tour')) or 'atp'
         a, b = m['player_a'], m['player_b']
         a_won = int(m['label']) == 1
         date = m['date']
+        # W/O ist kein gespieltes Match; nur die Gruppe activity merkt sich, wer es abgegeben hat (#48)
+        if is_walkover(m):
+            if getattr(self, 'extra', None) is not None:
+                self.extra.walkover(tour, a, b, a_won, date)
+            return
         surface = _text(m.get('surface'))
         score = _score(_text(m.get('score')))
         retired = is_retired(m)
@@ -202,6 +215,8 @@ class FeatureBuilder:
         # Bei RET/DEF gibt immer der Verlierer auf
         _update(self.players[(tour, loser)], date, surface, False, score, minutes, retired, retired)
         self.h2h[(tour, winner, loser)] += 1
+        if getattr(self, 'extra', None) is not None:
+            self.extra.update(m, tour, a, b, a_won, date, surface, score, retired)
 
 
 FEATURE_COLUMNS = MATCH_FEATURES + [f'{f}_{x}' for f in PLAYER_FEATURES for x in ('a', 'b', 'diff')]
@@ -211,17 +226,28 @@ INPUT_COLUMNS = list(dict.fromkeys(KEY_COLUMNS + [
     'winner_dob', 'loser_dob', 'winner_hand', 'loser_hand', 'winner_ioc', 'loser_ioc']))
 
 
-def fill_features(matches, builder, out):
+def fill_features(matches, builder, out, extra_at=None):
     """
     Schreibt die FEATURE_COLUMNS je Match in die ersten Spalten von out (vorab angelegt, eine Zeile pro Match
     in der Reihenfolge von matches). Liest nur INPUT_COLUMNS als Spalten-Arrays statt to_dict('records') über alle
     Spalten. Erst die Zeile aus dem Stand VOR dem Match, dann fließt das Ergebnis ein.
+    Hat der builder Zusatzgruppen (feature_groups.py), stehen ihre Spalten ab extra_at (Standard: direkt hinter den
+    FEATURE_COLUMNS); dafür liest er zusätzlich GROUP_INPUT_COLUMNS.
     """
     from .data_loader import records
-    for i, m in enumerate(records(matches, INPUT_COLUMNS)):
-        row = builder.row(m)  # erst die Zeile aus dem Stand VOR dem Match ...
-        out[i, :len(FEATURE_COLUMNS)] = [row[c] for c in FEATURE_COLUMNS]
-        builder.update(m)     # ... dann fließt das Ergebnis ein
+    extra = getattr(builder, 'extra', None)
+    n = len(FEATURE_COLUMNS)
+    columns = INPUT_COLUMNS
+    if extra is not None:
+        columns = list(dict.fromkeys(INPUT_COLUMNS + GROUP_INPUT_COLUMNS))
+        lo = n if extra_at is None else extra_at
+        hi = lo + len(extra.columns)
+    for i, m in enumerate(records(matches, columns)):
+        row = builder.row(m, with_extra=False)  # erst die Zeile aus dem Stand VOR dem Match ...
+        out[i, :n] = [row[c] for c in FEATURE_COLUMNS]
+        if extra is not None:
+            out[i, lo:hi] = builder.extra_values(m)
+        builder.update(m)                       # ... dann fließt das Ergebnis ein
     return out
 
 
@@ -233,14 +259,17 @@ def table_frame(matches, values, columns):
     return table
 
 
-def feature_table(matches, builder=None):
+def feature_table(matches, builder=None, groups=()):
     """
     matches: Ausgabe von evaluation.predictors.prepare_matches (A/B-Sicht, mit elo_a/elo_b).
     -> DataFrame mit KEY_COLUMNS, MATCH_FEATURES und <feature>_a/_b/_diff für PLAYER_FEATURES (float64 wie vor #80;
     float32 würde die LightGBM-Bins verschieben),
     in der Reihenfolge von matches (die schon chronologisch ist). builder: FeatureBuilder, der danach
-    den Stand nach dem letzten Match hält (für Live-Vorhersagen).
+    den Stand nach dem letzten Match hält (für Live-Vorhersagen). groups: Zusatzgruppen (feature_groups.py),
+    ihre Spalten stehen hinter den Standard-Features (nur ohne eigenen builder nötig).
     """
-    builder = builder if builder is not None else FeatureBuilder()
-    values = fill_features(matches, builder, np.empty((len(matches), len(FEATURE_COLUMNS)), np.float64))
-    return table_frame(matches, values, FEATURE_COLUMNS)
+    builder = builder if builder is not None else FeatureBuilder(groups)
+    extra = getattr(builder, 'extra', None)
+    columns = FEATURE_COLUMNS + (extra.columns if extra is not None else [])
+    values = fill_features(matches, builder, np.empty((len(matches), len(columns)), np.float64))
+    return table_frame(matches, values, columns)

@@ -86,7 +86,8 @@ def test_gbdt_table_same_as_before(full):
 def test_prepare_matches_slim_keeps_values(full, slim):
     assert len(slim) == len(full)
     assert slim['match_id'].tolist() == full['match_id'].tolist()
-    assert {'w_ace', 'l_ace', 'location', 'winner_elo_after', 'PSW', 'winner_elo2'}.isdisjoint(slim.columns)
+    assert {'location', 'winner_elo_after', 'PSW', 'winner_elo2'}.isdisjoint(slim.columns)
+    assert {'w_ace', 'l_ace'} <= set(slim.columns)  # Aufschlag-Stats braucht die Gruppe serve (#47)
     for c in slim.columns:
         pd.testing.assert_series_equal(slim[c], full[c], check_names=True)
     # Alles, was Features und Backtest-Ausgabe lesen, ist noch da

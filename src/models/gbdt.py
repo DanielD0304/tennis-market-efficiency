@@ -15,11 +15,20 @@ Training:
   - Im Walk-forward wird nur pro refit-Periode (Quartal oder Jahr) neu gefittet, immer nur auf Matches
     vor dem Testfenster.
 
+Standardmodell (#47, #68): FEATURES plus die Feature-Gruppen der Tour aus feature_groups.DEFAULT_GROUPS (ATP activity +
+context + speed, WTA serve + elox + activity) mit Vorgeschichte ab feature_groups.DEFAULT_HISTORY (2005). Die Historie
+gilt im Live-Training (main) und im Live-Pfad; im Runner ist sie das Rezept 'gbdt:history=2005', 'gbdt' allein läuft
+ab --data-start. Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
+Matches (predictors.tour_of), ohne Tour (tour=None, z.B. in Tests mit GBDTPredictor direkt) gibt es keine Gruppen.
+
 Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
-'gbdt:seed=1' oder 'gbdt.serve:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, gefüllt mit #47),
+'gbdt:seed=1' oder 'gbdt.form:num_leaves=31'. Gruppen sind Zusatz-Features (src/feature_groups.py, #47) und kommen zu
+den Standardgruppen der Tour hinzu: auf WTA ist 'gbdt.form' serve + elox + activity + form und 'gbdt.elox' dasselbe Modell
+wie 'gbdt'. Die Pseudo-Gruppe 'plain' lässt die Standardgruppen weg: 'gbdt.plain' ist das Modell vor #47 (nur FEATURES),
+'gbdt.plain.serve' entspricht dem früheren 'gbdt.serve' (so lassen sich die Log-Zeilen vom 18.12.2026 nachrechnen).
 key=wert setzt ein Feld von GBDTParams (unbekannte Schlüssel landen in GBDTParams.extra und gehen an LightGBM) oder
-einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable), die über
-src/cache.py zwischen Läufen gespeichert werden kann. Das Standardmodell 'gbdt' ändert sich dadurch nicht.
+einen der PREDICTOR_KEYS. Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (SharedTable) mit den Spalten
+aller Gruppen, die über src/cache.py zwischen Läufen gespeichert werden kann (die Gruppen stehen im Schlüssel).
 
     python -m src.models.gbdt --tour atp    # Live-Modell auf allen Daten -> models/gbdt_atp.pkl
 """
@@ -32,7 +41,7 @@ import numpy as np
 import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
-from ..feature_groups import group_columns, normalize_groups
+from ..feature_groups import DEFAULT_GROUPS, default_groups, default_history, group_columns, normalize_groups  # noqa: F401
 from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
@@ -56,19 +65,20 @@ def gbdt_table(matches, builder=None, groups=()):
     """
     Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches. Alle FEATURES liegen
     als ein Block (DTYPE) in einem vorab angelegten Array (#80): keine Zeilen-Dicts, und GBDTPredictor nimmt ihn als
-    Sicht ohne Kopie.
+    Sicht ohne Kopie. Zusatzgruppen (#47) stehen dahinter, in der Reihenfolge von group_columns.
     """
-    if normalize_groups(groups):
-        raise NotImplementedError("Zusatzgruppen baut feature_table erst mit #47")
-    values = np.empty((len(matches), len(FEATURES)), DTYPE)
-    fill_features(matches, builder if builder is not None else FeatureBuilder(), values)
+    builder = builder if builder is not None else FeatureBuilder(normalize_groups(groups))
+    extra = getattr(builder, 'extra', None)
+    columns = FEATURES + (extra.columns if extra is not None else [])
+    values = np.empty((len(matches), len(columns)), DTYPE)
+    fill_features(matches, builder, values, extra_at=len(FEATURES))
     n = len(FEATURE_COLUMNS)
     for j, c in enumerate(ELO2_FEATURES):
         values[:, n + j] = _elo2_column(matches, c)
     if DTYPE == np.float32:
-        flip = swap_plan(FEATURES)[1]
+        flip = swap_plan(columns)[1]
         values[:, flip] = on_grid(values[:, flip])
-    table = table_frame(matches, values, FEATURES)
+    table = table_frame(matches, values, columns)
     table.index = matches.index
     return table
 
@@ -98,16 +108,33 @@ def parse_overrides(items):
     return out
 
 
+# Pseudo-Gruppe im Variantennamen: ohne die Standardgruppen der Tour ('gbdt.plain' = Modell vor #47)
+PLAIN = 'plain'
+
+
 def parse_variant(name):
     """
     'gbdt' -> ((), {}), 'gbdt.serve.form:seed=1' -> (('serve', 'form'), {'seed': 1}); None, wenn der Name kein gbdt-Modell
-    ist. Unbekannte Gruppen lösen ValueError aus.
+    ist. Unbekannte Gruppen lösen ValueError aus. Die Gruppen sind die im Namen, ohne 'plain' und ohne die Standardgruppen
+    der Tour (die ergänzt variant_groups).
     """
     head, *settings = name.split(':')
     model, *groups = head.split('.')
     if model != 'gbdt':
         return None
-    return normalize_groups(groups), parse_overrides(settings)
+    return normalize_groups([g for g in groups if g != PLAIN]), parse_overrides(settings)
+
+
+def variant_groups(name, tour=None):
+    """
+    Gruppen, die das Modell 'name' auf der Tour tatsächlich nutzt: Standardgruppen der Tour plus die im Namen, mit 'plain'
+    nur die im Namen. variant_groups('gbdt.form', 'atp') -> ('form', 'elox'), variant_groups('gbdt.plain', 'atp') -> ().
+    """
+    parsed = parse_variant(name)
+    if parsed is None:
+        raise ValueError(f"{name} ist keine gbdt-Variante")
+    plain = PLAIN in name.split(':')[0].split('.')[1:]
+    return normalize_groups((() if plain else default_groups(tour)) + parsed[0])
 
 
 def split_overrides(overrides):
@@ -137,10 +164,13 @@ class SharedTable:
     pro Match-Tabelle nur einmal gebaut. Jedes Modell liest daraus seine eigenen Spalten.
     cache_key: Wenn gesetzt, wird die Tabelle unter data/cache/ mit diesem Schlüssel (plus Gruppen) gespeichert und beim
     nächsten Lauf mit gleichem Schlüssel geladen statt neu gebaut (siehe evaluation/experiment.py).
+    source: vorbereitete Matches, aus denen die Tabelle statt aus den Matches des Walk-forward gebaut wird (Obermenge,
+    z.B. mit längerer Historie, src/history.py, #53).
     """
 
-    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print):
+    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print, source=None):
         self.groups = normalize_groups(groups)
+        self.source = source
         self.cache_key, self.cache_name, self.cache_root, self.log = cache_key, cache_name, cache_root, log
         self.built = 0  # wie oft die Tabelle gebaut (nicht geladen) wurde
         self._for, self._table = None, None
@@ -168,10 +198,10 @@ class SharedTable:
             if table is not None:
                 self.log(f"  Feature-Tabelle aus dem Cache ({len(table)} Zeilen)")
             else:
-                table = self._build(matches)
+                table = self._build(matches if self.source is None else self.source)
                 cache.save(self.cache_name, key, table, root=self.cache_root, log=self.log)
         else:
-            table = self._build(matches)
+            table = self._build(matches if self.source is None else self.source)
         self._for, self._table = matches, table
         return table
 
@@ -299,6 +329,12 @@ class GBDTModel:
         self.calibrator = make_calibrator(calibration)
         self.best_iteration = None
         self.n_rows = 0  # Matches, auf denen die Bäume gefittet sind (ohne Spiegelung)
+        # Feature-Gruppen (feature_groups.py), mit denen train_live das Modell gebaut hat; None = unbekannt (Datei
+        # von vor #47 oder Modell nicht aus train_live)
+        self.groups = None
+        # Erstes Jahr der Vorgeschichte, mit der train_live die Tabelle gebaut hat (Rezept history=, #53, #68); None =
+        # unbekannt (Datei von vor #68) oder ab config.data_years_start
+        self.history = None
 
     @property
     def booster(self):
@@ -417,7 +453,7 @@ class GBDTModel:
                          'calibration': self.calibration, 'features': self.features,
                          'params': asdict(self.params), 'best_iteration': self.best_iteration,
                          'refit_all': self.refit_all, 'half_life_years': self.half_life_years,
-                         'n_seeds': self.n_seeds}, f)
+                         'n_seeds': self.n_seeds, 'groups': self.groups, 'history': self.history}, f)
 
     @classmethod
     def load(cls, path):
@@ -429,6 +465,8 @@ class GBDTModel:
         # Ältere Dateien kennen nur ein Modell ('booster')
         m.boosters = [lgb.Booster(model_str=b) for b in d.get('boosters') or [d['booster']]]
         m.calibrator, m.best_iteration = d['calibrator'], d['best_iteration']
+        m.groups = tuple(d['groups']) if d.get('groups') is not None else None  # fehlt in Dateien von vor #47
+        m.history = d.get('history')  # fehlt in Dateien von vor #68
         return m
 
 
@@ -462,7 +500,8 @@ class GBDTPredictor(Predictor):
     Walk-forward-Adapter. prepare(matches) baut die Feature-Tabelle einmal für alle Matches (jede Zeile
     nur aus Matches davor), fit(history) merkt sich die Historie, gefittet wird beim ersten Fenster
     einer neuen refit-Periode (refit = 'month' | 'quarter' | 'year').
-    name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt.
+    name, groups, shared: Variante mit Zusatzgruppen, die ihre Tabelle mit den anderen gbdt-Modellen teilt. groups sind
+    hier alle Gruppen des Modells (die Standardgruppen der Tour ergänzt make_gbdt, nicht der Konstruktor).
     """
     name = "gbdt"
 
@@ -485,8 +524,12 @@ class GBDTPredictor(Predictor):
         self.period = None
         self.history_ids = None
         self.fits = []  # (Periode, Trainingsende, n, beste Runde, Importance)
+        self.recipe = None  # Datenstand der Variante (src/history.py, #53), gesetzt von make_gbdt
 
     def prepare(self, matches):
+        if self.recipe and self.shared.source is None:
+            raise RuntimeError(f"{self.name} braucht einen eigenen Datenstand ({self.recipe.tag}): nur über den "
+                               f"Experiment-Runner (history.load_recipes, attach_sources)")
         self.table = self.shared.get(matches)
         # Matrix der eigenen Spalten (bei der Standardtabelle eine Sicht auf den Feature-Block, keine Kopie), dazu
         # Datum und Label je Zeile; _train und predict greifen über Zeilenpositionen zu statt über .loc-Kopien (#80)
@@ -536,33 +579,53 @@ class GBDTPredictor(Predictor):
         return pd.concat([f['importance'] for f in self.fits], axis=1).mean(axis=1).sort_values(ascending=False)
 
 
-def make_gbdt(name, refit='quarter', shared=None, overrides=None):
+def make_gbdt(name, refit='quarter', shared=None, overrides=None, tour=None):
     """
-    GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.serve:seed=1'). overrides: Einstellungen für alle Varianten
-    (--params im Experiment-Runner), die Einstellungen im Namen gehen vor. Das Basismodell 'gbdt' bleibt unverändert.
+    GBDTPredictor zu einem Modellnamen ('gbdt', 'gbdt.form:seed=1') auf einer Tour (Gruppen siehe variant_groups).
+    overrides: Einstellungen für alle Varianten (--params im Experiment-Runner), die Einstellungen im Namen gehen vor.
+    Das Basismodell 'gbdt' bekommt keine overrides: es ist das Standardmodell der Tour.
     """
-    groups, own = parse_variant(name)
+    from ..history import split_recipe
+    _, own = parse_variant(name)
     settings = {**(overrides or {}), **own} if name != 'gbdt' else {}
+    recipe, settings = split_recipe(settings)  # history/elo2 stellen den Datenstand ein, nicht LightGBM
     _, _, predictor = split_overrides(settings)
-    return GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=groups, shared=shared,
-                         **predictor)
+    model = GBDTPredictor(refit=refit, params=make_params(settings), name=name, groups=variant_groups(name, tour),
+                          shared=shared, **predictor)
+    model.recipe = recipe
+    return model
 
 
 def train_live(matches, params=None, calibration='platt', val_months=12, refit_all=True, half_life_years=None,
-               n_seeds=1):
-    """Live-Modell auf allen gespielten Matches (Ausgabe von prepare_matches)."""
-    table = gbdt_table(matches)
-    rows = table[playable(matches).to_numpy()]
-    return fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months, refit_all,
-                          half_life_years, n_seeds)
+               n_seeds=1, groups=None, train_from=None, history=None):
+    """
+    Live-Modell auf allen gespielten Matches (Ausgabe von prepare_matches, eine Tour). groups: Feature-Gruppen, Standard
+    (None) die der Tour aus DEFAULT_GROUPS. Das Modell merkt sich seine Gruppen (GBDTModel.groups), predict.py prüft sie.
+    train_from: trainiert wird nur auf Matches ab diesem Turnierjahr; die Matches davor sind nur Vorgeschichte für
+    Ratings und Features (Rezept history=, src/history.py, #53). history: erstes Jahr dieser Vorgeschichte, das Modell
+    merkt es sich (GBDTModel.history), predict.py prüft es gegen feature_groups.live_history().
+    """
+    from ..evaluation.predictors import tour_of
+    from ..history import tourney_year
+    groups = default_groups(tour_of(matches)) if groups is None else normalize_groups(groups)
+    table = gbdt_table(matches, groups=groups)
+    keep = playable(matches).to_numpy(bool)
+    if train_from is not None:
+        keep = keep & (tourney_year(matches) >= train_from).to_numpy(bool)
+    rows = table[keep]
+    model = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months,
+                           refit_all, half_life_years, n_seeds, features=FEATURES + group_columns(groups))
+    model.groups = groups
+    model.history = history
+    return model
 
 
 def main(argv=None):
     import argparse
 
     from ..config import default_config
-    from ..data_loader import load_matches
     from ..evaluation.predictors import MODEL_COLUMNS, prepare_matches
+    from ..history import load_long
 
     ap = argparse.ArgumentParser(description="LightGBM-Live-Modell auf allen Daten trainieren")
     ap.add_argument('--tour', default='atp')
@@ -575,12 +638,18 @@ def main(argv=None):
     ap.add_argument('--seeds', type=int, default=1, help="So viele Modelle mit verschiedenen Seeds mitteln")
     ap.add_argument('--no-refresh', action='store_true')
     args = ap.parse_args(argv)
-    df = load_matches(first_year=default_config.data_years_start, refresh=not args.no_refresh, tour=args.tour)
+    # Vorgeschichte ab DEFAULT_HISTORY (vor update_data.FIRST_YEAR aus data/matches_from<jahr>.csv), trainiert wird ab
+    # config.data_years_start: wie die Variante gbdt:history=<jahr> im Experiment-Runner (#53, #68)
+    first = default_history(args.tour)
+    df = load_long(first, None, args.tour, refresh=not args.no_refresh)
+    groups = default_groups(args.tour)
     model = train_live(prepare_matches(df, columns=MODEL_COLUMNS), calibration=args.calibration, val_months=args.val_months,
-                       refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds)
+                       refit_all=not args.no_refit_all, half_life_years=args.half_life, n_seeds=args.seeds,
+                       groups=groups, train_from=default_config.data_years_start, history=first)
     path = model_path(args.tour)
     model.save(path)
-    print(f"Gespeichert: {path} (beste Runde {model.best_iteration})")
+    print(f"Gespeichert: {path} (beste Runde {model.best_iteration}, Gruppen {', '.join(groups) or 'keine'}, "
+          f"Historie ab {first}, Training ab {default_config.data_years_start})")
     print(model.importance().sort_values(ascending=False).head(20).to_string(float_format=lambda v: f"{v:.3f}"))
 
 

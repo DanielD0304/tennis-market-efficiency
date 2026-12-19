@@ -16,6 +16,7 @@ import pandas as pd
 from ..chronology import chronological, match_dates
 from ..data_loader import records
 from ..elo import ELO2_COLUMNS, compute_elo_ratings, elo2_features
+from ..feature_groups import RAW_COLUMNS
 
 # Quoten-Spalten im Sieger/Verlierer-Format (tennis-data) -> Kürzel in A/B-Sicht
 BOOKS = {'b365': ('B365W', 'B365L'), 'ps': ('PSW', 'PSL'), 'avg': ('AvgW', 'AvgL'), 'max': ('MaxW', 'MaxL'),
@@ -36,7 +37,7 @@ PREPARE_COLUMNS = tuple(dict.fromkeys(MATCH_ID_COLUMNS + (
 # ergänzt sie hier.
 MODEL_COLUMNS = ('tour', 'level', 'tourney_name', 'surface', 'court', 'tourney_level', 'round', 'best_of', 'score',
                  'minutes', 'status', 'tourney_ioc', 'source', 'winner_ioc', 'winner_hand', 'winner_dob', 'loser_ioc',
-                 'loser_hand', 'loser_dob')
+                 'loser_hand', 'loser_dob') + tuple(RAW_COLUMNS)
 # Zwischenspalten, die in der A/B-Sicht schon stecken (Elo, Elo2, Rang, Rohquoten); die Spalten für die Reihenfolge
 # (chronology.py) bleiben, weil prepare_matches zum Schluss danach sortiert
 _INTERMEDIATE = ('winner_elo', 'loser_elo', 'winner_elo_after', 'loser_elo_after', 'winner_rank', 'loser_rank') \
@@ -202,6 +203,19 @@ def fit_logistic(X, y, l2=1e-4, iters=50):
     return w
 
 
+def tour_of(matches):
+    """
+    Die eine Tour der Matches ('atp', 'wta'); None ohne Spalte 'tour' oder ohne Zeilen. Mehrere Touren -> ValueError:
+    Backtest, Experiment und Live-Training laufen je Tour, und das Standard-gbdt hängt an der Tour (DEFAULT_GROUPS).
+    """
+    if 'tour' not in matches.columns:
+        return None
+    tours = pd.Series(matches['tour']).dropna().unique()
+    if len(tours) > 1:
+        raise ValueError(f"Matches aus mehreren Touren ({', '.join(map(str, tours))}): gbdt läuft je Tour")
+    return str(tours[0]) if len(tours) else None
+
+
 def playable(df):
     """Gespielte Matches (W/O hat kein Ergebnis, aus dem man lernen kann)."""
     return df['status'] != 'W/O'
@@ -333,13 +347,15 @@ def _stack(n, names):
     return StackPredictor(bases, bands=DEFAULT_BANDS if 'bands' in flags else None, name=n)
 
 
-def make_predictors(names, gbdt_refit='quarter', gbdt_overrides=None):
+def make_predictors(names, gbdt_refit='quarter', gbdt_overrides=None, tour=None):
     """
     'market,rank,elo,elo2,gbdt,blend,stack' -> Predictor-Objekte in Rechenreihenfolge.
     'blend' nimmt Elo, 'blend_<modell>' wählt explizit.
     'stack*' siehe _stack. Der Markt wird für Blend, Stack und die Vergleiche immer mitgerechnet.
     'gbdt.<gruppe>:<key>=<wert>' ist eine gbdt-Variante (models/gbdt.py), alle gbdt-Modelle teilen eine Tabelle.
     gbdt_overrides: Einstellungen für alle gbdt-Varianten, nicht für 'gbdt' selbst.
+    tour: Tour der Matches (tour_of); legt die Standardgruppen von 'gbdt' und den Varianten fest
+    (feature_groups.DEFAULT_GROUPS). Ohne Tour rechnen die gbdt-Modelle ohne Standardgruppen.
     """
     names = [n.strip() for n in names if n.strip()]
     if 'market' not in names:
@@ -356,7 +372,7 @@ def make_predictors(names, gbdt_refit='quarter', gbdt_overrides=None):
         elif n.split('.')[0].split(':')[0] == 'gbdt':
             from ..models.gbdt import SharedTable, make_gbdt
             shared = shared or SharedTable()
-            base.append(make_gbdt(n, refit=gbdt_refit, shared=shared, overrides=gbdt_overrides))
+            base.append(make_gbdt(n, refit=gbdt_refit, shared=shared, overrides=gbdt_overrides, tour=tour))
         elif n in BASE_PREDICTORS:
             base.append(BASE_PREDICTORS[n]())
         else:

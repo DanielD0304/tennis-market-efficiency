@@ -102,6 +102,85 @@ Hinweise:
 Die Features für `gbdt` baut `src/features.py` (`feature_table`, Gruppen und Spalten dort). Jedes Feature sieht
 nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 
+**Feature-Gruppen** (`src/feature_groups.py`, #47) kommen zu diesen Features hinzu:
+
+| Gruppe | Inhalt |
+|---|---|
+| `serve` | Aufschlag- und Returnpunkte, Asse, Doppelfehler, 1. und 2. Aufschlag, Breakbälle, gegnerbereinigt, je Untergrund, exponentiell gewichtet, Anzahl Stat-Matches |
+| `form` | Ergebnis und Game-Anteil gegen die Elo2-Erwartung über 5/10/20 Matches und mit 60 Tagen Halbwertszeit, Elo2 der letzten Gegner |
+| `elox` | Elo auf Satzebene (mit Match-Wahrscheinlichkeit `elo_set_prob_a`), Elo auf den Game-Anteil, schnelles minus langsames Elo |
+| `market` | Rating aus früheren Marktpreisen (#49, live noch nicht angeschlossen) |
+
+**Standardmodell je Tour** (`feature_groups.DEFAULT_GROUPS` und `DEFAULT_HISTORY`, die eine Stelle dafür):
+
+| Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
+|---|---|---|
+| ATP | `activity`, `context`, `speed`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | Gegen das Modell ohne Gruppen, mit Live-Masken (Kaggle, #68): `gbdt.activity.context.speed:history=2005` Haupttour −0,0032, KI [−0,0051, −0,0014], 13/16, Challenger −0,0041, ITF −0,0037 (beide signifikant besser). Ohne Historie (−0,0006) und jede Gruppe einzeln (activity −0,0004, context +0,0005, speed −0,0004, history=2005 −0,0010) verworfen; `matchup` statt `speed` und `lefty`/`venue` obendrauf verworfen. Davor (19.12.2026): Rückfall auf das Modell ohne Gruppen, weil `serve` + `elox` maskiert nicht besteht (ROADMAP 18.12.2026 (c)) |
+| WTA | `serve`, `elox`, `activity`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | `serve` + `elox` erfüllt Punkt 1 bis 5 (Maskenlauf 19.12.2026: Haupttour −0,0025, KI [−0,0046, −0,0006]). Darauf `gbdt.activity:history=2005` (#68, Kaggle, ohne Masken): Haupttour −0,0047, KI [−0,0066, −0,0028], 15/16, ITF −0,0034; maskiert wie live (Kaggle, 19.12.2026, Punkt 5): Haupttour −0,0043, KI [−0,0059, −0,0026], 15/16, scharfer Preis −0,0047 (0,5948 gegen Markt 0,5861). `lefty`/`venue` obendrauf verworfen |
+
+Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 war beim Eintrag nicht
+geprüft (siehe „Bekannte Lücken“ unten); der Maskenlauf vom 19.12.2026 hat ATP auf das Modell ohne Gruppen
+zurückgesetzt, die heutigen Standardmodelle bestehen ihn (Tabelle oben). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
+Messung vorgeschlagene Zusatzregel („Kombinationen nur aus Gruppen, die einzeln bestehen“) hat Daniel abgelehnt
+(`ROADMAP.md`, Entscheidungen, 18.12.2026). Die Zahlen stehen im
+Experiment-Log (`docs/experiments/log.csv`,
+`python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`, gemessen
+gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
+`--variants gbdt.plain.serve,gbdt.plain.form,gbdt.plain.elox,gbdt.plain.serve.elox`, mit der Basis `gbdt.plain` statt
+`gbdt`, siehe unten).
+
+**Live-Pfad der Kombination M2 (#68).** Training (`python -m src.models.gbdt --tour <tour>`) lädt die Daten ab
+`DEFAULT_HISTORY` (vor 2015 aus `data/matches_from2005.csv`, `history.load_long`) und trainiert auf den Matches ab
+`config.data_years_start`, wie die Variante `gbdt:history=2005` im Runner. `MatchPredictor` baut seinen Stand ab
+demselben Jahr und lehnt ein Modell mit anderer Vorgeschichte ab (`GBDTModel.history`). Für `context` und `speed`
+bestimmt `predict()` die Austragung (`tourney_for`): Läuft eine mit diesem Namen für beide Spieler noch (kein Finale,
+höchstens 10 Tage alt, keiner hat dort verloren), zählt ihr Turnierverlauf; sonst die laufende Austragung der Spieler,
+auch bei abweichendem Namen (Sponsornamen); sonst eine neue Austragung mit Kategorie und Land der letzten mit diesem
+Namen (ein angegebenes `level` gilt immer, bei gleichnamigen Turnieren verschiedener Level wählt es die Austragung).
+Die Runde kommt vom Aufrufer (`rnd`, z.B. aus dem Spielplan) oder aus dem letzten Sieg der Spieler in der Austragung;
+in der ersten Runde, nach Q2 und nach RR ohne Angabe bleibt sie leer (in den Daten fehlt sie bei 31 % der Matches ab
+2025 ebenfalls). Der elo2-Live-Stand bleibt beim gemessenen Stand ab `config.data_years_start`.
+W/O-Zeilen gehen live wie im Training nur in `activity` ein. Paritätstests: `test_live_row_like_gbdt_table` und
+`test_live_row_like_gbdt_table_same_edition`. Offen: Der Runner misst `gbdt` weiter ohne die Historie ab 2005; das
+Standardmodell im Runner ist `--base gbdt:history=2005`.
+
+**Bekannte Lücken, Punkt 5 der Annahmeregel (live verfügbar).** Gemessen wurde auf 2021–2024 mit fast vollständigen
+Sackmann-Scores und -Stats. Live fehlen seit dem Sackmann-Ende (01.06.2026) beide Eingänge zum Teil:
+
+| Eingang | liest | ATP-Haupttour | ATP-Challenger | WTA-Haupttour | ITF | Quelle |
+|---|---|---|---|---|---|---|
+| Aufschlag-Stats (`w_`/`l_`) | `serve` | 86 % | 63 % | 58 % | 0 % | „Datenquellen“ unten, Probelauf 15.11.2026 |
+| Score | `elox` (Satz- und Game-Elo), `features.py` | | 60 bis 65 % | 55 bis 70 % | 0 % | `ROADMAP.md`, Befund #42 |
+
+Ohne Stats bleiben `stat_matches`, `spw_ewm` und die übrigen `serve`-Werte eines Spielers stehen, ohne Score bleiben
+`elo_set` und `elo_game` stehen (Game-Elo zählt nur Matches mit mindestens 6 Games). Die Verteilung live weicht also
+von der im Training ab, und der Paritätstest (`tests/test_predict.py`) sieht das nicht, weil seine erfundenen Matches
+alle Stats und Scores haben. Prüfen lässt sich das ohne Live-Daten mit den Masken des Runners: `--mask-scores` (#42)
+und `--mask-stats` (#47) entfernen ab Fensterbeginn Scores bzw. Stats je Level mit dem fehlenden Anteil, etwa
+`python -m src.evaluation.experiment --tour wta --variants gbdt.plain,gbdt.plain.elox --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47`
+(Anteile aus der Tabelle, `gbdt` ist dann das Standardmodell mit den maskierten Gruppen). Bis diese Messung im Log
+steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026). Die
+Maskenläufe stehen seit 19.12.2026 im Log, für die Standardmodelle aus der Tabelle oben jeweils bestanden.
+
+Wer liest `DEFAULT_GROUPS`:
+
+- Backtest und Experiment-Runner: `gbdt` ist das Standardmodell der Tour, die Tour kommt aus den Matches
+  (`predictors.tour_of`, ein Lauf je Tour). Gruppen im Variantennamen kommen dazu (`gbdt.form` = Standard + `form`,
+  `gbdt.serve.elox` ist dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen (Modell vor #47),
+  `gbdt.plain.serve` entspricht dem früheren `gbdt.serve`. `compare_to_base` misst weiter Basis gegen Variante auf
+  derselben Stichprobe; der Cache-Schlüssel der Feature-Tabelle enthält alle Gruppen des Laufs.
+- Live-Training: `python -m src.models.gbdt --tour atp|wta` trainiert mit den Gruppen der Tour, das Modell speichert
+  sie (`GBDTModel.groups`).
+- Live-Vorhersage: `MatchPredictor` führt den Stand aller Gruppen aus `live_groups()` (Vereinigung über die Touren)
+  in einem `FeatureBuilder` mit; die Historie bekommt dafür die Aufschlag-Stats, `best_of` und Elo2 vor dem Match aus
+  Sicht des Siegers. Ein Modell, dessen Spalten nicht `FEATURES` + Standardgruppen seiner Tour sind (etwa eine Datei
+  von vor #47 ohne `groups`), lehnt `_init_gbdt` mit `ValueError` und dem Trainingsbefehl ab. `feature_groups.py`
+  steht in `predict.STATE_SOURCES`, der Zustands-Cache wird also bei jeder Änderung neu gebaut.
+- Train/Serve-Parität: `tests/test_predict.py::test_live_row_like_gbdt_table` prüft für ATP und WTA auf erfundenen
+  Matches, dass die Live-Zeile für das nächste Match der Zeile aus `gbdt_table` gleicht, über alle Spalten des
+  Modells. Bekannte Lücken, die der Test nicht abdeckt: `indoor` ist live immer 0 (#74, die Abfrage kennt keinen Court),
+  Rang und Spieler-Metadaten nimmt live der letzte bekannte Stand. W/O-Zeilen fehlen live wie im Training.
+
 ## Datenquellen
 
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
@@ -120,7 +199,39 @@ python -m src.update_data          # täglicher Refresh, lädt nur Neues (~1 Min
 python -m src.update_data --full   # alles neu laden (~4 Minuten)
 python -m src.update_data --tours atp   # nur eine Tour
 python -m src.update_data --levels main # nur Haupttour (Standard: main,challenger,itf)
+python -m src.update_data --first-year 2005   # längere Historie (#53) in data/matches_from2005.csv, matches.csv bleibt
 ```
+
+**Historie vor 2015 (#53).** Geladen wird standardmäßig ab 2015 (`update_data.FIRST_YEAR`), Training und Live-Pfad
+lesen ab `config.data_years_start = 2015`; Elo, Elo2 und die Spielerhistorien starten dort kalt. Der Sackmann-Mirror
+(fester Commit, Dateiliste per GitHub-API am 18.12.2026 geprüft) hat für alle Datei-Arten lückenlos Jahre vor 2015:
+`atp_matches` ab 1968, `atp_matches_qual_chall` ab 1978, `atp_matches_futures` ab 1991, `wta_matches` und
+`wta_matches_qual_itf` ab 1968; ab 2005 also Haupttour, Challenger/Qualifikation und ITF beider Touren. Größe der
+Rohdateien 2005–2014: 84 MB (ab 2015: 122 MB), die eigene Datei ab 2005 hat damit grob 250 MB (`data/matches.csv`: 150 MB).
+tennis-data.co.uk (Quoten) reicht bis 2001 zurück, TennisMyLife und ESPN betreffen nur die Zeit nach dem Sackmann-Ende.
+Ein Lauf mit `--first-year` vor 2015 schreibt in eigene Dateien (`data/matches_from2005.csv`,
+`data/update_state_from2005.json`, `update_data.history_paths`), `data/matches.csv` und `data/update_state.json` bleiben
+unberührt. Grund (Review zu #53): `sources/build.py` kanonisiert Namen über alle geladenen Zeilen (Sackmann-Namen als
+Referenz, Alias-Gruppen nach Anzahl Matches, Kurzformen wie „Martin A.“ nur bei mindestens 80 % der Stimmen). Mit mehr
+Jahren ändern sich deshalb auch Zeilen ab 2015, vor allem tennis-data/ESPN nach dem Sackmann-Ende; Training, Live-Pfad
+und `BASELINE.md` lesen aber genau diese Zeilen. `history.load_long` setzt die Rohdaten einer Variante zusammen: ab 2015
+unverändert aus `data/matches.csv`, davor aus der eigenen Datei, deren Namen über die Matches, die in beiden Dateien
+stehen (Turnier-ID, Datum, Runde, Matchnummer), auf die Schreibweise von `data/matches.csv` umgestellt werden (nur bei
+mindestens 80 % der Stimmen, `history.name_map`). Der Lauf meldet, wie viele Namen umgestellt wurden und wie viele
+Spieler der frühen Jahre ab 2015 wieder auftauchen.
+
+Gemessen wird die längere Historie als Variante (`src/history.py`): `gbdt:history=2005` baut die Feature-Tabelle der
+Variante aus allen Matches ab 2005 (Elo, Elo2, Formen, H2H, Spielerzählungen), trainiert und ausgewertet wird aber
+nur auf den Matches ab `--data-start` wie die Basis. `gbdt:elo2=<satz>` nimmt Elo2-Parameter aus
+`history.ELO2_SETS` statt `elo.ELO2_PARAMS`; neue Sätze kommen aus `python -m src.history --tour atp --data-start 2005
+--name h2005` (Grid wie `elo.TUNE_GRID`, `c` bis 75 erweitert, nur Daten vor 2020, Log Loss 2017–2019 über alle Level
+und je Level). Der Experiment-Runner lädt die Rohdaten einmal ab dem frühesten Jahr und bereitet je Datenstand einen
+eigenen Frame vor; die Basis ist bitgleich zum Lauf ohne solche Varianten, und auch die Zeilen der Variante ab 2015
+sind dieselben wie die der Basis. Fehlt die Datei mit der langen Historie, bricht er mit dem passenden
+`update_data`-Befehl ab. Speicher: je Datenstand ein vorbereiteter
+Frame und eine Feature-Tabelle zusätzlich, mit Daten ab 2005 grob das 1,7-Fache der Basistabelle.
+Seit #47 ist `gbdt` das Standardmodell der Tour (serve + elox): `gbdt:history=2005` misst die längere Historie auf
+diesem Modell, `gbdt.plain:history=2005` auf dem Modell ohne Gruppen; `--mask-stats` gilt auch für die Rezept-Frames.
 
 **Level (Spalte `level`: `main`, `challenger`, `itf`).** Aus dem Sackmann-Mirror kommen zusätzlich
 `atp_matches_qual_chall_*` (Challenger + Qualifikation der Haupttour), `atp_matches_futures_*` (ITF M15/M25)
@@ -207,7 +318,7 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 | Predictor | Datei | Modell |
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
-| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2. Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
+| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit der Kombination M2: ATP `activity` + `context` + `speed`, WTA `serve` + `elox` + `activity`; live zusätzlich Vorgeschichte ab 2005, im Backtest nur als `gbdt:history=2005`, #123). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
 | `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend
@@ -218,14 +329,61 @@ und `--tour wta` ausführen (schreibt `models/gbdt_<tour>.pkl`).
 
 **Experimente** (`src/evaluation/experiment.py`, #37): Änderungen am Modell werden als gbdt-Variante gegen das
 Standardmodell gemessen, nach dem Protokoll in `docs/EXPERIMENTS.md`. Ein Variantenname ist
-`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, Einstellungen von `GBDTParams`
+`gbdt.<gruppe>.<gruppe>:<key>=<wert>` (Zusatz-Features aus `src/feature_groups.py`, die zu den Standardgruppen der
+Tour hinzukommen, `plain` ohne sie, siehe „Feature-Gruppen“ unter Features; Einstellungen von `GBDTParams`
 oder dem Predictor). Alle gbdt-Modelle eines Laufs teilen sich eine Feature-Tabelle (`SharedTable`), die der Runner
 in `data/cache/` ablegt. Auch der Backtest kennt die Varianten und druckt dann `metrics.compare_to_base`.
+
+Gruppen für Pausen und Comeback (#48, `src/activity.py`): `activity` (gespielte Matches in 30/90/365 Tagen, längste
+Lücke im letzten Jahr, Tage, Matches und Ergebnis minus Elo2-Erwartung seit der Rückkehr aus einer Pause von mindestens
+60 Tagen, letztes angesetztes Match per W/O abgegeben und Tage seitdem, Aufgaben im letzten Jahr, Rating-Unsicherheit
+im Glicko-Stil) und `elop` (Elo2 mit Abschlag und K-Bonus nach einer Pause, `elop_prob_a`). W/O zählt nirgends als
+Match; `FeatureBuilder.update` meldet es nur an die Gruppen weiter (`GroupState.walkover`). Die Pausen-Parameter von
+`elop` (`activity.PAUSE_PARAMS`) sind Startwerte; gewählt wird nur auf Daten vor 2020 mit `python -m src.activity`.
 
 ```bash
 python -m src.evaluation.experiment --variants gbdt:seed=1 --issue 37 --tour atp
 python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --level all --models market,gbdt,gbdt:num_leaves=31
 ```
+
+**Kontext-Gruppen** (`src/context.py`, #51, noch nicht gemessen): `gbdt.context` ergänzt Runde (`ROUND_ORDER`, fehlt
+bei Kalshi/Polymarket und live ohne Runde: NaN), Turnierkategorie als Ordnungszahl (ITF 1, Challenger 2, Davis Cup 3,
+WTA 250/125 4, ATP 250/500 4,5, WTA 500 5, 1000er und Olympia 6, Finals 7, Grand Slam 8; Sackmann trennt ATP 250 und
+500 nicht), Preisgeld-Stufe bei ITF (aus `tourney_level` oder `M15 …`) und WTA 125 (ATP-Challenger-Namen tragen keine
+Stufe), Feldgröße aus der frühesten Hauptfeld-Runde des Turniers bis zum Match, Matches des Spielers im laufenden
+Turnier (davon Qualifikation, beides ohne W/O) und Ergebnis minus Elo2-Erwartung je Kategorie-Topf (Slam, 1000er/Finals,
+übrige Haupttour, Challenger, ITF) und im Best-of-5, geteilt durch n + 5. `gbdt.entry` liest Setzung, Entry (Q, LL,
+WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, `winner_entry`,
+`winner_rank_points`, `draw_size`; die reicht erst #46 durch, bis dahin ist die Gruppe leer (NaN bzw. 0).
+Turnier-Zuordnung über `tourney_id`: Live-Zeilen müssen dieselbe Kennung tragen wie die Matchdaten, sonst zählen die
+Matches im laufenden Turnier nicht. Live sucht `MatchPredictor.tourney_for` die Austragung samt `tourney_id` (siehe
+„Live-Pfad der Kombination M2“).
+
+**Matchup-Gruppen** (`src/matchup.py`, #54, noch nicht gemessen): drei Teilgruppen, einzeln wählbar, `matchup` steht
+für alle drei (`gbdt.matchup`).
+
+- `speed`: Court-Speed je Turnier und Untergrund aus den letzten 300 Aufschlag-Beobachtungen dort vor dem Matchtag
+  (andere Matches desselben Tages zählen nicht, auch nicht für den Tour-Schnitt: ihre Reihenfolge innerhalb des Tages
+  ist unbekannt), als Rest gegen
+  Aufschläger, Rückschläger und gleitenden Tour-Schnitt (`court_ace`, `court_spw`, `court_n`, für A und B gleich),
+  dazu die Aufschlagabhängigkeit des Spielers (`ace_dep`, `serve_dep`) und das Produkt (`court_ace_x`, `court_spw_x`).
+  Aufschlagpunkte statt gehaltener Aufschlagspiele, weil `w_SvGms` nicht in `MODEL_COLUMNS` steht. Auf ATP-Haupttour
+  2015–2024 liegen Monte Carlo, Barcelona und Rom am langsamsten, Stuttgart, Halle und Antalya (Rasen) am schnellsten.
+- `lefty`: Ergebnis minus Elo2-Erwartung gegen Linkshänder (`lefty_res`, geschrumpft mit n + 10, `lefty_n`) und gegen
+  die Hand des heutigen Gegners (`hand_res`, NaN bei unbekannter Hand).
+- `venue`: Ergebnis minus Elo2-Erwartung bei diesem Turnier in früheren Austragungen (`tourney_res`, `tourney_n`;
+  Matches derselben Austragung, also weniger als 20 Tage zurück, zählen nicht), Indoor-Bilanz (`indoor_res`) und die
+  Bilanz unter der heutigen Bedingung (`cond_res`).
+
+Turniere ordnet `matchup.tourney_key` über den Namen zu, nicht über die `tourney_id`: 'Cincinnati Masters' und
+'ATP Cincinnati' werden zu `cincinnati`. Der Schlüssel entsteht allein aus der Zeile; `build._tourney_lookup` braucht
+alle Zeilen vorab und wäre ein Blick nach vorn. Grenze: 'Canada Masters' (Sackmann) und 'ATP Montreal' (Kalshi)
+bekommen verschiedene Schlüssel. Leakage-Tests in `tests/test_matchup.py`.
+
+Live (`src/predict.py`) sind die Matchup-Gruppen seit der Kombination M2 (#68) verfügbar: `_build_history` gibt an
+`features.update` Hände, Turnier, `tourney_ioc`, `court`, die Stat-Spalten und `elo2_prob_a` vor dem Match weiter, und
+`_gbdt_proba` setzt die Austragung aus `tourney_for` (siehe „Live-Pfad der Kombination M2“). Live-Wert und
+Tabellenwert vergleicht `test_live_row_like_gbdt_table_same_edition` über `MatchPredictor`.
 
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe
@@ -241,7 +399,7 @@ Was sich geändert hat:
   erste Modell samt gebinnter Daten vor dem Refit frei.
 - `prepare_matches(df, columns=MODEL_COLUMNS)` (Backtest, Runner, Live-Training) kopiert nur die Rohspalten, die
   Features und Backtest-Ausgabe lesen, und lässt Rohquoten und Elo-Zwischenspalten am Ende fallen (101 → 57 Spalten).
-  Wer weitere Rohspalten braucht (z.B. Aufschlag-Statistiken für #47), ergänzt `predictors.MODEL_COLUMNS`.
+  Wer weitere Rohspalten braucht, ergänzt `predictors.MODEL_COLUMNS` (die Aufschlag-Statistiken für #47 stehen dort).
 - `walk_forward` kopiert `matches` nicht mehr (flache Kopie).
 - Backtest-CLI und Runner laden je Tour über `backtest.load_prepared` (laden, beim Runner maskieren, `prepare_matches`)
   und rechnen mit `run_prepared` bzw. `run_tour_prepared`. Der Rohframe lebt nur in `load_prepared` und ist vor dem

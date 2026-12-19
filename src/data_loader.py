@@ -77,16 +77,17 @@ def refresh_matches(max_age_hours=24):
             print(f"Warning: Update fehlgeschlagen ({e}), nutze vorhandene Daten.")
 
 
-def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None):
+def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None, path=None):
     """
     Gemeinsamer Datensatz aus data/matches.csv (Sackmann + tennis-data + ESPN, siehe src/update_data.py).
     Ist er älter als max_age_hours oder fehlt, wird er vorher aktualisiert.
     tour: 'atp' oder 'wta' filtert, None = beide.
+    path: andere Datei gleichen Formats (lange Historie, update_data.history_paths, #53); wird nie aktualisiert.
     """
-    if refresh:
+    if refresh and path is None:
         refresh_matches(max_age_hours)
 
-    df = pd.read_csv(MATCHES_PATH, low_memory=False,
+    df = pd.read_csv(path or MATCHES_PATH, low_memory=False,
                      dtype={'tourney_date': str, 'match_date': str, 'winner_dob': str, 'loser_dob': str})
     year = df['tourney_date'].str[:4].astype(int)
     if first_year is not None:

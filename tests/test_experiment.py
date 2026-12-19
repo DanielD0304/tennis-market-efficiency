@@ -2,6 +2,8 @@
 Tests für den Experiment-Runner (#37): Varianten-Namen, Annahmeregel, Holdout-Sperre, Log und Doku-Tabelle,
 Score-Maske, Cache der Feature-Tabelle und unverändertes Standard-gbdt. Synthetische Daten.
 """
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -30,8 +32,9 @@ def test_parse_variant_and_params():
     assert parse_variant('elo2') is None
     assert parse_variant('gbdt:seed=1:num_leaves=31:objective=xentropy') == (
         (), {'seed': 1, 'num_leaves': 31, 'objective': 'xentropy'})
+    assert parse_variant('gbdt.form.serve:num_leaves=31') == (('serve', 'form'), {'num_leaves': 31})
     with pytest.raises(ValueError, match='Feature-Gruppe'):
-        parse_variant('gbdt.serve')  # Gruppen kommen mit #47
+        parse_variant('gbdt.nope')
     with pytest.raises(ValueError):
         parse_variant('gbdt:seed')
 
@@ -53,6 +56,56 @@ def test_make_predictors_variants():
     assert base.shared is seed1.shared is leaves.shared
     with pytest.raises(ValueError):
         make_predictors(['gbdt.nope'])
+
+
+def test_default_groups_per_tour():
+    """Standard-gbdt je Tour mit DEFAULT_GROUPS, Gruppen im Namen kommen dazu, 'plain' lässt die Standardgruppen weg."""
+    from src.feature_groups import DEFAULT_GROUPS, group_columns, live_groups
+    from src.models.gbdt import FEATURES, parse_variant, variant_groups
+
+    assert DEFAULT_GROUPS == {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elox', 'activity')}
+    assert live_groups() == ('serve', 'elox', 'activity', 'context', 'speed')
+    assert variant_groups('gbdt', 'atp') == ('activity', 'context', 'speed')
+    assert variant_groups('gbdt', 'wta') == ('serve', 'elox', 'activity')
+    assert variant_groups('gbdt.form:seed=1', 'wta') == ('serve', 'form', 'elox', 'activity')
+    assert variant_groups('gbdt.elox', 'wta') == variant_groups('gbdt', 'wta')
+    assert variant_groups('gbdt.elox', 'atp') == ('elox', 'activity', 'context', 'speed')
+    assert variant_groups('gbdt.plain', 'wta') == ()
+    assert variant_groups('gbdt.plain.serve', 'atp') == ('serve',)
+    assert variant_groups('gbdt', None) == ()  # ohne Tour keine Standardgruppen
+    assert parse_variant('gbdt.plain.serve:seed=1') == (('serve',), {'seed': 1})
+    with pytest.raises(ValueError):
+        variant_groups('gbdt', 'itf')
+
+    preds = make_predictors(['gbdt', 'gbdt.form', 'gbdt.plain'], tour='wta')
+    base, form, plain = [p for p in preds if p.name.startswith('gbdt')]
+    assert base.features == FEATURES + group_columns(('serve', 'elox', 'activity'))
+    assert form.groups == ('serve', 'form', 'elox', 'activity') and plain.features == FEATURES
+    # Eine Tabelle für alle mit allen Gruppen; die Gruppen stehen im Cache-Schlüssel (SharedTable.get)
+    assert base.shared is plain.shared and base.shared.groups == ('serve', 'form', 'elox', 'activity')
+
+
+def test_tour_of():
+    from src.evaluation.predictors import tour_of
+
+    assert tour_of(pd.DataFrame({'tour': ['wta', 'wta']})) == 'wta'
+    assert tour_of(pd.DataFrame({'x': [1]})) is None
+    with pytest.raises(ValueError, match='mehreren Touren'):
+        tour_of(pd.DataFrame({'tour': ['atp', 'wta']}))
+
+
+def test_backtest_gbdt_uses_tour_groups(small_matches, monkeypatch):
+    """run_prepared nimmt die Tour aus den Matches: 'gbdt' ist dort das Standardmodell mit den Gruppen der Tour."""
+    from src.feature_groups import default_groups, group_columns
+    from src.models.gbdt import FEATURES
+
+    monkeypatch.setattr(backtest, 'walk_forward', lambda *a, **k: None)  # nur die Modelle, kein Lauf
+    _, names, preds = backtest.run_prepared(small_matches, ['gbdt', 'gbdt.plain'], 2020, 2020,
+                                            log=lambda *a: None, with_predictors=True)
+    gbdt = {p.name: p for p in preds}
+    tour = small_matches['tour'].iloc[0]
+    assert gbdt['gbdt'].features == FEATURES + group_columns(default_groups(tour))
+    assert gbdt['gbdt.plain'].features == FEATURES
 
 
 # ------------------------------------------------------------------ Annahmeregel
@@ -165,6 +218,71 @@ def test_mask_scores():
     assert raw['score'].notna().all()                          # Eingabe unverändert
 
 
+def test_mask_stats():
+    """Stat-Maske (#47, Punkt 5): Stats der Level ab Fensterbeginn weg, gleiche Matches wie die Score-Maske."""
+    from src.feature_groups import STAT_COLUMNS
+    raw = synthetic_matches(years=(2020, 2021), per_month=20, n_players=20)
+    raw['level'] = np.where(np.arange(len(raw)) % 2, 'itf', 'challenger')
+    for c in STAT_COLUMNS:
+        raw[c] = '7'  # aus der CSV kommen die Stats teils als Text
+    assert experiment.mask_stats(raw, {}, 2021) is raw
+    out = experiment.mask_stats(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    year = raw['tourney_date'].str[:4].astype(int)
+    played = raw['score'] != 'W/O'
+    itf, ch = (raw['level'] == 'itf') & played, (raw['level'] == 'challenger') & played
+    assert out.loc[itf & (year == 2021), STAT_COLUMNS].isna().all().all()
+    assert (out.loc[year == 2020, STAT_COLUMNS] == 7.0).all().all()   # Historie bleibt
+    assert out['score'].equals(raw['score'])                          # Scores bleiben
+    scores = experiment.mask_scores(raw, {'itf': 1.0, 'challenger': 0.5}, 2021)
+    assert out['w_ace'].isna().equals(scores['score'].isna() & played)  # dieselben Matches wie die Score-Maske
+    assert 0.3 < out.loc[ch & (year == 2021), 'w_ace'].isna().mean() < 0.7
+    both = experiment.apply_masks(raw, {'itf': 1.0}, {'itf': 1.0}, 2021)
+    assert both.loc[itf & (year == 2021), 'score'].isna().all() and both.loc[itf & (year == 2021), 'w_ace'].isna().all()
+    assert (raw[STAT_COLUMNS] == '7').all().all()                     # Eingabe unverändert
+
+
+def test_stat_mask_args_and_cache_key():
+    args = experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--mask-stats', 'itf,challenger=0.37'])
+    assert args.stat_mask == {'itf': 1.0, 'challenger': 0.37} and args.mask == {}
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--mask-stats', 'itf=0'])
+    path = os.path.abspath(__file__)
+    plain = experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path)
+    assert 'stat_mask' not in plain                                   # alte Cache-Schlüssel bleiben gültig
+    assert experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path, stat_mask={}) == plain
+    masked = experiment.table_cache_key('atp', 2015, 2024, {}, matches_path=path, stat_mask={'itf': 1.0})
+    assert masked != plain and masked['stat_mask'] == [('itf', 1.0)]
+
+
+def test_log_basis_column(tmp_path):
+    """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
+    assert experiment.LOG_COLUMNS[-1] == 'basis'
+    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed'
+    assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity'
+    assert experiment.basis_label(None) == experiment.BASIS_PLAIN
+    log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
+    old_cols = experiment.LOG_COLUMNS[:-1]
+    log.write_text(','.join(old_cols) + '\n' + ','.join(['2026-12-18', 'abc', '47', 'atp', 'gbdt.serve']
+                                                       + [''] * (len(old_cols) - 5)) + '\n', encoding='utf-8')
+    experiment.append_log([{'datum': '2026-12-19', 'commit': 'def', 'issue': 47, 'tour': 'atp',
+                            'variante': 'gbdt.form', 'basis': experiment.basis_label('wta')}], log)
+    csv = pd.read_csv(log, dtype=str, keep_default_na=False)
+    assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
+    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox + activity']
+    start, end = experiment.LOG_MARKERS
+    doc.write_text(f"{start}\n{end}\n", encoding='utf-8')
+    experiment.update_doc(log, doc)
+    text = doc.read_text(encoding='utf-8')
+    assert 'Basis gbdt ohne Gruppen' in text and 'Basis gbdt + serve + elox + activity' in text
+
+
+def test_repo_log_has_basis():
+    """Alle Zeilen im Repo-Log nennen ihre Basis; bis zur Übernahme (#47) ist es gbdt ohne Gruppen."""
+    log = pd.read_csv(experiment.LOG_PATH, dtype=str, keep_default_na=False)
+    assert list(log.columns) == experiment.LOG_COLUMNS
+    assert (log['basis'] != '').all()
+
+
 # ------------------------------------------------------------------ gbdt im Lauf
 
 @pytest.fixture(scope='module')
@@ -223,6 +341,32 @@ def test_run_tour_cache_and_probe(small_matches, tmp_path, monkeypatch):
     assert preds['p_gbdt:seed=1'].notna().mean() > 0.95
 
 
+def test_run_tour_other_base(tmp_path, monkeypatch):
+    """--base: Die Varianten werden gegen ein anderes Modell gemessen, 'gbdt' darf dann selbst Variante sein."""
+    import src.models.gbdt as gbdt
+
+    raw = synthetic_matches(years=(2018, 2019, 2020), per_month=40, n_players=30)
+    monkeypatch.setattr(experiment, 'make_predictors', lambda *a, **k: _shrink(make_predictors(*a, **k)))
+    monkeypatch.setattr(gbdt.SharedTable, '__init__', _with_root(gbdt.SharedTable.__init__, tmp_path))
+    preds, table, _ = experiment.run_tour(raw, ['gbdt', 'gbdt.plain'], (2020, 2020), refit='year', n_boot=50,
+                                          log=lambda *a: None, base='gbdt.plain')
+    assert set(table['model']) == {'gbdt'}
+    assert 'll_gbdt.plain' in table.columns
+    assert preds['p_gbdt.plain'].notna().mean() > 0.95
+
+
+def test_parse_args_base():
+    args = experiment.parse_args(['--variants', 'gbdt,gbdt.plain.elox', '--issue', '47', '--base', 'gbdt.plain'])
+    assert args.base == 'gbdt.plain' and args.variant_list == ['gbdt', 'gbdt.plain.elox']
+    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN
+    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox'
+    assert experiment.basis_label('atp', 'gbdt.plain:num_leaves=31') == f"{experiment.BASIS_PLAIN} (num_leaves=31)"
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--base', 'gbdt.plain'])
+    with pytest.raises(SystemExit):
+        experiment.parse_args(['--variants', 'gbdt', '--issue', '47', '--base', 'gbdt.plain', '--params', 'max_bin=63'])
+
+
 def _with_root(init, root):
     def wrapped(self, *a, **k):
         k.setdefault('cache_root', str(root))
@@ -239,3 +383,51 @@ def test_compare_to_base_columns(small_matches):
     assert row['ci_low'] <= row['mean_diff'] <= row['ci_high']
     assert row['quarters_better'].endswith('/4')
     assert 'main, scharfer Preis' in set(table['scope'])
+
+
+def test_table_code_covers_feature_modules():
+    """Jede Moduldatei, die die Feature-Bausteine auf Modulebene importieren, gehört in den Cache-Schlüssel (#48).
+    Sonst lädt ein Experiment nach einer Code-Änderung dort still eine alte Feature-Tabelle."""
+    import ast
+    import os
+
+    from src import cache
+
+    src_dir = cache.SRC_DIR
+    covered = {os.path.normpath(name) for name in experiment.TABLE_CODE}
+    missing = set()
+    todo, seen = ['feature_groups.py', 'features.py'], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        tree = ast.parse(open(os.path.join(src_dir, name), encoding='utf-8').read())
+        base = os.path.dirname(name)
+        for node in tree.body:                                   # nur Modulebene
+            if not isinstance(node, ast.ImportFrom) or not node.level or not node.module:
+                continue
+            pkg = base
+            for _ in range(node.level - 1):
+                pkg = os.path.dirname(pkg)
+            target = os.path.normpath(os.path.join(pkg, *node.module.split('.')) + '.py')
+            if not os.path.exists(os.path.join(src_dir, target)):
+                continue
+            if target not in covered:
+                missing.add(target)
+            elif target in ('activity.py', 'feature_groups.py', 'features.py'):
+                todo.append(target)
+    assert not missing, f"in experiment.TABLE_CODE fehlen: {sorted(missing)}"
+
+
+def test_run_tour_base_with_recipe(tmp_path, monkeypatch):
+    """--base mit eigenem Datenstand (#53): die Basis bekommt ihren Rezept-Frame wie eine Variante."""
+    import src.models.gbdt as gbdt
+
+    raw = synthetic_matches(years=(2017, 2018, 2019, 2020), per_month=30, n_players=30)
+    monkeypatch.setattr(experiment, 'make_predictors', lambda *a, **k: _shrink(make_predictors(*a, **k)))
+    monkeypatch.setattr(gbdt.SharedTable, '__init__', _with_root(gbdt.SharedTable.__init__, tmp_path))
+    preds, table, _ = experiment.run_tour(raw, ['gbdt'], (2020, 2020), refit='year', n_boot=50, data_start=2018,
+                                          log=lambda *a: None, base='gbdt:history=2017')
+    assert set(table['model']) == {'gbdt'}
+    assert preds['p_gbdt:history=2017'].notna().mean() > 0.95

@@ -27,6 +27,16 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
    sollen.
 2. **Variante bauen**, ohne das Standardmodell zu ändern: `gbdt.<gruppe>` für Zusatz-Features
    (`src/feature_groups.py`, die Gruppen kommen mit #47), `gbdt:<key>=<wert>` für Einstellungen.
+
+**Bedeutungswechsel seit #47 (18.12.2026).** Die Basis `gbdt` ist das Standardmodell der Tour mit den Gruppen aus
+`feature_groups.DEFAULT_GROUPS` (seit der Kombination M2 vom 19.12.2026: ATP `activity` + `context` + `speed`, WTA
+`serve` + `elox` + `activity`, `ROADMAP.md`). Gruppen im Variantennamen kommen dazu: `gbdt.form` ist heute auf ATP
+`activity` + `context` + `speed` + `form`, auf WTA `serve` + `elox` + `activity` + `form`. Die Basis `gbdt` im Runner
+hat **nicht** die Vorgeschichte ab 2005 (`DEFAULT_HISTORY`), die das Live-Modell hat (offen in #123). Wer gegen das
+Live-Modell messen will, setzt `--base gbdt:history=2005` und hängt `:history=2005` an die Varianten.
+`gbdt.plain` ist das Modell vor #47, `gbdt.plain.serve` das frühere `gbdt.serve`. Die Log-Zeilen bis einschließlich
+18.12.2026 sind gegen `gbdt` ohne Gruppen gemessen; welche Basis eine Zeile hat, steht in der Spalte `basis` der
+Log-CSV (in der Tabelle unten als „Basis …“ in der Spalte „Fenster, Refit“).
 3. **Vorlauf** mit jährlichem Refit (`--gbdt-refit year`), um grobe Fehler billig zu finden.
 4. **Messung** mit quartalsweisem Refit auf dem Dev-Fenster, beide Touren, Variante gegen Basis auf derselben
    Stichprobe (gepaarter Block-Bootstrap über Turnier × Woche, seit #85).
@@ -36,10 +46,11 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
 ### Befehl (#37)
 
 ```bash
-python -m src.evaluation.experiment --variants gbdt.serve,gbdt.serve.form --issue 47            # Messung, beide Touren
-python -m src.evaluation.experiment --tour atp --variants gbdt.serve --issue 47 --gbdt-refit year  # Vorlauf
+python -m src.evaluation.experiment --variants gbdt.form,gbdt.plain --issue 47                   # Messung, beide Touren
+python -m src.evaluation.experiment --tour atp --variants gbdt.form --issue 47 --gbdt-refit year  # Vorlauf
 python -m src.evaluation.experiment --variants gbdt:num_leaves=31 --params max_bin=63 --issue 52  # Einstellungen
 python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,challenger=0.35 --issue 42
+python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47
 ```
 
 - Rechnet je Tour einen Walk-forward über das Dev-Fenster mit `market`, `gbdt` und den Varianten, druckt die Tabelle
@@ -54,11 +65,16 @@ python -m src.evaluation.experiment --variants gbdt.form --mask-scores itf,chall
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
   `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
   `--params key=value` gilt für alle Varianten, nie für die Basis.
+- `--base <modell>` misst gegen ein anderes Modell als das Standardmodell, etwa `--base gbdt.plain --variants
+  gbdt,gbdt.plain.elox`; `gbdt` darf dann selbst Variante sein, die Spalte `basis` im Log nennt die Basis.
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
 - `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
 - `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).
+  `--mask-stats` macht dasselbe mit den Aufschlag-Stats (`w_`/`l_`-Spalten, #47) und trifft bei gleichem Anteil
+  dieselben Matches. Beides dient Punkt 5 der Annahmeregel: Fehlt ein Eingang live zum Teil, wird die Gruppe mit
+  diesem Anteil maskiert gemessen.
 - Die Feature-Tabelle liegt im Cache (`data/cache/gbdt_table.pkl`, Schlüssel: Stempel von `data/matches.csv`, Hash des
-  Codes, der sie baut, Tour, Jahre, Gruppen, Maske). Ein zweites Experiment auf demselben Stand baut sie nicht neu.
+  Codes, der sie baut, Tour, Jahre, Gruppen, Masken). Ein zweites Experiment auf demselben Stand baut sie nicht neu.
   Die Daten werden nur mit `--refresh` aktualisiert.
 - Fenster und Rauschgrenze stehen als `DEV`, `HOLDOUT` und `NOISE_LL` nur in `src/evaluation/experiment.py`.
 
@@ -155,5 +171,54 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 <!-- experiment-log:start -->
 | Datum | Issue | Commit | Tour | Variante | Fenster, Refit | n (Haupttour) | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung | CPU |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
+| 11.12.2026 | #37 | b283256 | ATP | `gbdt:seed=1` | dev 2021–2024, quarter, Probelauf: nur anderer Seed, Basis gbdt ohne Gruppen | 16.977 | −0,0001 | −0,0001 | −0,0001 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 362 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.serve` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0001 | −0,0014 | −0,0023 | [−0,0024, −0,0004] | 13/16 | Vorlauf: verworfen (3: itf signifikant schlechter (+0.0010)) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.form` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0008 | +0,0002 | −0,0001 | [−0,0006, +0,0011] | 6/16 | Vorlauf: verworfen (1: Haupttour +0.0002, KI [-0.0006, +0.0011]; 2: Quartale besser 6/16; 4: +0.0002 liegt nicht über der Rauschgrenze 0.0005) | 224 min |
+| 18.12.2026 | #47 | 41d2fb9 | ATP | `gbdt.elox` | dev 2021–2024, year, Vorlauf nach Port auf main, Basis gbdt ohne Gruppen | 16.977 | −0,0035 | −0,0013 | −0,0016 | [−0,0025, −0,0002] | 13/16 | Vorlauf: angenommen, wenn live verfügbar (Punkt 5) | 224 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.serve` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0003 | −0,0017 | −0,0023 | [−0,0027, −0,0008] | 11/16 | verworfen (3: itf signifikant schlechter (+0.0007)) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.form` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0009 | −0,0002 | −0,0006 | [−0,0011, +0,0008] | 8/16 | verworfen (1: Haupttour -0.0002, KI [-0.0011, +0.0008]; 2: Quartale besser 8/16; 4: -0.0002 liegt nicht über der Rauschgrenze 0.0005) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0035 | −0,0018 | −0,0019 | [−0,0029, −0,0006] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | ATP | `gbdt.serve.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.977 | −0,0033 | −0,0024 | −0,0028 | [−0,0039, −0,0011] | 13/16 | angenommen, wenn live verfügbar (Punkt 5) | 1165 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.serve` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0001 | −0,0020 | −0,0024 | [−0,0032, −0,0008] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.form` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0042 | −0,0011 | −0,0022 | [−0,0029, +0,0005] | 9/16 | verworfen (1: Haupttour -0.0011, KI [-0.0029, +0.0005]; 2: Quartale besser 9/16) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0081 | −0,0026 | −0,0043 | [−0,0042, −0,0011] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.serve.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0080 | −0,0031 | −0,0052 | [−0,0049, −0,0015] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 19.12.2026 | #47 | 7b6491d | ATP | `gbdt.plain` | dev 2021–2024, quarter, Punkt 5: Masken wie live (DETAILS.md, Bekannte Lücken); Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14, Basis gbdt + serve + elox | 16.977 | −0,0010 | +0,0012 | +0,0019 | [−0,0003, +0,0028] | 5/16 | verworfen (1: Haupttour +0.0012, KI [-0.0003, +0.0028]; 2: Quartale besser 5/16; 4: +0.0012 liegt nicht über der Rauschgrenze 0.0005) | 451 min |
+| 19.12.2026 | #47 | 7b6491d | WTA | `gbdt.plain` | dev 2021–2024, quarter, Punkt 5: Masken wie live (DETAILS.md, Bekannte Lücken); Maske itf=1,main=0.42; Stat-Maske itf=1,main=0.42, Basis gbdt + serve + elox | 16.123 | −0,0003 | +0,0025 | +0,0046 | [+0,0006, +0,0046] | 6/16 | verworfen (1: Haupttour +0.0025, KI [+0.0006, +0.0046]; 2: Quartale besser 6/16; 4: +0.0025 liegt nicht über der Rauschgrenze 0.0005) | 545 min |
+| 19.12.2026 | #48 | 5be83b5 | ATP | `gbdt.activity` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.977 | −0,0015 | −0,0005 | −0,0004 | [−0,0018, +0,0007] | 11/16 | verworfen (1: Haupttour -0.0005, KI [-0.0018, +0.0007]) | 836 min |
+| 19.12.2026 | #48 | 5be83b5 | ATP | `gbdt.elox` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.977 | −0,0035 | −0,0018 | −0,0019 | [−0,0029, −0,0006] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 836 min |
+| 19.12.2026 | #48 | 5be83b5 | ATP | `gbdt.elox.activity` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.977 | −0,0048 | −0,0022 | −0,0020 | [−0,0037, −0,0007] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 836 min |
+| 19.12.2026 | #48 | 5be83b5 | WTA | `gbdt.activity` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.123 | −0,0017 | −0,0027 | −0,0032 | [−0,0043, −0,0012] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1097 min |
+| 19.12.2026 | #48 | 5be83b5 | WTA | `gbdt.elox` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.123 | −0,0081 | −0,0026 | −0,0043 | [−0,0042, −0,0011] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1097 min |
+| 19.12.2026 | #48 | 5be83b5 | WTA | `gbdt.elox.activity` | dev 2021–2024, quarter, elox als Referenz aus #47 mitgerechnet, Basis gbdt ohne Gruppen | 16.123 | −0,0093 | −0,0044 | −0,0067 | [−0,0065, −0,0025] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1097 min |
+| 19.12.2026 | #48 | d91f914 | ATP | `gbdt.activity` | dev 2021–2024, quarter, activity auf serve + elox, Basis gbdt + serve + elox | 16.977 | −0,0016 | −0,0013 | −0,0012 | [−0,0023, −0,0004] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 668 min |
+| 19.12.2026 | #48 | d91f914 | WTA | `gbdt.activity` | dev 2021–2024, quarter, activity auf serve + elox, Basis gbdt + serve + elox | 16.123 | −0,0013 | −0,0017 | −0,0017 | [−0,0028, −0,0004] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 749 min |
+| 19.12.2026 | #51 | b7e335c | ATP | `gbdt.context` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0005 | −0,0009 | −0,0007 | [−0,0017, −0,0001] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 452 min |
+| 19.12.2026 | #51 | b7e335c | WTA | `gbdt.context` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0003 | +0,0000 | −0,0006 | [−0,0008, +0,0008] | 8/16 | verworfen (1: Haupttour +0.0000, KI [-0.0008, +0.0008]; 2: Quartale besser 8/16; 4: +0.0000 liegt nicht über der Rauschgrenze 0.0005) | 550 min |
+| 19.12.2026 | #54 | b3fd10a | ATP | `gbdt.speed` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0002 | −0,0006 | −0,0009 | [−0,0011, −0,0001] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1147 min |
+| 19.12.2026 | #54 | b3fd10a | ATP | `gbdt.lefty` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0005 | −0,0004 | −0,0004 | [−0,0008, −0,0000] | 12/16 | verworfen (4: -0.0004 liegt nicht über der Rauschgrenze 0.0005) | 1147 min |
+| 19.12.2026 | #54 | b3fd10a | ATP | `gbdt.venue` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0003 | −0,0004 | −0,0003 | [−0,0010, +0,0002] | 10/16 | verworfen (1: Haupttour -0.0004, KI [-0.0010, +0.0002]; 2: Quartale besser 10/16; 4: -0.0004 liegt nicht über der Rauschgrenze 0.0005) | 1147 min |
+| 19.12.2026 | #54 | b3fd10a | ATP | `gbdt.matchup` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0008 | −0,0008 | −0,0008 | [−0,0015, −0,0002] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1147 min |
+| 19.12.2026 | #53 | 0313b51 | ATP | `gbdt:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0014 | −0,0011 | −0,0005 | [−0,0023, +0,0001] | 13/16 | verworfen (1: Haupttour -0.0011, KI [-0.0023, +0.0001]) | 891 min |
+| 19.12.2026 | #53 | 0313b51 | ATP | `gbdt:elo2=alle2015` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0001 | +0,0010 | +0,0010 | [+0,0002, +0,0018] | 4/16 | verworfen (1: Haupttour +0.0010, KI [+0.0002, +0.0018]; 2: Quartale besser 4/16; 4: +0.0010 liegt nicht über der Rauschgrenze 0.0005) | 891 min |
+| 19.12.2026 | #53 | 0313b51 | ATP | `gbdt:history=2005:elo2=h2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0009 | +0,0006 | +0,0008 | [−0,0006, +0,0017] | 5/16 | verworfen (1: Haupttour +0.0006, KI [-0.0006, +0.0017]; 2: Quartale besser 5/16; 4: +0.0006 liegt nicht über der Rauschgrenze 0.0005) | 891 min |
+| 19.12.2026 | #53 | 0313b51 | WTA | `gbdt:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0019 | −0,0030 | −0,0034 | [−0,0045, −0,0014] | 14/16 | angenommen, wenn live verfügbar (Punkt 5) | 1132 min |
+| 19.12.2026 | #53 | 0313b51 | WTA | `gbdt:elo2=alle2015` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0009 | −0,0009 | −0,0005 | [−0,0018, −0,0000] | 10/16 | verworfen (2: Quartale besser 10/16) | 1132 min |
+| 19.12.2026 | #53 | 0313b51 | WTA | `gbdt:history=2005:elo2=h2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0019 | −0,0022 | −0,0024 | [−0,0038, −0,0007] | 11/16 | angenommen, wenn live verfügbar (Punkt 5) | 1132 min |
+| 19.12.2026 | #47 | ec05ab0 | ATP | `gbdt.plain.elox` | dev 2021–2024, quarter, Punkt 5: Masken wie live (DETAILS.md, Bekannte Lücken); Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14, Basis gbdt ohne Gruppen | 16.977 | +0,0012 | +0,0005 | +0,0001 | [−0,0009, +0,0019] | 8/16 | verworfen (1: Haupttour +0.0005, KI [-0.0009, +0.0019]; 2: Quartale besser 8/16; 3: itf signifikant schlechter (+0.0019); 4: +0.0005 liegt nicht über der Rauschgrenze 0.0005) | 383 min |
+| 19.12.2026 | #68 | 52fbe68 | WTA | `gbdt.activity:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0035 | −0,0047 | −0,0053 | [−0,0066, −0,0028] | 15/16 | angenommen, wenn live verfügbar (Punkt 5) | 553 min |
+| 19.12.2026 | #68 | 52fbe68 | WTA | `gbdt.activity.lefty:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox + activity (history=2005) | 16.123 | −0,0005 | −0,0001 | +0,0002 | [−0,0007, +0,0005] | 9/16 | verworfen (1: Haupttour -0.0001, KI [-0.0007, +0.0005]; 2: Quartale besser 9/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 1187 min |
+| 19.12.2026 | #68 | 52fbe68 | WTA | `gbdt.activity.venue:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox + activity (history=2005) | 16.123 | −0,0001 | +0,0004 | +0,0010 | [−0,0002, +0,0010] | 3/16 | verworfen (1: Haupttour +0.0004, KI [-0.0002, +0.0010]; 2: Quartale besser 3/16; 4: +0.0004 liegt nicht über der Rauschgrenze 0.0005) | 1187 min |
+| 19.12.2026 | #68 | 52fbe68 | WTA | `gbdt.activity.lefty.venue:history=2005` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox + activity (history=2005) | 16.123 | −0,0006 | +0,0001 | +0,0006 | [−0,0006, +0,0008] | 7/16 | verworfen (1: Haupttour +0.0001, KI [-0.0007, +0.0008]; 2: Quartale besser 7/16; 4: +0.0001 liegt nicht über der Rauschgrenze 0.0005) | 1187 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0015 | −0,0004 | −0,0003 | [−0,0016, +0,0009] | 10/16 | verworfen (1: Haupttour -0.0004, KI [-0.0017, +0.0009]; 2: Quartale besser 10/16; 4: -0.0004 liegt nicht über der Rauschgrenze 0.0005) | 764 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.context` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | +0,0000 | +0,0005 | +0,0004 | [−0,0004, +0,0014] | 5/16 | verworfen (1: Haupttour +0.0005, KI [-0.0004, +0.0014]; 2: Quartale besser 5/16; 4: +0.0005 liegt nicht über der Rauschgrenze 0.0005) | 764 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.speed` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0000 | −0,0004 | −0,0009 | [−0,0013, +0,0003] | 8/16 | verworfen (1: Haupttour -0.0004, KI [-0.0013, +0.0003]; 2: Quartale besser 8/16; 4: -0.0004 liegt nicht über der Rauschgrenze 0.0005) | 764 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt:history=2005` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0014 | −0,0010 | −0,0001 | [−0,0023, +0,0002] | 10/16 | verworfen (1: Haupttour -0.0010, KI [-0.0023, +0.0002]; 2: Quartale besser 10/16) | 764 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.speed` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0016 | −0,0006 | −0,0008 | [−0,0023, +0,0009] | 9/16 | verworfen (1: Haupttour -0.0006, KI [-0.0023, +0.0009]; 2: Quartale besser 9/16) | 927 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.matchup` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0024 | −0,0009 | −0,0009 | [−0,0026, +0,0007] | 9/16 | verworfen (1: Haupttour -0.0009, KI [-0.0026, +0.0007]; 2: Quartale besser 9/16) | 927 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.speed:history=2005` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt ohne Gruppen | 16.977 | −0,0037 | −0,0032 | −0,0024 | [−0,0051, −0,0014] | 13/16 | angenommen, wenn live verfügbar (Punkt 5) | 927 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.speed.lefty` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt + activity + context + speed | 16.977 | −0,0006 | −0,0001 | −0,0001 | [−0,0006, +0,0004] | 9/16 | verworfen (1: Haupttour -0.0001, KI [-0.0006, +0.0004]; 2: Quartale besser 9/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 985 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.speed.venue` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt + activity + context + speed | 16.977 | −0,0001 | −0,0001 | +0,0001 | [−0,0007, +0,0005] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0007, +0.0005]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0005) | 985 min |
+| 19.12.2026 | #68 | 8faa62f | ATP | `gbdt.activity.context.matchup` | dev 2021–2024, quarter, Maske itf=1,challenger=0.37; Stat-Maske itf=1,challenger=0.37,main=0.14; Kaggle (4 Kerne), Basis gbdt + activity + context + speed | 16.977 | −0,0008 | −0,0003 | −0,0000 | [−0,0009, +0,0003] | 8/16 | verworfen (1: Haupttour -0.0003, KI [-0.0009, +0.0003]; 2: Quartale besser 8/16; 4: -0.0003 liegt nicht über der Rauschgrenze 0.0005) | 985 min |
+| 19.12.2026 | #68 | f09c901 | WTA | `gbdt.activity:history=2005` | dev 2021–2024, quarter, Maske itf=1,main=0.42; Stat-Maske itf=1,main=0.42; Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.123 | −0,0033 | −0,0043 | −0,0047 | [−0,0059, −0,0026] | 15/16 | angenommen, wenn live verfügbar (Punkt 5) | 627 min |
 <!-- experiment-log:end -->
