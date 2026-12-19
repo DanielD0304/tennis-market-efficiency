@@ -48,9 +48,10 @@ ELO2_SETS = {
 }
 
 # Grid für die Neuabstimmung: TUNE_GRID aus elo.py, c nach unten erweitert (die heutigen Werte c = 100/125 lagen
-# außerhalb des Grids), RET-Gewicht und Grand-Slam-Bonus fest auf 1,0 (machten laut elo.py fast nichts aus)
+# außerhalb des Grids) und nach oben bis 500 (im ersten Lauf vom 19.12.2026 lag das Optimum bei drei von vier Sätzen
+# auf dem Rand c = 250), RET-Gewicht und Grand-Slam-Bonus fest auf 1,0 (machten laut elo.py fast nichts aus)
 TUNE_GRID = {
-    'c': (75.0, 100.0, 125.0, 150.0, 200.0, 250.0),
+    'c': (75.0, 100.0, 125.0, 150.0, 200.0, 250.0, 300.0, 400.0, 500.0),
     's': (0.2, 0.3, 0.4, 0.5),
     'ret_weight': (1.0,),
     'slam_k': (1.0,),
