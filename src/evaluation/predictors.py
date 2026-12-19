@@ -16,7 +16,7 @@ import pandas as pd
 from ..chronology import chronological, match_dates
 from ..data_loader import records
 from ..elo import ELO2_COLUMNS, compute_elo_ratings, elo2_features
-from ..feature_groups import STAT_COLUMNS
+from ..feature_groups import RAW_COLUMNS
 
 # Quoten-Spalten im Sieger/Verlierer-Format (tennis-data) -> Kürzel in A/B-Sicht
 BOOKS = {'b365': ('B365W', 'B365L'), 'ps': ('PSW', 'PSL'), 'avg': ('AvgW', 'AvgL'), 'max': ('MaxW', 'MaxL'),
@@ -37,7 +37,7 @@ PREPARE_COLUMNS = tuple(dict.fromkeys(MATCH_ID_COLUMNS + (
 # ergänzt sie hier.
 MODEL_COLUMNS = ('tour', 'level', 'tourney_name', 'surface', 'court', 'tourney_level', 'round', 'best_of', 'score',
                  'minutes', 'status', 'tourney_ioc', 'source', 'winner_ioc', 'winner_hand', 'winner_dob', 'loser_ioc',
-                 'loser_hand', 'loser_dob') + tuple(STAT_COLUMNS)
+                 'loser_hand', 'loser_dob') + tuple(RAW_COLUMNS)
 # Zwischenspalten, die in der A/B-Sicht schon stecken (Elo, Elo2, Rang, Rohquoten); die Spalten für die Reihenfolge
 # (chronology.py) bleiben, weil prepare_matches zum Schluss danach sortiert
 _INTERMEDIATE = ('winner_elo', 'loser_elo', 'winner_elo_after', 'loser_elo_after', 'winner_rank', 'loser_rank') \
