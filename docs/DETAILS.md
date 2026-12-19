@@ -121,10 +121,13 @@ gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute h
 `DEFAULT_HISTORY` (vor 2015 aus `data/matches_from2005.csv`, `history.load_long`) und trainiert auf den Matches ab
 `config.data_years_start`, wie die Variante `gbdt:history=2005` im Runner. `MatchPredictor` baut seinen Stand ab
 demselben Jahr und lehnt ein Modell mit anderer Vorgeschichte ab (`GBDTModel.history`). Für `context` und `speed`
-sucht `predict()` zum Turniernamen die letzte Austragung in den Daten (sonst das laufende Turnier der Spieler); ist sie
-höchstens 10 Tage alt, zählt der Turnierverlauf, sonst gilt sie als neue Austragung mit Kategorie und Land der alten.
+bestimmt `predict()` die Austragung (`tourney_for`): Läuft eine mit diesem Namen für beide Spieler noch (kein Finale,
+höchstens 10 Tage alt, keiner hat dort verloren), zählt ihr Turnierverlauf; sonst die laufende Austragung der Spieler,
+auch bei abweichendem Namen (Sponsornamen); sonst eine neue Austragung mit Kategorie und Land der letzten mit diesem
+Namen (ein angegebenes `level` gilt immer, bei gleichnamigen Turnieren verschiedener Level wählt es die Austragung).
 Die Runde kommt vom Aufrufer (`rnd`, z.B. aus dem Spielplan) oder aus dem letzten Sieg der Spieler in der Austragung;
-in der ersten Runde ohne Angabe bleibt sie leer (in den Daten fehlt sie bei 31 % der Matches ab 2025 ebenfalls).
+in der ersten Runde, nach Q2 und nach RR ohne Angabe bleibt sie leer (in den Daten fehlt sie bei 31 % der Matches ab
+2025 ebenfalls). Der elo2-Live-Stand bleibt beim gemessenen Stand ab `config.data_years_start`.
 W/O-Zeilen gehen live wie im Training nur in `activity` ein. Paritätstests: `test_live_row_like_gbdt_table` und
 `test_live_row_like_gbdt_table_same_edition`. Offen: Der Runner misst `gbdt` weiter ohne die Historie ab 2005; das
 Standardmodell im Runner ist `--base gbdt:history=2005`.

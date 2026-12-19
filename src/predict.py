@@ -90,11 +90,11 @@ STATE = ('h2h', 'players', '_index', 'matches', 'ranks', 'elo', 'tour', 'meta', 
          'last_match_date', '_surface_rows', 'editions', '_edition_of')
 STATE_SOURCES = ('predict.py', 'elo.py', 'features.py', 'feature_groups.py', 'chronology.py', 'data_loader.py',
                  'names.py', 'score.py', 'evaluation/predictors.py', 'sources/build.py', 'sources/common.py',
-                 'activity.py', 'context.py', 'matchup.py', 'history.py')
-# Nächste Runde nach einem Sieg (Turnierverlauf live, wenn der Aufrufer die Runde nicht kennt); nach der letzten
-# Qualifikationsrunde ist die erste Hauptfeld-Runde offen, dann bleibt die Runde leer wie bei Quellen ohne Runde
-NEXT_ROUND = {'R128': 'R64', 'R64': 'R32', 'R32': 'R16', 'R16': 'QF', 'QF': 'SF', 'SF': 'F', 'Q1': 'Q2', 'Q2': 'Q3',
-              'RR': 'RR'}
+                 'activity.py', 'context.py', 'matchup.py', 'history.py', 'update_data.py')
+# Nächste Runde nach einem Sieg (Turnierverlauf live, wenn der Aufrufer die Runde nicht kennt). Nach Q2 (bei 250/500
+# und WTA meist die letzte Qualifikationsrunde), Q3 und RR (danach RR oder SF) ist die Runde offen, dann bleibt sie leer
+# wie bei Quellen ohne Runde
+NEXT_ROUND = {'R128': 'R64', 'R64': 'R32', 'R32': 'R16', 'R16': 'QF', 'QF': 'SF', 'SF': 'F', 'Q1': 'Q2'}
 
 
 @dataclass
@@ -129,7 +129,7 @@ class MatchPredictor:
         self.history = None
         if matches is None:
             self._load_state(use_cache)
-            self.history = live_history()
+            self.history = live_history() if self.model_name == 'gbdt' else None
         else:
             self._build_history(matches)
 
@@ -174,17 +174,23 @@ class MatchPredictor:
         name = f"predictor_{self.model_name}"
         from .history import load_long
         from .update_data import FIRST_YEAR, history_paths
-        first = live_history()
-        long_path = history_paths(first)[0] if first < FIRST_YEAR else None
+        # gbdt: Vorgeschichte wie das Live-Modell (DEFAULT_HISTORY); elo2 bleibt beim gemessenen Stand ab data_years_start
+        first = live_history() if self.model_name == 'gbdt' else self.config.data_years_start
+        long_path = history_paths(first)[0] if self.model_name == 'gbdt' and first < FIRST_YEAR else None
         key = {'matches': cache.file_stamp(dl.MATCHES_PATH), 'first_year': first,
                'long': cache.file_stamp(long_path) if long_path and os.path.exists(long_path) else None,
-               'code': cache.code_hash(STATE_SOURCES), 'versions': (sys.version, pd.__version__)}
+               'split': FIRST_YEAR, 'code': cache.code_hash(STATE_SOURCES), 'versions': (sys.version, pd.__version__)}
         state = cache.load(name, key) if use_cache else None
         if state is not None:
             self._restore(state)
             print(f"Predictor ({self.model_name}): Stand bis {self.last_match_date:%Y-%m-%d} aus dem Cache")
             return
-        self._build_history(load_long(first, None, None, refresh=False))
+        if long_path is None:
+            df = dl.load_matches(first_year=first, refresh=False)
+        else:
+            # je Tour wie im Training (models.gbdt.main): load_long gleicht die Namen der langen Historie je Tour ab
+            df = pd.concat([load_long(first, None, t, refresh=False) for t in ('atp', 'wta')], ignore_index=True)
+        self._build_history(df)
         if use_cache:
             cache.save(name, key, {k: getattr(self, k) for k in STATE})
 
@@ -239,7 +245,7 @@ class MatchPredictor:
         self.meta = {}  # Name -> {'dob', 'hand', 'ioc'} (neuester Stand)
         self.elo2 = Elo2()  # Stand nach dem letzten Match, für predict_proba
         self.editions = {}     # (Tour, tourney_id) -> Angaben der Austragung und letztes Matchdatum
-        self._edition_of = {}  # (Tour, tourney_key(Name)) -> (Tour, tourney_id) der letzten Austragung
+        self._edition_of = {}  # (Tour, tourney_key(Name)) -> {Level: (Tour, tourney_id) der letzten Austragung}
         # Ein Stand für alle Touren mit den Gruppen aller Touren; jedes Modell liest seine Spalten (siehe _init_gbdt)
         self.features = FeatureBuilder(live_groups()) if self.model_name == 'gbdt' else None
         extra = self.features.extra if self.features is not None else None
@@ -284,12 +290,13 @@ class MatchPredictor:
             level = _text(row.get('level')) or 'main'
             if tid:
                 name = _text(row.get('tourney_name'))
+                done = self.editions.get((tour, tid), {}).get('final', False)
                 self.editions[(tour, tid)] = {
                     'tourney_id': tid, 'tourney_name': name, 'tourney_level': _text(row.get('tourney_level')),
                     'level': level, 'tourney_ioc': _text(row.get('tourney_ioc')), 'court': _text(row.get('court')),
-                    'last': row['played_on'].date()}
+                    'last': row['played_on'].date(), 'final': done or _text(row.get('round')).upper() == 'F'}
                 if tourney_key(name):
-                    self._edition_of[(tour, tourney_key(name))] = (tour, tid)
+                    self._edition_of.setdefault((tour, tourney_key(name)), {})[level] = (tour, tid)
             for name, side in ((winner, 'winner'), (loser, 'loser')):
                 self.tour[name] = tour
                 meta = {k: _text(row.get(f'{side}_{k}')) for k in ('dob', 'hand', 'ioc')}
@@ -405,43 +412,64 @@ class MatchPredictor:
     def _elo2_prob(self, pA, pB, surface, best_of=3):
         return self.elo2.prob(self.tour.get(pA, 'atp'), pA, pB, surface, best_of)
 
+    def _last_in(self, player, edition):
+        """Letztes Match des Spielers in der Austragung (Tour, tourney_id), None ohne Match dort."""
+        tid = edition[1]
+        return next((m for m in reversed(self.matches.get(player, [])) if m.get('tourney_id') == tid), None)
+
+    def _running(self, edition, players, day):
+        """
+        Läuft die Austragung für diese Spieler noch? Kein Finale in den Daten, letztes Match höchstens
+        CURRENT_TOURNEY_DAYS zurück, und keiner der beiden hat dort schon verloren. Sonst ist das nächste Match eine
+        neue Austragung (wöchentliche ITF-/Challenger-Turniere mit gleichem Namen, das Turnier der Vorwoche).
+        """
+        ed = self.editions.get(edition)
+        if ed is None or ed['final'] or not 0 <= (day - ed['last']).days <= CURRENT_TOURNEY_DAYS:
+            return False
+        return all(m is None or m['won'] for m in (self._last_in(p, edition) for p in players))
+
     def tourney_for(self, tournament=None, players=(), match_date=None, rnd=None, level=None):
         """
         Turnier-Angaben für context und speed (#51, #54): dict mit tourney_id, tourney_name, tourney_level, level,
-        tourney_ioc und round. Austragung: die letzte mit diesem Namen in den Daten, ohne Namen das laufende Turnier
-        der Spieler (wie surface_for). Liegt sie höchstens CURRENT_TOURNEY_DAYS zurück, ist es dieselbe (gleiche
-        tourney_id, der Turnierverlauf zählt), sonst eine neue mit Kategorie und Land der alten. rnd: Runde, wenn der
-        Aufrufer sie kennt, sonst die nach dem letzten Sieg der Spieler in dieser Austragung (NEXT_ROUND) oder leer.
-        level: 'main', 'challenger' oder 'itf', falls die Daten das Turnier nicht kennen.
+        tourney_ioc und round, so wie prepare_matches sie für dieses Match hätte.
+
+        Austragung: Läuft eine Austragung mit diesem Namen für beide Spieler noch (_running), ist es diese (gleiche
+        tourney_id, der Turnierverlauf zählt). Sonst die laufende Austragung der Spieler (ihr letztes Match war dort ein
+        Sieg vor dem Finale), auch wenn der Name nicht passt (Sponsornamen). Sonst eine neue Austragung mit Namen,
+        Kategorie und Land der letzten mit diesem Namen (bei mehreren Levels mit gleichem Namen die des angegebenen
+        Levels, sonst die jüngste). rnd: Runde, wenn der Aufrufer sie kennt, sonst die nach dem letzten Sieg der Spieler
+        in der laufenden Austragung (NEXT_ROUND) oder leer. level: 'main', 'challenger' oder 'itf'; ein angegebenes
+        Level gilt immer.
         """
         day = pd.Timestamp(match_date or date.today()).date()
         tours = {self.tour.get(p) for p in players if p in self.tour} or {'atp'}
         tour = next(iter(tours)) if len(tours) == 1 else self.tour.get(players[0], 'atp')
-        found = None
-        if tournament:
-            found = self._edition_of.get((tour, tourney_key(tournament)))
-        else:
-            recent = [self.matches[p][-1] for p in players if self.matches.get(p)]
-            recent = [m for m in recent if m.get('tourney_id') and 0 <= (day - m['date']).days <= CURRENT_TOURNEY_DAYS]
-            if recent:
-                found = (tour, max(recent, key=lambda m: m['date'])['tourney_id'])
-        ed = self.editions.get(found) if found else None
-        current = ed is not None and 0 <= (day - ed['last']).days <= CURRENT_TOURNEY_DAYS
+        by_level = self._edition_of.get((tour, tourney_key(tournament)), {}) if tournament else {}
+        named = [by_level[level]] if level in by_level else \
+            sorted(by_level.values(), key=lambda e: self.editions[e]['last'], reverse=True)
+        running = next((e for e in named if self._running(e, players, day)), None)
+        if running is None:
+            # laufende Austragung der Spieler: letztes Match ein Sieg vor dem Finale, höchstens CURRENT_TOURNEY_DAYS her
+            own = [self.matches[p][-1] for p in players if self.matches.get(p)]
+            own = sorted(((tour, m['tourney_id']) for m in own if m.get('tourney_id') and m['won']
+                          and m['round'].upper() != 'F' and 0 <= (day - m['date']).days <= CURRENT_TOURNEY_DAYS),
+                         key=lambda e: self.editions[e]['last'], reverse=True)
+            running = next((e for e in own if self._running(e, players, day)
+                            and (level is None or self.editions[e]['level'] == level)), None)
+        ed = self.editions[running] if running else (self.editions[named[0]] if named else None)
         name = ed['tourney_name'] if ed else _text(tournament)
-        info = {'tourney_id': ed['tourney_id'] if current else (f"live:{name}" if name else ''),
+        lvl = level or (ed['level'] if ed else 'main')
+        same = ed is not None and ed['level'] == lvl
+        info = {'tourney_id': ed['tourney_id'] if running else (f"live:{name}" if name else ''),
                 'tourney_name': name,
-                'tourney_level': ed['tourney_level'] if ed else '',
-                'level': ed['level'] if ed else (level or 'main'),
+                'tourney_level': ed['tourney_level'] if same else '',
+                'level': lvl,
                 'tourney_ioc': ed['tourney_ioc'] if ed and ed['tourney_ioc'] else
                 (tourney_country(tournament) if tournament else ''),
                 'round': _text(rnd).upper()}
-        if not info['round'] and current:
-            nxt = set()
-            for p in players:
-                last = next((m for m in reversed(self.matches.get(p, [])) if m.get('tourney_id') == ed['tourney_id']),
-                            None)
-                if last is not None and last['won'] and last['round'].upper() in NEXT_ROUND:
-                    nxt.add(NEXT_ROUND[last['round'].upper()])
+        if not info['round'] and running:
+            nxt = {NEXT_ROUND.get(m['round'].upper(), '') for m in (self._last_in(p, running) for p in players)
+                   if m is not None}
             info['round'] = nxt.pop() if len(nxt) == 1 else ''
         return info
 

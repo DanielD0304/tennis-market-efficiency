@@ -496,6 +496,95 @@ def test_live_row_like_gbdt_table_same_edition(group_gbdt_dir, monkeypatch, tour
     assert not diff, {c: (ref[c], live[c]) for c in diff}
 
 
+def _tm_row(tour, w, l, day, **kw):
+    mw, ml = _player_meta(w), _player_meta(l)
+    return {'tour': tour, 'tourney_date': day, 'match_date': day, 'surface': 'Clay', 'best_of': 3,
+            'status': 'completed', 'score': '6-4 6-4', 'level': 'main', 'tourney_level': 'A', 'tourney_ioc': 'TUN',
+            'winner_name': w, 'loser_name': l, 'winner_rank': mw['rank'], 'loser_rank': ml['rank'],
+            **{f'winner_{k}': mw[k] for k in ('hand', 'dob', 'ioc')},
+            **{f'loser_{k}': ml[k] for k in ('hand', 'dob', 'ioc')}, **kw}
+
+
+def _edition_predictor(rows):
+    history = group_matches(tours=('atp',))
+    return MatchPredictor(matches=pd.concat([history, pd.DataFrame(rows)], ignore_index=True), model='elo2'), history
+
+
+def _days(history, n):
+    start = pd.to_datetime(history['match_date']).max() + pd.Timedelta(days=9)
+    return [(start + pd.Timedelta(days=i)).strftime('%Y%m%d') for i in range(n)]
+
+
+def test_tourney_for_weekly_edition_is_new():
+    """
+    Review #68: Ein wöchentliches Turnier mit gleichem Namen (M15 Monastir) ist in der Folgewoche eine neue
+    Austragung, auch wenn die alte keine 10 Tage zurückliegt: Finale gespielt, oder ein Spieler hat dort verloren.
+    """
+    a, b, x = (TOUR_PLAYERS['atp'][i] for i in (1, 2, 3))
+    history = group_matches(tours=('atp',))
+    d = _days(history, 6)
+    week1 = dict(tourney_name='M15 Monastir', tourney_id='m15-w1', level='itf', tourney_level='15')
+    rows = [_tm_row('atp', a, x, d[0], round='SF', **week1), _tm_row('atp', a, b, d[1], round='F', **week1)]
+    pred, _ = _edition_predictor(rows)
+    info = pred.tourney_for('M15 Monastir', (a, b), pd.Timestamp(d[4]))
+    assert info['tourney_id'] == 'live:M15 Monastir' and info['round'] == '' and info['level'] == 'itf'
+    assert pred.tourney_for(None, (a, b), pd.Timestamp(d[4]))['tourney_id'] == ''  # Finale vorbei: kein laufendes
+
+    # ohne Finale: B hat im Halbfinale verloren, also läuft die Austragung für A gegen B nicht mehr
+    rows = [_tm_row('atp', a, x, d[0], round='QF', **week1), _tm_row('atp', x, b, d[1], round='SF', **week1)]
+    pred, _ = _edition_predictor(rows)
+    assert pred.tourney_for('M15 Monastir', (a, b), pd.Timestamp(d[3]))['tourney_id'] == 'live:M15 Monastir'
+
+
+def test_tourney_for_round_and_fallbacks():
+    """Review #68: nach Q2 keine erfundene Q3, Sponsorname fällt auf die laufende Austragung zurück, Level gilt."""
+    a, b, x, y = (TOUR_PLAYERS['atp'][i] for i in (1, 2, 3, 4))
+    history = group_matches(tours=('atp',))
+    d = _days(history, 4)
+    vienna = dict(tourney_name='Vienna', tourney_id='tml-vienna', tourney_ioc='AUT')
+    rows = [_tm_row('atp', a, x, d[0], round='Q2', **vienna), _tm_row('atp', b, y, d[0], round='R32', **vienna)]
+    pred, _ = _edition_predictor(rows)
+    # A kommt aus der Q2, B aus der R32: die Runde ist offen (nicht Q3)
+    assert pred.tourney_for('Vienna', (a, b), pd.Timestamp(d[1]))['round'] == ''
+    # Sponsorname, den die Daten nicht kennen: die laufende Austragung der Spieler
+    info = pred.tourney_for('Erste Bank Open', (a, b), pd.Timestamp(d[1]), rnd='R16')
+    assert info['tourney_id'] == 'tml-vienna' and info['tourney_ioc'] == 'AUT' and info['round'] == 'R16'
+
+    # Lyon: ATP 250 im Mai, Challenger im Juni, gleicher Schlüssel; das angegebene Level gilt
+    lyon = [_tm_row('atp', x, y, d[0], round='F', tourney_name='Lyon Open', tourney_id='lyon-250'),
+            _tm_row('atp', y, x, d[2], round='F', tourney_name='Lyon Challenger', tourney_id='lyon-ch', level='challenger',
+                    tourney_level='C')]
+    pred, _ = _edition_predictor(lyon)
+    late = pd.Timestamp(d[2]) + pd.Timedelta(days=300)
+    main = pred.tourney_for('Lyon Open', (a, b), late, level='main')
+    assert main['level'] == 'main' and main['tourney_level'] == 'A' and main['tourney_name'] == 'Lyon Open'
+    assert pred.tourney_for('Lyon Open', (a, b), late)['level'] == 'challenger'  # ohne Level: die jüngste
+    unknown = pred.tourney_for('Nowhere Open', (a, b), late, level='itf')
+    assert unknown['level'] == 'itf' and unknown['tourney_level'] == '' and unknown['tourney_id'] == 'live:Nowhere Open'
+
+
+def test_load_state_long_history_per_tour(matches_csv, monkeypatch):
+    """Review #68: Die lange Historie wird je Tour geladen (Namensabgleich je Tour wie im Training), elo2 ohne sie."""
+    from src import data_loader
+    from src import history as hist
+    from src import update_data
+
+    calls = []
+
+    def load_long(first, last, tour, **kwargs):
+        calls.append((first, tour))
+        return data_loader.load_matches(first_year=first, refresh=False, tour=tour)
+    # FIRST_YEAR nach dem ersten Datenjahr: die Historie ab TEST_HISTORY gilt als lange Historie
+    monkeypatch.setattr(update_data, 'FIRST_YEAR', TEST_HISTORY + 1)
+    monkeypatch.setattr(hist, 'load_long', load_long)
+    monkeypatch.setattr(MatchPredictor, '_init_gbdt', lambda self, folder: None)
+    MatchPredictor(model='gbdt', use_cache=False)
+    assert calls == [(TEST_HISTORY, 'atp'), (TEST_HISTORY, 'wta')]
+    calls.clear()
+    MatchPredictor(model='elo2', use_cache=False)
+    assert calls == []
+
+
 def test_live_rejects_model_with_other_history(matches_csv, live_gbdt_dir, monkeypatch):
     """Ein Live-Modell mit anderer Vorgeschichte als der Live-Stand (DEFAULT_HISTORY, #68) wird abgelehnt."""
     from src.models.gbdt import GBDTModel
