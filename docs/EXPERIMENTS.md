@@ -178,4 +178,5 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 | 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.form` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0042 | −0,0011 | −0,0022 | [−0,0029, +0,0005] | 9/16 | verworfen (1: Haupttour -0.0011, KI [-0.0029, +0.0005]; 2: Quartale besser 9/16) | 1378 min |
 | 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0081 | −0,0026 | −0,0043 | [−0,0042, −0,0011] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
 | 18.12.2026 | #47 | 8c16068 | WTA | `gbdt.serve.elox` | dev 2021–2024, quarter, Basis gbdt ohne Gruppen | 16.123 | −0,0080 | −0,0031 | −0,0052 | [−0,0049, −0,0015] | 12/16 | angenommen, wenn live verfügbar (Punkt 5) | 1378 min |
+| 19.12.2026 | #50 | b8a6e5e | ATP | `gbdt.cold` | dev 2021–2024, quarter, Kaggle (4 Kerne), Basis gbdt + serve + elox | 16.977 | −0,0001 | −0,0004 | −0,0005 | [−0,0009, +0,0000] | 10/16 | verworfen (1: Haupttour -0.0004, KI [-0.0009, +0.0000]; 2: Quartale besser 10/16; 4: -0.0004 liegt nicht über der Rauschgrenze 0.0005) | 437 min |
 <!-- experiment-log:end -->
