@@ -105,10 +105,11 @@ nur Matches vor dem vorhergesagten Match, `tests/test_features.py` prüft das.
 | Tour | Gruppen | Grund (Experiment-Log, 18.12.2026, Dev 2021–2024, Quartals-Refit, Block-Bootstrap) |
 |---|---|---|
 | ATP | `activity`, `context`, `speed`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | Gegen das Modell ohne Gruppen, mit Live-Masken (Kaggle, #68): `gbdt.activity.context.speed:history=2005` Haupttour −0,0032, KI [−0,0051, −0,0014], 13/16, Challenger −0,0041, ITF −0,0037 (beide signifikant besser). Ohne Historie (−0,0006) und jede Gruppe einzeln (activity −0,0004, context +0,0005, speed −0,0004, history=2005 −0,0010) verworfen; `matchup` statt `speed` und `lefty`/`venue` obendrauf verworfen. Davor (19.12.2026): Rückfall auf das Modell ohne Gruppen, weil `serve` + `elox` maskiert nicht besteht (ROADMAP 18.12.2026 (c)) |
-| WTA | `serve`, `elox`, `activity`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | `serve` + `elox` erfüllt Punkt 1 bis 5 (Maskenlauf 19.12.2026: Haupttour −0,0025, KI [−0,0046, −0,0006]). Darauf `gbdt.activity:history=2005` (#68, Kaggle, ohne Masken): Haupttour −0,0047, KI [−0,0066, −0,0028], 15/16, ITF −0,0034; der Maskenlauf für Punkt 5 läuft. `lefty`/`venue` obendrauf verworfen |
+| WTA | `serve`, `elox`, `activity`, Vorgeschichte ab 2005 (seit 19.12.2026, Kombination M2) | `serve` + `elox` erfüllt Punkt 1 bis 5 (Maskenlauf 19.12.2026: Haupttour −0,0025, KI [−0,0046, −0,0006]). Darauf `gbdt.activity:history=2005` (#68, Kaggle, ohne Masken): Haupttour −0,0047, KI [−0,0066, −0,0028], 15/16, ITF −0,0034; maskiert wie live (Kaggle, 19.12.2026, Punkt 5): Haupttour −0,0043, KI [−0,0059, −0,0026], 15/16, scharfer Preis −0,0047 (0,5948 gegen Markt 0,5861). `lefty`/`venue` obendrauf verworfen |
 
-Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 ist **nicht** geprüft (siehe
-„Bekannte Lücken“ unten). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
+Im Log steht bei allen drei „angenommen, wenn live verfügbar (Punkt 5)“: Punkt 5 war beim Eintrag nicht
+geprüft (siehe „Bekannte Lücken“ unten); der Maskenlauf vom 19.12.2026 hat ATP auf das Modell ohne Gruppen
+zurückgesetzt, die heutigen Standardmodelle bestehen ihn (Tabelle oben). Für ATP gilt die geschriebene Annahmeregel: `serve.elox` erfüllt Punkt 1 bis 4 und wird übernommen. Eine nach der
 Messung vorgeschlagene Zusatzregel („Kombinationen nur aus Gruppen, die einzeln bestehen“) hat Daniel abgelehnt
 (`ROADMAP.md`, Entscheidungen, 18.12.2026). Die Zahlen stehen im
 Experiment-Log (`docs/experiments/log.csv`,
@@ -147,7 +148,8 @@ alle Stats und Scores haben. Prüfen lässt sich das ohne Live-Daten mit den Mas
 und `--mask-stats` (#47) entfernen ab Fensterbeginn Scores bzw. Stats je Level mit dem fehlenden Anteil, etwa
 `python -m src.evaluation.experiment --tour wta --variants gbdt.plain,gbdt.plain.elox --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --issue 47`
 (Anteile aus der Tabelle, `gbdt` ist dann das Standardmodell mit den maskierten Gruppen). Bis diese Messung im Log
-steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026).
+steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026). Die
+Maskenläufe stehen seit 19.12.2026 im Log, für die Standardmodelle aus der Tabelle oben jeweils bestanden.
 
 Wer liest `DEFAULT_GROUPS`:
 
@@ -343,7 +345,8 @@ Turnier (davon Qualifikation, beides ohne W/O) und Ergebnis minus Elo2-Erwartung
 WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, `winner_entry`,
 `winner_rank_points`, `draw_size`; die reicht erst #46 durch, bis dahin ist die Gruppe leer (NaN bzw. 0).
 Turnier-Zuordnung über `tourney_id`: Live-Zeilen müssen dieselbe Kennung tragen wie die Matchdaten, sonst zählen die
-Matches im laufenden Turnier nicht (offen für Punkt 5 der Annahmeregel).
+Matches im laufenden Turnier nicht. Live sucht `MatchPredictor.tourney_for` die Austragung samt `tourney_id` (siehe
+„Live-Pfad der Kombination M2“).
 
 **Matchup-Gruppen** (`src/matchup.py`, #54, noch nicht gemessen): drei Teilgruppen, einzeln wählbar, `matchup` steht
 für alle drei (`gbdt.matchup`).
@@ -366,12 +369,10 @@ Turniere ordnet `matchup.tourney_key` über den Namen zu, nicht über die `tourn
 alle Zeilen vorab und wäre ein Blick nach vorn. Grenze: 'Canada Masters' (Sackmann) und 'ATP Montreal' (Kalshi)
 bekommen verschiedene Schlüssel. Leakage-Tests in `tests/test_matchup.py`.
 
-Live (`src/predict.py`) sind die Matchup-Gruppen derzeit **nicht verfügbar** (Annahmeregel Punkt 5): `_build_history`
-baut `FeatureBuilder()` ohne Gruppen und übergibt an `features.update` nur Tour, Spieler, Ergebnis, Datum, Untergrund,
-Spielstand, Status und Minuten. Für eine Annahme müsste (1) das Update-Dict Hände, Turniername, `tourney_ioc`, `court`,
-die Stat-Spalten und `elo2_prob_a` vor dem Match bekommen (`ROW_COLUMNS` erweitern, `elo2_prob_a` vor
-`elo2.observe`), (2) `_gbdt_proba` `tourney_name` und `court` setzen und (3) ein Test über `MatchPredictor` (nicht nur
-`FeatureBuilder.row`) Live-Wert und Tabellenwert vergleichen.
+Live (`src/predict.py`) sind die Matchup-Gruppen seit der Kombination M2 (#68) verfügbar: `_build_history` gibt an
+`features.update` Hände, Turnier, `tourney_ioc`, `court`, die Stat-Spalten und `elo2_prob_a` vor dem Match weiter, und
+`_gbdt_proba` setzt die Austragung aus `tourney_for` (siehe „Live-Pfad der Kombination M2“). Live-Wert und
+Tabellenwert vergleicht `test_live_row_like_gbdt_table_same_edition` über `MatchPredictor`.
 
 **Speicher des Walk-forward** (#80): Ein ATP-Walk-forward 2025–2026 mit jährlichem Refit brauchte bis zu 6,5 GB
 privaten Speicher und lagerte neben Browser und Claude-App aus. Seit #80 sind es 2,5 GB (gemessen mit `memprofile`, siehe

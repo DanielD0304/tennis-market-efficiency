@@ -112,7 +112,7 @@ def group_columns(groups):
 # Kombination M2 (#68, Kaggle, Dev 2021–2024, Quartals-Refit, ATP mit Live-Masken wie oben): Gegen diese Basis
 # angenommen sind ATP activity + context + speed mit Historie ab 2005 (Haupttour -0,0032 [-0,0051, -0,0014], 13/16;
 # die Gruppen ohne Historie und jede Gruppe einzeln verworfen) und WTA serve + elox + activity mit Historie ab 2005
-# (-0,0047 [-0,0066, -0,0028], 15/16). lefty und venue obendrauf auf beiden Touren verworfen.
+# (-0,0047 [-0,0066, -0,0028], 15/16; maskiert wie live -0,0043 [-0,0059, -0,0026], 15/16). lefty und venue obendrauf auf beiden Touren verworfen.
 # Eine Änderung hier ist eine Modelländerung: messen nach docs/EXPERIMENTS.md und das Live-Modell neu trainieren.
 DEFAULT_GROUPS = {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elox', 'activity')}
 # Erstes Jahr der Vorgeschichte des Standard-gbdt je Tour (Rezept history=<jahr>, src/history.py, #53): Ratings und
