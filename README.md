@@ -91,7 +91,7 @@ The calendar uses Berlin time. **Upcoming** shows scheduled singles in the next 
 a date. Stars and pre-match forecasts are saved in the current browser.
 
 - Fixtures and recent scores come from Kalshi's public events and live data endpoints.
-  The page checks every two minutes while visible. Listings and scores can be incomplete.
+  The page checks on opening and when you click Refresh. Listings and scores can be incomplete.
 - The archive reads the most recently modified of `data/matches.csv` and
   `data/matches_from2005.csv`. Refresh it separately with the project's data pipeline.
   The dashboard never refreshes that file. Some dates are tournament start dates.

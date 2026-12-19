@@ -458,7 +458,9 @@ function reports() {
     <div class="panel report"><h2>Elo2 · Last 365 days</h2>
     <p>Historical replay, recalculated in match order with up to two years of warm-up data. Accuracy counts higher-probability winners. Ties, retirements and walkovers are excluded.</p>
     <div class="scroll"><table><thead><tr><th>Group</th><th>Matches</th><th>Accuracy</th><th>Log loss</th></tr></thead><tbody>${breakdown}</tbody></table></div></div>
-    <div class="panel report"><h2>Model vs. market</h2><p>${paired.length.toLocaleString('en-US')} matches with both forecasts. Pinnacle or Betfair prices are adjusted to remove the margin. Lower log loss is better.</p>
+    <div class="panel report"><h2>Model vs. market · Elo2 replay</h2>
+    <p>This dashboard replay includes all levels. The research benchmark uses a separate walk-forward test on main-tour matches with sharp market prices.</p>
+    <p>${paired.length.toLocaleString('en-US')} matches with both forecasts. Pinnacle or Betfair prices are adjusted to remove the margin. Lower log loss is better.</p>
     <div class="split">Elo2 log loss <b>${loss(paired)}</b></div><div class="split">Market log loss <b>${loss(paired, true)}</b></div></div>`;
   const row = (label, value) => `<div class="split"><span>${label}</span><b>${esc(value)}</b></div>`;
   $('health').innerHTML =
@@ -486,11 +488,11 @@ async function json(url) {
   if (!response.ok) throw Error(response.status);
   return response.json();
 }
-async function load(initial = false) {
+async function load() {
   if ($('refresh').disabled) return;
   $('refresh').disabled = true;
   const [results, schedule] = await Promise.allSettled([
-    initial || historyError ? json('/api/history/') : null,
+    json('/api/history/'),
     json('/api/schedule/'),
   ]);
   if (results.value) {
@@ -529,19 +531,17 @@ async function load(initial = false) {
   all = upcoming.concat(finished);
   $('notice').textContent = [feedError, historyError].filter(Boolean).join(' ');
   ready = true;
-  if (initial && !$('query').value && $('date').value === today && !feed.some((r) => r.date === today))
+  if (!$('query').value && $('date').value === today && !feed.some((r) => r.date === today))
     $('date').value = '';
   focusDay();
   chart();
   reports();
   $('refresh').disabled = false;
 }
-$('refresh').onclick = () => load(true);
-focusDay();
-load(true);
-setInterval(() => {
-  if (document.hidden) return;
+$('refresh').onclick = () => {
   const now = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
   if (now !== today) location.reload();
   else load();
-}, 120000);
+};
+focusDay();
+load();

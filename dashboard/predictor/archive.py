@@ -45,9 +45,17 @@ def _load(path, stamp, today):
     # Keep two warm-up years outside the visible year. Limit memory even on the extended CSV.
     start = (today - timedelta(days=1095)).strftime('%Y%m%d')
     parts = []
-    for part in pd.read_csv(path, dtype=str, keep_default_na=False, usecols=COLUMNS, chunksize=80000):
-        part['match_date'] = part.match_date.where(part.match_date != '', part.tourney_date)
-        parts.append(part[part.match_date.between(start, today.strftime('%Y%m%d'))].copy())
+    try:
+        with pd.read_csv(path, dtype=str, keep_default_na=False, usecols=COLUMNS, chunksize=80000) as reader:
+            for part in reader:
+                part['match_date'] = part.match_date.where(part.match_date != '', part.tourney_date)
+                selected = part[part.match_date.between(start, today.strftime('%Y%m%d'))]
+                if not selected.empty:
+                    parts.append(selected.copy())
+    except pd.errors.EmptyDataError:
+        return replay([], today, path.name)
+    if not parts:
+        return replay([], today, path.name)
     frame = chronological(pd.concat(parts))
     return replay(frame.itertuples(index=False), today, path.name)
 

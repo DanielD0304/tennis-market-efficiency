@@ -58,8 +58,8 @@ python manage.py runserver
 ```
 Unter http://127.0.0.1:8000/ zeigt **CourtIQ** Einzel mit Startzeiten in Berliner Zeit.
 **Upcoming** zeigt anstehende Matches, **Finished** die letzten 365 Tage. Spielplan und aktuelle
-Ergebnisse kommen von Kalshi, soweit dort erfasst. Der sichtbare Tab fragt alle zwei Minuten
-nach Änderungen. Favoriten und vor Spielbeginn angezeigte Prognosen bleiben im Browser.
+Ergebnisse kommen von Kalshi, soweit dort erfasst. Die Seite fragt sie beim Öffnen und bei
+manueller Aktualisierung ab. Favoriten und vor Spielbeginn angezeigte Prognosen bleiben im Browser.
 
 Für **Performance** spielt CourtIQ die Matches chronologisch mit Elo2 nach, mit bis zu zwei
 Jahren Vorlauf. Das ist eine Rückrechnung, keine Messung gespeicherter Live-Prognosen. Das

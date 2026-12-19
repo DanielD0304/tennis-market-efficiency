@@ -85,13 +85,13 @@ def add_scores(rows):
 
 @lru_cache(maxsize=1)
 def schedule(minute):
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(fixtures, series, status) for status in ('open', 'settled') for series in SERIES]
         batches = [job.result() for job in jobs]
     rows = {r['id']: r for batch, ok in batches for r in batch}
     # Batch independently to avoid blocking today's fixtures on yesterday's score lookup.
     values = list(rows.values())
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(add_scores, [values[i:i+20] for i in range(0, len(values), 20)]))
     return list(rows.values()), sum(not ok for _, ok in batches)
 

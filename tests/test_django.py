@@ -234,3 +234,24 @@ def test_offline_schedule(client, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, 'REPO_ROOT', tmp_path)
     monkeypatch.setattr(center, 'schedule', lambda _: ([], 12))
     assert client.get('/api/schedule/').json() == {'matches': [], 'failed': 12}
+
+
+@pytest.mark.parametrize('content', ['empty', 'header', 'outside'])
+def test_empty_archive(tmp_path, monkeypatch, content):
+    import csv
+    from datetime import date
+    from predictor.archive import archive, COLUMNS
+
+    monkeypatch.setattr(settings, 'REPO_ROOT', tmp_path)
+    path = tmp_path / 'data' / 'matches.csv'
+    path.parent.mkdir()
+    with path.open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        if content != 'empty':
+            writer.writeheader()
+        if content == 'outside':
+            writer.writerow(dict(match_date='20180101', winner_name='A', loser_name='B'))
+
+    results, ratings, players, courts, source = archive(date(2026, 12, 20))
+    assert source == path.name
+    assert not results and not players and not courts and not ratings.overall
