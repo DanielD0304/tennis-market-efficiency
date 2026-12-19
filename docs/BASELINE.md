@@ -4,10 +4,15 @@ Stand der Modelle gegen den Markt, gemessen mit der aktuellen Pipeline. Zahlen i
 Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), Ziele in [`ROADMAP.md`](ROADMAP.md).
 
 **`gbdt` in dieser Datei ist das Modell vor #47** (ohne Feature-Gruppen). Seit dem 18.12.2026 nutzt `gbdt` je Tour
-Feature-Gruppen (ATP und WTA `serve` + `elox`, `feature_groups.DEFAULT_GROUPS`, Punkt 5 offen, siehe `ROADMAP.md`);
-das alte Modell heißt jetzt `gbdt.plain`. Wer die Zahlen unten nachrechnet, setzt in den Befehlen `gbdt.plain` statt
-`gbdt` und für den Stack `stack_elo2+gbdt.plain` statt `stack`. Eine neue Baseline mit dem Standardmodell nach #47
-steht aus.
+Feature-Gruppen (`feature_groups.DEFAULT_GROUPS`, seit der Kombination M2 vom 19.12.2026: ATP `activity` + `context` +
+`speed`, WTA `serve` + `elox` + `activity`, Punkt 5 geprüft, siehe `ROADMAP.md`); das alte Modell heißt jetzt
+`gbdt.plain`. Wer die Zahlen unten nachrechnet, setzt in den Befehlen `gbdt.plain` statt `gbdt` und für den Stack
+`stack_elo2+gbdt.plain` statt `stack`. Eine neue Baseline mit dem Standardmodell steht aus.
+
+**Live-Modell und `--models gbdt` sind nicht dasselbe.** Das Live-Modell hat zusätzlich die Vorgeschichte ab 2005
+(`feature_groups.DEFAULT_HISTORY`). Backtest und Runner messen `gbdt` ohne sie (offen in #123). Den Gap des
+Live-Modells misst der Runner mit der Variante `gbdt:history=2005`, etwa
+`python -m src.evaluation.experiment --tour atp --variants gbdt:history=2005 --issue <n>`.
 
 ## Stand
 

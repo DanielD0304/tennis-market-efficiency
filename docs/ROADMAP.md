@@ -45,7 +45,7 @@ Gap stehen in [`BASELINE.md`](BASELINE.md#diagnose-vom-15112026).
 | Pausen | nach 14 bis 30 Tagen Pause ist der Gap deutlich größer | #48 |
 | Frühe Runden und Grand Slams | R128 schlechter als der Schnitt | #51 |
 | Kalibrierung ist kein Hebel | Platt-Steigung von gbdt 0,95 bis 1,02 auf allen Leveln, Mittel mit elo2 bringt nichts (Experiment-Log) | |
-| gbdt nutzt keine Aufschlag- und Return-Werte | gemessen am 18.12.2026 (Experiment-Log): `elox` erfüllt auf beiden Touren Punkt 1 bis 4 der Annahmeregel, `serve` nur auf der WTA, `form` nirgends; `market` folgt mit #49. Übernahme vorläufig, Punkt 5 offen (siehe „Entscheidungen“, 18.12.2026) | #47 |
+| gbdt nutzt keine Aufschlag- und Return-Werte | gemessen am 18.12.2026 (Experiment-Log): `elox` erfüllt auf beiden Touren Punkt 1 bis 4 der Annahmeregel, `serve` nur auf der WTA, `form` nirgends; `market` folgt mit #49. Punkt 5 im Maskenlauf vom 19.12.2026: WTA `serve` + `elox` besteht, ATP nicht; seit der Kombination M2 ATP `activity` + `context` + `speed`, WTA `serve` + `elox` + `activity`, beide mit Vorgeschichte ab 2005 (siehe „Entscheidungen“, 18. und 19.12.2026) | #47 |
 | Paper-Trading v1 | 434 Modell-Wetten, CLV −4,9 %, erwarteter Edge +11 %, also NO-GO | #27 |
 | Betrieb | Paper-Loop und Nightly standen seit dem Repo-Umzug am 15.11., Skripte repariert (PR #78), seit 27.11. bewusst aus, seit #94 aus `main` entfernt (Tag `betting-frozen`), #35 liegt seit dem 11.12. in M4 | #35 |
 

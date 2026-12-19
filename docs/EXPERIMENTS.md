@@ -29,8 +29,11 @@ Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2
    (`src/feature_groups.py`, die Gruppen kommen mit #47), `gbdt:<key>=<wert>` für Einstellungen.
 
 **Bedeutungswechsel seit #47 (18.12.2026).** Die Basis `gbdt` ist das Standardmodell der Tour mit den Gruppen aus
-`feature_groups.DEFAULT_GROUPS` (ATP und WTA `serve` + `elox`, Punkt 5 offen, `ROADMAP.md`). Gruppen im Variantennamen
-kommen dazu: `gbdt.form` ist heute `serve` + `elox` + `form`, `gbdt.serve.elox` ist dasselbe Modell wie `gbdt`.
+`feature_groups.DEFAULT_GROUPS` (seit der Kombination M2 vom 19.12.2026: ATP `activity` + `context` + `speed`, WTA
+`serve` + `elox` + `activity`, `ROADMAP.md`). Gruppen im Variantennamen kommen dazu: `gbdt.form` ist heute auf ATP
+`activity` + `context` + `speed` + `form`, auf WTA `serve` + `elox` + `activity` + `form`. Die Basis `gbdt` im Runner
+hat **nicht** die Vorgeschichte ab 2005 (`DEFAULT_HISTORY`), die das Live-Modell hat (offen in #123). Wer gegen das
+Live-Modell messen will, setzt `--base gbdt:history=2005` und hängt `:history=2005` an die Varianten.
 `gbdt.plain` ist das Modell vor #47, `gbdt.plain.serve` das frühere `gbdt.serve`. Die Log-Zeilen bis einschließlich
 18.12.2026 sind gegen `gbdt` ohne Gruppen gemessen; welche Basis eine Zeile hat, steht in der Spalte `basis` der
 Log-CSV (in der Tabelle unten als „Basis …“ in der Spalte „Fenster, Refit“).
