@@ -181,6 +181,27 @@ Wer liest `DEFAULT_GROUPS`:
   Modells. Bekannte Lücken, die der Test nicht abdeckt: `indoor` ist live immer 0 (#74, die Abfrage kennt keinen Court),
   Rang und Spieler-Metadaten nimmt live der letzte bekannte Stand. W/O-Zeilen fehlen live wie im Training.
 
+### Optionale Spielerprofile und Belastung (#127)
+
+Alle vier Gruppen lesen nur den Spielerstand vor dem Match, getrennt nach Tour. Sie sind nicht im
+Standardmodell. Basis und Varianten bekommen für #127 dieselbe Vorgeschichte ab 2005, dieselben
+Trainingsjahre ab 2015 und je Tour die Masken aus #68. Die Vorabfestlegung und die Befehle stehen in
+[#127](https://github.com/DanielD0304/tennis-market-efficiency/issues/127).
+
+| Gruppe | Eingänge und Bedeutung |
+|---|---|
+| `style` | `player_style.py` bündelt je Spieler die letzten 30 vollständigen Statistikpaare. Ab fünf Beobachtungen mit beiden Aufschlagarten entstehen sechs Achsen – Assanteil, Doppelfehler je zweitem Aufschlag, Quote erster Aufschläge, Unterschied erster und zweiter Aufschlag beim Aufschlagen und Retournieren sowie Aufschlag- minus Returnstärke. Dazu Streuung des Punktvorteils, Anzahl und Alter der Statistiken. |
+| `response` | Für bis zu 60 frühere Begegnungen zählt das damalige Gegnerprofil. Direkte Duelle entfallen. Ergebnis minus vorherige Elo2-Erwartung wird nach Profilähnlichkeit (Gauß-Kern mit festen Skalen) und Alter (Halbwertszeit ein Jahr) gewichtet. Acht neutrale Beobachtungen dämpfen kleine Stichproben. Neben Gewicht und Rest steht der Unterschied zur eigenen üblichen Abweichung gegen dieselben Gegner ohne Ähnlichkeitsgewicht. |
+| `recovery` | `recovery.py` zählt Punkte in den letzten sieben Tagen und gewichtet Punkte ohne Asse und Doppelfehler mit drei Tagen Halbwertszeit. Bei unvollständiger Erfassung bleiben beide Summen unbekannt und die Abdeckung sichtbar. Dazu Einsätze heute und am Vortag, Finalteilnahme und Titel. Die persönliche Reaktion auf mindestens 160 gewichtete Punkte vor dem jeweiligen Spiel wird als regularisierte Differenz der Elo2-Reste aus bis zu 80 auswertbaren Matches geschätzt. |
+| `condition` | Aufschlag- und Returnleistung des letzten Matches im Vergleich zu den vorherigen Quoten beider Spieler, dazu die Veränderung der eigenen Doppelfehlerquote. Bei Aufgabe oder fehlender Statistik bleibt die letzte Leistung unbekannt. Die Zahlen beschreiben ein ganzes Match und erlauben keine medizinische Diagnose. |
+
+W/O zählt in keiner dieser Gruppen. Bei Aufgabe zählen gespielte Punkte für die Belastung, das Match
+ändert weder Stilprofil noch Gegnerbilanz. Ohne Statistikpaar kann ein reguläres Ergebnis bei bekanntem
+Gegnerprofil weiterhin in `response` eingehen. Einzelne fehlende Felder können durch die bisherige
+Nullauffüllung im Lader wie echte Nullen aussehen. Punktzahlen messen keine Laufwege. Die Tagesauflösung
+aus #73 erlaubt noch keine verlässlichen Ruhezeiten in Stunden. Ergebnisse müssen mit diesen
+Einschränkungen und dem Datenstand des jeweiligen Laufs bewertet werden.
+
 ## Datenquellen
 
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).

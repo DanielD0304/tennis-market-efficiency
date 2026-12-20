@@ -5,6 +5,7 @@ früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity
 (elop), beide aus activity.py (#48), sowie Runde, Turnierkategorie und Turnierverlauf (context) und Setzung, Entry
 und Rang-Punkte (entry, braucht #46), beide aus src/context.py (#51).
 Matchup-Gruppen speed, lefty und venue (Sammelname matchup) stehen in matchup.py (#54).
+Spielstil, ähnliche Gegner und jüngste Leistung in player_style.py, Belastung in recovery.py (#127).
 
 Nur auf Anforderung (FeatureBuilder(groups=...)). Welche Gruppen das Standard-gbdt je Tour nutzt, steht an genau einer
 Stelle: DEFAULT_GROUPS unten (Messung #47, docs/experiments/log.csv). Backtest, Experiment-Runner, Live-Training
@@ -25,6 +26,8 @@ from .context import (CONTEXT_INPUT_COLUMNS, CONTEXT_MATCH_FEATURES, CONTEXT_PLA
 from .elo import expected, k_538
 from .matchup import (MATCHUP_ALIASES, MATCHUP_INPUT_COLUMNS, MATCHUP_PLAYER_FEATURES, MATCHUP_SHARED_FEATURES,
                       MatchupState)
+from .player_style import PROFILE_GROUPS, StyleState, service
+from .recovery import RECOVERY_FEATURES, RecoveryState
 from .score import _set_finished
 
 STAT_WINDOW = 20             # letzte N Matches mit Aufschlag-Stats
@@ -48,7 +51,7 @@ MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
                          'market': MARKET_FEATURES, 'activity': ACTIVITY_FEATURES, 'elop': ELOP_FEATURES,
                          'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES,
-                         **MATCHUP_PLAYER_FEATURES}
+                         **MATCHUP_PLAYER_FEATURES, **PROFILE_GROUPS, 'recovery': RECOVERY_FEATURES}
 # Match-Features: Wahrscheinlichkeiten für A enden auf _a (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu
 # 1 - p), alles andere ist für beide Seiten gleich (context, entry: src/context.py, #51)
 GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
@@ -271,7 +274,8 @@ class GroupState:
 
         mu = [g for g in self.groups if g in MATCHUP_PLAYER_FEATURES]
         self.matchup = MatchupState(mu) if mu else None
-
+        self.style = StyleState() if PROFILE_GROUPS.keys() & set(self.groups) else None
+        self.recovery = RecoveryState() if 'recovery' in self.groups else None
 
     def values(self, tour, a, b, date, surface, best_of, m=None):
         """
@@ -284,6 +288,10 @@ class GroupState:
             if g in MATCHUP_PLAYER_FEATURES:
                 shared, va, vb = self.matchup.values(g, tour, a, b, m or {}, date, surface)
                 out += shared
+            elif g in PROFILE_GROUPS:
+                va, vb = self.style.values(g, tour, a, b, date)
+            elif g == 'recovery':
+                va, vb = self.recovery.values(tour, a, b, date)
             elif g == 'serve':
                 va, vb = _serve_values(xa, surface), _serve_values(xb, surface)
             elif g == 'form':
@@ -326,6 +334,15 @@ class GroupState:
             self.context.update(m, tour, a, b, a_won, date, int(_num(m.get('best_of'), 3)) or 3)
         if self.matchup is not None:
             self.matchup.update(m, tour, a, b, a_won, date, surface)
+        if self.style is not None or self.recovery is not None:
+            winner, loser = (a, b) if a_won else (b, a)
+            p_a = _num(m.get('elo2_prob_a'), _NAN)
+            residual = 1 - p_a if a_won else p_a
+            sw, sl = service(m, 'w'), service(m, 'l')
+            if self.style is not None:
+                self.style.update(tour, winner, loser, date, residual, sw, sl, retired)
+            if self.recovery is not None:
+                self.recovery.update(tour, winner, loser, date, residual, sw, sl, m.get('round'))
 
     def walkover(self, tour, a, b, a_won, date):
         """W/O: kein gespieltes Match, nur 'activity' merkt sich, wer es abgegeben hat (features.FeatureBuilder.update)."""

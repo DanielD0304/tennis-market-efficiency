@@ -90,7 +90,7 @@ STATE = ('h2h', 'players', '_index', 'matches', 'ranks', 'elo', 'tour', 'meta', 
          'last_match_date', '_surface_rows', 'editions', '_edition_of')
 STATE_SOURCES = ('predict.py', 'elo.py', 'features.py', 'feature_groups.py', 'chronology.py', 'data_loader.py',
                  'names.py', 'score.py', 'evaluation/predictors.py', 'sources/build.py', 'sources/common.py',
-                 'activity.py', 'context.py', 'matchup.py', 'history.py', 'update_data.py')
+                 'activity.py', 'context.py', 'matchup.py', 'player_style.py', 'recovery.py', 'history.py', 'update_data.py')
 # Nächste Runde nach einem Sieg (Turnierverlauf live, wenn der Aufrufer die Runde nicht kennt). Nach Q2 (bei 250/500
 # und WTA meist die letzte Qualifikationsrunde), Q3 und RR (danach RR oder SF) ist die Runde offen, dann bleibt sie leer
 # wie bei Quellen ohne Runde
