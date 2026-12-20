@@ -269,6 +269,33 @@ Die Abstände sind Näherungen. Von allen Wechseln unabhängig vom Abstand fehlt
 Die ATP-Abweichung ist unsicher und auf WTA nicht zu sehen. Kein belastbarer Hinweis auf einen
 gemeinsamen Marktfehler. Keine Änderung des Modells oder der Annahmeregel.
 
+### Sechs Jahre vor dem Holdout (#141)
+
+[Festlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/141) und Auswertung
+am 20.12.2026 mit `ac26f74`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --six-years --csv docs/experiments/switch-141.csv`
+(bei Wiederholung neuer Pfad), 51,7 CPU-Sekunden, 1,4 GB Spitze.
+[Definitionen](DETAILS.md#sechs-jahre-vor-dem-holdout-141) und [Aggregate](experiments/switch-141.csv).
+Die 20 Kontrollzeilen 2021–2024 stimmen in allen ursprünglichen Spalten exakt mit #139 überein.
+
+Haupttour, Turnier- oder Ortswechsel in höchstens 48 geschätzten Stunden. Abweichung der
+Siegquote von der fairen Marktprognose in Prozentpunkten, 95-%-Intervalle aus 2.000 Ziehungen
+von Turnierwochen, Seed 0. Rein deskriptiv, kein Training und keine Modellentscheidung.
+
+| Zeitraum | ATP Siege / n | ATP Abweichung [95-%-KI] | WTA Siege / n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| 2019–2024 | 35 / 62 | −3,5 [−16,0, +7,7] | 33 / 54 | −3,0 [−15,6, +9,6] |
+| 2019–2021 | 19 / 31 | +3,2 [−11,4, +16,2] | 15 / 25 | −3,2 [−20,5, +17,0] |
+| 2022–2024 | 16 / 31 | −10,3 [−28,3, +8,1] | 18 / 29 | −2,9 [−20,9, +13,7] |
+| Spät minus früh | | −13,5 [−36,4, +9,9] | | +0,3 [−27,8, +23,9] |
+
+Insgesamt waren auf ATP 37,19 und auf WTA 34,64 Siege erwartet. Bei zusätzlichem Ortswechsel
+lagen 59 ATP- und 46 WTA-Fälle vor (−3,8 bzw. −3,7 Punkte). Von allen erkannten Wechseln
+ohne Zeitgrenze fehlten auf ATP 5.094 von 12.203 und auf WTA 5.545 von 10.892 Zeitpaaren.
+Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den Vergleich.
+Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
+Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |

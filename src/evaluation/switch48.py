@@ -1,4 +1,4 @@
-"""Alle Runden bei höchstens 48 Stunden Pause (#139). Nur Dev, keine Wettregel."""
+"""Alle Runden bei höchstens 48 Stunden Pause (#139), optional sechs Jahre vor Holdout (#141)."""
 import argparse
 from pathlib import Path
 import time
@@ -17,10 +17,11 @@ from .travel_load import prepared
 from .venues_geo import city
 
 
-def appearances(matches, clocks, archive):
+def appearances(matches, clocks, archive, *, six_years=False):
     """Pro Tour und Seite das unmittelbar vorige gespielte Match, auch ohne Preis oder Uhrzeit."""
     if not matches.date.is_monotonic_increasing or matches.tour.nunique() != 1:
         raise ValueError('Eine Tour chronologisch erforderlich')
+    first_year = DEV[1] - 5 if six_years else DEV[0]
     dates = pd.to_datetime(matches.match_date.astype(str).str[:8], format='%Y%m%d', errors='coerce')
     starts = pd.to_datetime(matches.tourney_date.astype(str).str[:8], format='%Y%m%d', errors='coerce')
     aligned = dates.eq(matches.date) & starts.notna()
@@ -42,7 +43,7 @@ def appearances(matches, clocks, archive):
             valid = pair in archive and counts[row['tour'], pair] == 1
         clock = clocks.get(pos) if valid else None
         fair = row['p_market_fair']
-        if (date.year >= DEV[0] and row['level'] == 'main'
+        if (date.year >= first_year and row['level'] == 'main'
                 and row['market_source'] in metrics.SHARP_SOURCES and np.isfinite(fair)):
             for side, name in enumerate(names):
                 if name not in last:
@@ -87,9 +88,24 @@ def report(df, n_boot=2000):
     return pd.DataFrame(rows).assign(**counts)
 
 
+def historical_report(df, n_boot=2000):
+    """Sechs Jahre, feste Hälften und Dev zur Kontrolle gegen #139. Keine Modellwahl."""
+    end = DEV[1]
+    year = df.date.dt.year
+    windows = [(end - 5, end), (end - 5, end - 3), (end - 2, end), DEV]
+    frames = [report(df.loc[year.between(a, b)], n_boot).assign(period=f'{a}-{b}') for a, b in windows]
+    primary = (df.tournament | df.moved) & df.hours.le(48)
+    late = primary & year.between(end - 2, end)
+    early = primary & year.between(end - 5, end - 3)
+    delta, lo, hi = travel.contrast(df, late, early, n_boot)
+    frames.append(pd.DataFrame([dict(period='late-early', group='any_change', delta=delta, lo=lo, hi=hi)]))
+    return pd.concat(frames, ignore_index=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--csv', type=Path)
+    parser.add_argument('--six-years', action='store_true', help='Sechs Jahre vor Holdout beschreiben')
     args = parser.parse_args(argv)
     if args.csv and args.csv.exists():
         parser.error('Neuen Dateinamen wählen')
@@ -98,8 +114,8 @@ def main(argv=None):
     for tour in ('atp', 'wta'):
         matches = prepared(tour)
         archive = travel.archive_dates(tour, FIRST)
-        data = appearances(matches, espn_times(matches, tour), archive)
-        summary = report(data).assign(tour=tour)
+        data = appearances(matches, espn_times(matches, tour), archive, six_years=args.six_years)
+        summary = (historical_report(data) if args.six_years else report(data)).assign(tour=tour)
         print(summary.to_string(index=False))
         frames.append(summary)
     if args.csv:
