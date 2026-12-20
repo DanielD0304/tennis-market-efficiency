@@ -641,6 +641,18 @@ Schluss auf ihre tatsächliche Pause. `delta` ist die Siegquote abzüglich der m
 fairen Marktprognose, bei Vergleichen die Differenz dieser Abweichungen (erste Gruppe
 minus zweite Gruppe). Für beide Gruppen werden dieselben Turnierwochen gezogen.
 
+### Sechs Jahre vor dem Holdout (#141)
+
+`python -m src.evaluation.switch48 --six-years` beschreibt dieselben Gruppen wie #139
+für die sechs Kalenderjahre bis zum Ende von Dev. Der Lauf nutzt ab 2015 die Vorgeschichte
+für die Ermittlung des letzten gespielten Einzels. Er trainiert kein Modell. Das zusätzliche
+historische Fenster dient ausschließlich der Beschreibung und ändert weder Dev noch Holdout.
+In den [Aggregaten](experiments/switch-141.csv) kennzeichnet `period` das Gesamtfenster
+2019–2024, seine beiden Hälften oder das ursprüngliche Kontrollfenster 2021–2024.
+`late-early` vergleicht die Marktfehler bei kurzfristigem Wechsel in den letzten drei Jahren
+mit den ersten drei Jahren. Positive Werte bedeuten ein besseres Abschneiden relativ zum
+Markt im späteren Zeitraum. Die Marktfehler messen keine körperliche Belastung.
+
 ## Prediction-Market-Historie (`src/odds/`)
 
 Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API, CLOB `prices-history`) und Kalshi
