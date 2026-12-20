@@ -159,6 +159,42 @@ besser ist.
 | 15.11.2026 | Mittel der Logits elo2 und gbdt (Gewicht 0,2) | ATP und WTA, 2024–2026, Haupttour | | 0,0000 | | verworfen | Analyse, #55 |
 | 15.11.2026 | Platt-Kalibrierung je Level | 2024–2026 | Steigung 0,95 bis 1,02, also kaum etwas zu holen | | | nicht verfolgt | Analyse, #39 |
 
+### Ortswechsel nach späten Runden (#135)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/135) am 20.12.2026
+nach dem ersten Titelbefund aus #133. Messung am selben Tag mit `c480562` und
+`python -m src.evaluation.travel --csv docs/experiments/travel-135.csv` (für Wiederholungen neuen
+Dateinamen verwenden). ATP und WTA zusammen 50,4 CPU-Sekunden, 1,4 GB Spitze.
+SHA-256-Präfixe von `matches.csv` und den je Tour in Jahresfolge verketteten tennis-data-Dateien
+2020–2024 sind `ec05a37a3d94`, ATP `9ad20356a01d`, WTA `a3746319535f`.
+
+Haupttour Dev 2021–2024 mit scharfem Preis, [Definitionen](DETAILS.md#ortswechsel-nach-halbfinale-und-finale-135)
+und [vollständige Ergebnisse](experiments/travel-135.csv). Siegquote minus mittlere faire
+Marktprognose in Prozentpunkten beim ersten Match in einem anderen Ort, mit Archivnachweis für
+Spiele am Turnierstart. Einzelne 95-%-Intervalle aus 2.000 Ziehungen von Turnierwochen, Seed 0.
+
+| Abschluss des vorigen Turniers | ATP n | ATP Abweichung [95-%-KI] | WTA n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| SF oder Finale verloren, 1–3 Tage | 146 | +0,5 [−6,3, +7,4] | 74 | −4,9 [−16,8, +6,9] |
+| Nur SF verloren, 1–3 Tage | 86 | −3,1 [−12,5, +6,7] | 44 | −9,8 [−24,2, +6,6] |
+| Nur Finale verloren, 1–3 Tage | 60 | +5,7 [−5,4, +15,2] | 30 | +2,3 [−13,4, +16,4] |
+| Titel, 1–3 Tage | 72 | −10,4 [−19,9, −1,2] | 39 | +3,1 [−11,0, +16,1] |
+| SF oder Finale verloren, 4–7 Tage | 109 | +4,5 [−2,2, +11,5] | 78 | −4,3 [−12,4, +4,4] |
+
+Beim primären Vergleich nach Niederlage lagen 87 ATP-Siege gegenüber 86,2 erwarteten und
+41 WTA-Siege gegenüber 44,6 erwarteten vor. Ohne Tage gleich Turnierstart verbleiben 113 bzw.
+30 Matches mit +2,9 bzw. +4,2 Punkten. Auch der ATP-Titelbefund wird schwächer (46 Matches,
+−4,4 [−16,7, +8,0]). Die Titelstichprobe unterscheidet sich von #133 durch Datum, Ortswechsel
+und den Ausschluss beidseitiger später Turnierabschlüsse.
+
+Nach einer Niederlage in SF oder Finale und kurzer Pause waren 123 von 146 ATP- und 64 von
+74 WTA-Strecken zuzuordnen. Ab 1.000 km im Vergleich zu kürzeren Strecken betrug die Differenz
+der Abweichungen +9,2 [−6,8, +25,5] bzw. +16,6 [−8,5, +38,6] Punkte. Auch beim Vergleich
+Ausland gegen Inland und der kurzen gegen die längere Pause enthalten alle Intervalle die Null.
+Nur drei ATP- und sechs WTA-Fälle blieben am gleichen Ort. Die Auswahl der Spieler, die schnell
+wieder antreten, die Datenlücken und die vielen Auswertungen erlauben keine kausale Aussage.
+Keine Änderung des Modells oder der Annahmeregel.
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |
