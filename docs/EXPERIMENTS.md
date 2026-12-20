@@ -195,6 +195,51 @@ Nur drei ATP- und sechs WTA-Fälle blieben am gleichen Ort. Die Auswahl der Spie
 wieder antreten, die Datenlücken und die vielen Auswertungen erlauben keine kausale Aussage.
 Keine Änderung des Modells oder der Annahmeregel.
 
+### Reise und Erholung in Stunden (#137)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/137) und Messung
+am 20.12.2026 mit `86be588`. Nach `python -m src.sources.match_times` lief
+`python -m src.evaluation.travel_load --csv docs/experiments/travel-load-137.csv` für beide Touren
+in 107,2 CPU-Sekunden mit 1,2 GB Spitze. Für Wiederholungen einen neuen Dateinamen wählen.
+SHA-256-Präfixe von `matches.csv` (677.640 Zeilen, 27.11.2026 14:27:46 UTC) `ec05a37a3d94`,
+tennis-data 2015–2024 in Jahresfolge ATP `3021342dc677`, WTA `6ea3e4881050`, ESPN 2015–2024
+in Quartalsfolge ATP `5db4d01c6df4`, WTA `e5ec4e096643`.
+
+**Zeitquelle.** Unter 30.942 ATP- und 33.566 WTA-IDs gab es kein Matchende im Feld `endDate`.
+18.794 bzw. 17.355 Startzeiten konnten zugeordnet werden. Kein Eintrag meldete eine Unterbrechung.
+Das ist keine Gewähr für unterbrechungsfreie Matches. Ausgewertet wurde ausschließlich die
+[Näherung aus Startzeiten und Dauer](DETAILS.md#reise-und-erholung-in-stunden-137).
+Für verifizierte Endzeiten liegt kein Messwert vor.
+
+**Vergleich.** Haupttour mit scharfem Preis auf Dev 2021–2024, Ortswechsel nach verlorenen
+Halbfinals, verlorenen Finals und Titeln zusammen. Quartalsweise Korrektur des Marktlogits nur
+mit früheren Fällen ab 2015. Angegeben ist Log Loss der personalisierten Korrektur minus Referenz
+auf denselben Partien. 95-%-Intervalle aus 2.000 gepaarten Ziehungen von Turnierwochen, Seed 0.
+Die [vollständige Tabelle](experiments/travel-load-137.csv) enthält auch die Einzelwerte und
+Fallzahlen. Negative Differenzen sind besser.
+
+| Tour, Tage | vollständig / möglich | gegen Markt [95-%-KI] | gegen additive Korrektur [95-%-KI] | gegen gemeinsame Last ohne Personalisierung [95-%-KI] |
+|---|---:|---|---|---|
+| ATP, 1–3 | 161 / 218 | −0,00116 [−0,00752, +0,00554] | −0,00405 [−0,01141, +0,00276] | −0,00349 [−0,01061, +0,00327] |
+| WTA, 1–3 | 77 / 113 | +0,02117 [+0,00169, +0,04327] | +0,00201 [−0,00068, +0,00533] | +0,00136 [−0,00051, +0,00374] |
+| ATP, 1–7 | 255 / 361 | +0,00107 [−0,00325, +0,00543] | −0,00192 [−0,00684, +0,00280] | −0,00182 [−0,00659, +0,00279] |
+| WTA, 1–7 | 130 / 212 | +0,01691 [+0,00331, +0,03195] | +0,00123 [−0,00036, +0,00339] | +0,00097 [−0,00016, +0,00252] |
+
+Im kurzen Fenster hatten 160 ATP- und 77 WTA-Fälle eigene Beobachtungen zu beiden Laststufen.
+Mit den Statistikmasken aus #127 blieben 138 bzw. 45 der vollständigen Fälle übrig. Bei mindestens
+1.000 km, höchstens 48 Stunden und mindestens 160 Punkten ohne Ass oder Doppelfehler gab es nur
+zwei ATP-Partien (beide gewonnen, im Mittel 65,5 % erwartet) und eine WTA-Partie (verloren,
+49,7 % erwartet). Bei einem oder zwei Blöcken ist auch ein rechnerisches Bootstrap-Intervall
+inhaltlich nicht belastbar. Die spezifische Hypothese für extreme Belastung bleibt offen.
+
+**Entscheidung.** Keine Übernahme. Auf ATP war der Punktwert im kurzen Fenster besser als der
+Markt, das Intervall enthält null und über die ganze Woche wechselt das Vorzeichen. Auf WTA war
+die Korrektur in beiden Fenstern schlechter. Ein eigener Nutzen der Personalisierung ist auf
+keiner Tour belegt. Explorative Anschlussdiagnose zu #135 auf demselben Dev-Fenster, keine neue
+GBDT-Gruppe oder Änderung der Annahmeregel. Die Stichprobe enthält nur tatsächlich angetretene
+Spieler mit verfügbaren Eingängen. Aussagen über die Ursache eines Leistungseinbruchs sind daraus
+nicht möglich.
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |
