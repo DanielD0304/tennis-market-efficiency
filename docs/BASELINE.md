@@ -3,7 +3,7 @@
 Stand der Modelle gegen den Markt, gemessen mit der aktuellen Pipeline. Zahlen in README und Doku kommen von hier.
 Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), Ziele in [`ROADMAP.md`](ROADMAP.md).
 
-**`gbdt` in dieser Datei ist das Modell vor #47** (ohne Feature-Gruppen). Seit dem 18.12.2026 nutzt `gbdt` je Tour
+**`gbdt` in der historischen Baseline ab „Stand“ ist das Modell vor #47** (ohne Feature-Gruppen). Seit dem 18.12.2026 nutzt `gbdt` je Tour
 Feature-Gruppen (`feature_groups.DEFAULT_GROUPS`, seit der Kombination M2 vom 19.12.2026: ATP `activity` + `context` +
 `speed`, WTA `serve` + `elox` + `activity`, Punkt 5 geprüft, siehe `ROADMAP.md`); das alte Modell heißt jetzt
 `gbdt.plain:history=2015`. Wer die Zahlen unten nachrechnet, verwendet dieses Modell und den Stack
@@ -12,6 +12,39 @@ Feature-Gruppen (`feature_groups.DEFAULT_GROUPS`, seit der Kombination M2 vom 19
 Seit #123 verwenden Backtest und Experiment-Runner für `gbdt` dieselbe Vorgeschichte wie das Live-Training
 (`feature_groups.DEFAULT_HISTORY`, ab 2005). Das Kürzel `plain` entfernt nur die Zusatzgruppen.
 Für die alte Basis gehört daher `:history=2015` zum Modellnamen. Die Messwerte unten bleiben unverändert.
+
+## Spielerprofile und Belastung (#127)
+
+Am 20.12.2026 verglich der Runner vier Varianten mit dem Standard aus #68 auf dem Dev-Fenster
+2021–2024. Die historische Baseline weiter unten bleibt unverändert. Messcommit `e9b85b4`,
+Datenstand und acht Entscheidungen im [Log](experiments/log.csv), Hypothesen in
+[#127](https://github.com/DanielD0304/tennis-market-efficiency/issues/127).
+
+```bash
+python -m src.evaluation.experiment --tour atp --base gbdt:history=2005 --variants gbdt.style:history=2005,gbdt.style.response:history=2005,gbdt.recovery:history=2005,gbdt.condition:history=2005 --issue 127 --window dev --gbdt-refit quarter --mask-scores itf,challenger=0.37 --mask-stats itf,challenger=0.37,main=0.14 --no-log
+python -m src.evaluation.experiment --tour wta --base gbdt:history=2005 --variants gbdt.style:history=2005,gbdt.style.response:history=2005,gbdt.recovery:history=2005,gbdt.condition:history=2005 --issue 127 --window dev --gbdt-refit quarter --mask-scores itf,main=0.42 --mask-stats itf,main=0.42 --no-log
+```
+
+Zur Wiederholung mit `OMP_NUM_THREADS=6` verhindert `--no-log` doppelte Einträge. Der ursprüngliche
+Lauf schrieb beide Touren ins Log. Alle 95-%-Intervalle auf der Haupttour schließen die Null ein
+(Block-Bootstrap über Turnier und Woche). Auf ATP gewann `style.response` in 12 von 16 Quartalen.
+Das Intervall für die Log-Loss-Differenz zur Basis reicht von −0,001025 bis +0,000047 bei 16.977 Matches.
+Die Differenz von −0,000499 verfehlt auch die Rauschgrenze. ITF wurde signifikant schlechter.
+Auf WTA stieg der Log Loss bei allen vier Varianten auf der Haupttour (16.123 Matches).
+
+**Haupttour mit scharfem Preis.** Log Loss auf derselben Teilstichprobe je Tour, aus der
+Runner-Ausgabe auf vier Stellen gerundet. Kleinere Werte sind besser.
+
+| Tour | Matches | Markt | Basis | style | style.response | recovery | condition |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ATP | 10.295 | 0,5846 | 0,5939 | 0,5939 | 0,5933 | 0,5938 | 0,5935 |
+| WTA | 9.527 | 0,5861 | 0,5948 | 0,5949 | 0,5951 | 0,5953 | 0,5951 |
+
+Aus den gerundeten Werten ergibt sich für `style.response` ein Abstand zum Markt von rund +0,0087
+auf ATP und +0,0090 auf WTA. Keine Variante wird übernommen. Der Lauf prüfte ausschließlich die
+vorab festgelegten statistischen Merkmale. Verletzungen und Video wurden nicht erfasst.
+
+ATP benötigte 997,8 CPU-Minuten und 5,7 GB Spitzenspeicher, WTA 1.344,0 CPU-Minuten und 5,6 GB.
 
 ## Stand
 
