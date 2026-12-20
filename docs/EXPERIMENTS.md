@@ -64,6 +64,12 @@ python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scor
   `--cluster none` jedes Match einzeln wie vor #85. Beides steht dann in der Notiz der Log-Zeile; entschieden wird mit
   dem Standard (Entscheidung vom 11.12.2026 in `ROADMAP.md`). Je Tour und Variante kommt eine Zeile in `docs/experiments/log.csv`, die
   Tabelle unten wird daraus neu erzeugt. `--no-log` für Probeläufe.
+- Die Spalte `daten` im CSV-Log (#115) nennt je eingelesener Datei ihren Namen, die letzte Änderung in UTC,
+  die Anzahl der Datenzeilen vor dem Filtern und die ersten zwölf Hex-Zeichen des SHA-256 über die ganze Datei.
+  Bei langer Vorgeschichte stehen dort beide Dateien, getrennt durch ` | `. Ältere Zeilen bleiben in dieser
+  Spalte leer. Ein gleicher Hash bei anderer Änderungszeit spricht für eine identische Kopie.
+  Backtest und Runner drucken den Stand beim Laden. Der Runner verwendet ihn auch im Cache-Schlüssel nach
+  einer etwaigen Aktualisierung. Für eine Wiederholung die passenden CSV-Dateien lokal aufbewahren.
 - Variantennamen: `gbdt.<gruppe>.<gruppe>:<key>=<wert>`. Ein Schlüssel ist ein Feld von `GBDTParams`, `seeds`,
   `half_life`, `val_months`, `calibration` oder `refit_all`; alles andere geht über `GBDTParams.extra` an LightGBM.
   `--params key=value` gilt für alle Varianten, nie für die Basis.

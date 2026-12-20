@@ -205,6 +205,11 @@ Einschränkungen und dem Datenstand des jeweiligen Laufs bewertet werden.
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
 Die Rohdaten liegen unter `data/raw/`, nichts davon ist im Repo.
 
+Für den Backtest und das Experiment-Log hält `load_matches` nach einer eventuellen Aktualisierung den
+Dateistand vor dem Filtern nach Jahr und Tour fest (#115). Die Zeilenzahl stammt aus dem eingelesenen
+DataFrame, der Hash aus der vollständigen CSV. Bei langer Vorgeschichte übergibt `history.load_long`
+die Angaben beider Dateien gemeinsam. Das Format der Spalte `daten` steht in [EXPERIMENTS.md](EXPERIMENTS.md).
+
 | Quelle | Inhalt | Aktualität |
 |---|---|---|
 | [Sackmann-Archiv](https://github.com/Aneeshers/tennis-sackmann-archive) (fester Commit) | ATP und WTA: Ergebnisse **mit Aufschlag-Stats**, Spieler-Metadaten (Nation, Hand, Geburtsdatum); auch Challenger, Qualifikation und ITF (siehe unten) | bis Turnierstart 01.06.2026 (Original-Repo ist offline) |

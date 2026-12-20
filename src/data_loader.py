@@ -6,7 +6,9 @@ von src/update_data.py zu data/matches.csv zusammengeführt. Hier wird nur noch 
 Schema für die Features vereinheitlicht.
 """
 
+import hashlib
 import os
+from datetime import datetime, timezone
 
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
@@ -77,6 +79,18 @@ def refresh_matches(max_age_hours=24):
             print(f"Warning: Update fehlgeschlagen ({e}), nutze vorhandene Daten.")
 
 
+def source_stamp(path, rows, before):
+    """Stand der gesamten CSV beim Laden (#115). Nur der Dateiname darf ins öffentliche Log."""
+    with open(path, 'rb') as f:
+        digest = hashlib.file_digest(f, 'sha256').hexdigest()[:12]
+    after = os.stat(path)
+    if not os.path.samestat(before, after) or (before.st_mtime_ns, before.st_size) != (
+            after.st_mtime_ns, after.st_size):
+        raise RuntimeError(f"{path} wurde während des Ladens geändert. Messung neu starten.")
+    modified = datetime.fromtimestamp(after.st_mtime, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return f"{os.path.basename(path)} {modified} n={rows} sha256={digest}"
+
+
 def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None, path=None):
     """
     Gemeinsamer Datensatz aus data/matches.csv (Sackmann + tennis-data + ESPN, siehe src/update_data.py).
@@ -87,8 +101,11 @@ def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24
     if refresh and path is None:
         refresh_matches(max_age_hours)
 
-    df = pd.read_csv(path or MATCHES_PATH, low_memory=False,
+    path = path or MATCHES_PATH
+    before = os.stat(path)
+    df = pd.read_csv(path, low_memory=False,
                      dtype={'tourney_date': str, 'match_date': str, 'winner_dob': str, 'loser_dob': str})
+    stamp = source_stamp(path, len(df), before)
     year = df['tourney_date'].str[:4].astype(int)
     if first_year is not None:
         df = df[year >= first_year]
@@ -100,6 +117,7 @@ def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24
     for col in ODDS_COLUMNS:
         # Ältere matches.csv haben noch keine BFE/Max-Spalten
         df[col] = pd.to_numeric(df[col], errors='coerce') if col in df.columns else float('nan')
+    df.attrs['daten'] = stamp
     return df
 
 

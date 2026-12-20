@@ -67,7 +67,7 @@ DECISION_REFIT = 'quarter'
 
 LOG_COLUMNS = ['datum', 'commit', 'issue', 'tour', 'variante', 'fenster', 'refit', 'n', 'n_main', 'n_scharf',
                'dll_alle', 'dll_main', 'dll_main_scharf', 'ki_low', 'ki_high', 'quartale', 'entscheidung', 'gruende',
-               'cpu_s', 'uhr_s', 'notiz', 'basis']
+               'cpu_s', 'uhr_s', 'notiz', 'daten', 'basis']
 # Basis der Log-Zeilen vor #47 (bis zur Übernahme der Standardgruppen am 18.12.2026): gbdt ohne Feature-Gruppen
 BASIS_PLAIN = 'gbdt ohne Gruppen'
 
@@ -198,12 +198,14 @@ def basis_label(tour, base='gbdt', data_start=None):
 
 # ------------------------------------------------------------------ Lauf
 
-def table_cache_key(tour, first_year, last_year, mask, matches_path=None, stat_mask=None):
+def table_cache_key(tour, first_year, last_year, mask, matches_path=None, stat_mask=None, data_stamp=None):
     from ..data_loader import MATCHES_PATH
     key = {'matches': cache.file_stamp(matches_path or MATCHES_PATH), 'code': cache.code_hash(TABLE_CODE),
            'tour': tour, 'years': (first_year, last_year), 'mask': sorted(mask.items())}
     if stat_mask:  # nur mit Maske im Schlüssel, damit Tabellen ohne Stat-Maske im Cache gültig bleiben
         key['stat_mask'] = sorted(stat_mask.items())
+    if data_stamp:
+        key['daten'] = data_stamp
     return key
 
 
@@ -442,8 +444,6 @@ def main(argv=None):
     for i, (tour, recipes) in enumerate(args.recipes.items()):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
-        key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask,
-                                                         stat_mask=args.stat_mask)
         masks = lambda d: apply_masks(d, args.mask, args.stat_mask, window[0])  # noqa: E731
         sources = None
         if recipes:  # Vorgeschichte je Tour einschließlich der Basis (#123)
@@ -454,6 +454,10 @@ def main(argv=None):
         else:
             matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
                                     transform=masks)
+        # Erst nach einem möglichen --refresh mit dem tatsächlich geladenen Datenstand bilden.
+        stamp = matches.attrs['daten']
+        key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask,
+                                                         stat_mask=args.stat_mask, data_stamp=stamp)
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
                                         cluster=args.cluster, sources=sources, base=args.base, recipes=recipes)
@@ -467,7 +471,7 @@ def main(argv=None):
         print(f"\nLaufzeit {tour.upper()}: {cpu / 60:.1f} CPU-Minuten, {wall / 60:.1f} Minuten Uhrzeit{peak_text()}")
         if args.no_log:
             continue
-        meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
+        meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour, 'daten': stamp,
                 'fenster': f"{args.window} {window[0]}–{window[1]}", 'refit': args.gbdt_refit,
                 'cpu_s': round(cpu), 'uhr_s': round(wall), 'notiz': '; '.join(notes),
                 'basis': basis_label(tour, args.base, args.data_start)}

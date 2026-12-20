@@ -106,9 +106,13 @@ def load_prepared(tour, first_year, last_year, refresh=False, transform=None):
     from ..data_loader import load_matches
 
     df = load_matches(first_year=first_year, last_year=last_year, refresh=refresh, tour=tour)
+    stamp = df.attrs.get('daten', '')
+    print(f"  Datenstand: {stamp}")
     if transform is not None:
         df = transform(df)
-    return prepare_matches(df, columns=MODEL_COLUMNS)
+    matches = prepare_matches(df, columns=MODEL_COLUMNS)
+    matches.attrs['daten'] = stamp
+    return matches
 
 
 def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter', with_predictors=False):
