@@ -214,6 +214,7 @@ def load_long(first_year, last_year, tour, refresh=False, log=print):
         raise ValueError(f"Keine lange Historie ab {first_year} für {tour}: {hint}")
     base = load_matches(first_year=split, last_year=last_year, refresh=refresh, tour=tour)
     long = load_matches(first_year=first_year, last_year=last_year, refresh=False, tour=tour, path=path)
+    stamp = ' | '.join(frame.attrs['daten'] for frame in (base, long) if 'daten' in frame.attrs)
     year = tourney_year(long)
     early = long[(year < split).to_numpy()].reset_index(drop=True)
     have = int(tourney_year(early).min()) if len(early) else None
@@ -227,7 +228,9 @@ def load_long(first_year, last_year, tour, refresh=False, log=print):
     known = set(base['winner_name']) | set(base['loser_name'])
     log(f"  lange Historie {path}: {len(early)} Matches {first_year}–{split - 1}, {len(rename)} Namen auf die "
         f"Schreibweise von data/matches.csv umgestellt, {len(names & known)} von {len(names)} Spielern auch ab {split}")
-    return pd.concat([early, base], ignore_index=True)
+    joined = pd.concat([early, base], ignore_index=True)
+    joined.attrs['daten'] = stamp
+    return joined
 
 
 def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=None, log=print):
@@ -239,10 +242,15 @@ def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=
     recipes = [r.validate(data_start) for r in recipes]
     first = min([data_start] + [r.first_year(data_start) for r in recipes])
     df = load_long(first, last_year, tour, refresh=refresh, log=log)
+    stamp = df.attrs.get('daten', '')
+    log(f"  Datenstand: {stamp}")
     if transform is not None:
         df = transform(df)
     log(f"  Rohdaten ab {first}: {len(df)} Matches, Rezepte: {', '.join(r.tag for r in recipes) or '-'}")
-    return prepare_recipes(df, recipes, data_start)
+    sources = prepare_recipes(df, recipes, data_start)
+    for matches in sources.values():
+        matches.attrs['daten'] = stamp
+    return sources
 
 
 def _long_stamp(recipe):

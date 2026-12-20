@@ -261,7 +261,7 @@ def test_log_basis_column(tmp_path):
     assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
     log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
-    old_cols = experiment.LOG_COLUMNS[:-1]
+    old_cols = experiment.LOG_COLUMNS[:-2]
     log.write_text(','.join(old_cols) + '\n' + ','.join(['2026-12-18', 'abc', '47', 'atp', 'gbdt.serve']
                                                        + [''] * (len(old_cols) - 5)) + '\n', encoding='utf-8')
     experiment.append_log([{'datum': '2026-12-19', 'commit': 'def', 'issue': 47, 'tour': 'atp',
