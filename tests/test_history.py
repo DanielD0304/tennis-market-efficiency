@@ -58,11 +58,27 @@ def test_recipe_validation():
 
 def test_experiment_args_check_recipes():
     args = experiment.parse_args(['--variants', 'gbdt:history=2005', '--issue', '53'])
-    assert args.recipes == [Recipe(history=2005)]
-    assert experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '53']).recipes == []
-    for bad in ('gbdt:history=2016', 'gbdt:elo2=gibtsnicht'):
+    assert args.recipes['atp'] == {'gbdt': Recipe(2005), 'gbdt:history=2005': Recipe(2005)}
+    assert experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '53']).recipes['wta'] == {
+        'gbdt': Recipe(2005), 'gbdt:seed=1': Recipe(2005)}
+    for bad in ('gbdt:history=2016', 'gbdt:history=None', 'gbdt:history=True', 'gbdt:elo2=gibtsnicht'):
         with pytest.raises(SystemExit):
             experiment.parse_args(['--variants', bad, '--issue', '53'])
+
+
+def test_history_defaults_and_overrides_per_tour(monkeypatch):
+    from src.feature_groups import DEFAULT_HISTORY
+
+    monkeypatch.setitem(DEFAULT_HISTORY, 'wta', 2010)
+    names = ['market', 'elo2', 'gbdt', 'gbdt.form', 'gbdt.plain', 'gbdt:history=2015', 'stack']
+    plan = history.model_recipes(names, 'wta', 2015)
+    assert plan == {'gbdt': Recipe(2010), 'gbdt.form': Recipe(2010), 'gbdt.plain': Recipe(2010),
+                    'gbdt:history=2015': Recipe(2015)}
+    assert history.model_recipes(['gbdt'], 'atp', 2000) == {'gbdt': Recipe(2000)}
+    plan = history.model_recipes(names, 'atp', 2015, {'history': 2008})
+    assert plan['gbdt'] == Recipe(2005) and plan['gbdt.form'] == Recipe(2008)
+    assert plan['gbdt:history=2015'] == Recipe(2015)
+    assert experiment.basis_label('wta', data_start=2009).endswith('Historie ab 2009')
 
 
 def test_make_gbdt_keeps_recipe_out_of_lightgbm():
@@ -271,6 +287,75 @@ def test_long_history_keeps_shared_rows(raw, monkeypatch, tmp_path):
     # Die Basis eines Experiments mit history= ist dieselbe wie ohne
     out = history.load_recipes('atp', [Recipe(history=2017)], 2018, 2019, log=lambda *a: None)
     pd.testing.assert_frame_equal(out[Recipe()], prepare_matches(main, columns=MODEL_COLUMNS))
+
+
+@pytest.mark.parametrize('tour', ['atp', 'wta'])
+def test_cli_gbdt_matches_live_training(tour, monkeypatch, tmp_path):
+    """CLI mit impliziter Vorgeschichte gegen Live-Fit am gleichen Stichtag, auf erfundenen Daten."""
+    pytest.importorskip('lightgbm')
+    from src.evaluation import backtest
+    from src.feature_groups import DEFAULT_HISTORY, default_groups
+    from src.models.gbdt import GBDTParams, train_live
+
+    raw = synthetic_matches(years=(2017, 2018, 2019, 2020), per_month=20, n_players=16, seed=3)
+    raw['tour'] = tour
+    monkeypatch.setitem(DEFAULT_HISTORY, tour, 2017)
+    _, long_path, calls = _two_files(raw, monkeypatch, tmp_path)
+    params = GBDTParams(max_rounds=15, min_data_in_leaf=15, num_threads=1)
+    actual = {}
+
+    def small(*args, **kwargs):
+        predictors = make_predictors(*args, **kwargs)
+        for p in predictors:
+            if hasattr(p, 'shared'):
+                p.min_train, p.params = 300, params
+        return predictors
+
+    def capture(frame, names, predictors, **kwargs):
+        actual.update({p.name: p for p in predictors})
+        actual['pred'] = frame
+
+    monkeypatch.setattr(backtest, 'make_predictors', small)
+    monkeypatch.setattr(backtest, 'report', capture)
+    monkeypatch.setattr(backtest, 'save', lambda *args: 'synthetisch')
+    backtest.main(['--tour', tour, '--models', 'market,elo2,gbdt,stack', '--no-refresh', '--data-start', '2018',
+                   '--start', '2020', '--end', '2020', '--warmup', '0', '--gbdt-refit', 'year'])
+    assert calls == [None, str(long_path)]
+    pred = actual['gbdt']
+    assert pred.recipe == Recipe(2017) and pred.groups == default_groups(tour)
+    assert pred.table['date'].dt.year.min() == 2017
+    assert len(pred.fits) == 1
+    train = raw[raw.tourney_date < '20200101']
+    live = train_live(prepare_matches(train, columns=MODEL_COLUMNS), params=params, train_from=2018, history=2017)
+    n = ((train.tourney_date >= '20180101') & train.status.ne('W/O')).sum()
+    assert pred.fits[0]['n'] == n
+    table = gbdt_table(prepare_matches(raw, columns=MODEL_COLUMNS), groups=live.groups).set_index('match_id')
+    rows = table.loc[actual['pred'].match_id]
+    np.testing.assert_allclose(actual['pred'].p_gbdt, live.predict(rows), rtol=0, atol=1e-12)
+    assert actual['pred'].p_stack.notna().all()
+
+
+def test_runner_attaches_correct_history_per_model(raw, monkeypatch, tmp_path):
+    from src.feature_groups import DEFAULT_HISTORY
+
+    monkeypatch.setitem(DEFAULT_HISTORY, 'atp', 2017)
+    _two_files(raw.assign(tour='atp'), monkeypatch, tmp_path)
+    seen = []
+
+    def check(matches, predictors, *args, **kw):
+        market, base, extra, short = predictors
+        assert base.shared is extra.shared and base.shared is not short.shared
+        assert base.shared.source.year.min() == 2017
+        assert short.shared.source.year.min() == matches.year.min() == 2018
+        seen.append(True)
+        raise StopIteration
+
+    monkeypatch.setattr(experiment, 'walk_forward', check)
+    monkeypatch.setitem(experiment.WINDOWS, 'dev', (2019, 2019))
+    with pytest.raises(StopIteration):
+        experiment.main(['--tour', 'atp', '--data-start', '2018', '--variants', 'gbdt.form,gbdt:history=2018',
+                         '--issue', '123', '--no-cache', '--no-log'])
+    assert seen
 
 
 def test_name_map_needs_clear_majority(raw):

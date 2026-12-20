@@ -217,6 +217,9 @@ def test_backtest_main_frees_raw_frame(monkeypatch):
 
 def test_experiment_main_frees_raw_frame(monkeypatch, tmp_path):
     from src.evaluation import experiment
+    from src.feature_groups import DEFAULT_HISTORY
+
+    monkeypatch.setitem(DEFAULT_HISTORY, 'wta', 2017)  # Beginn der erfundenen Daten
 
     calls, alive = _watch_raw(monkeypatch, experiment)
     with pytest.raises(_Stop):
@@ -230,9 +233,12 @@ def test_experiment_main_frees_raw_frame(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('cluster', ['none', 'player_week'])
 def test_experiment_main_passes_cluster_to_compare(monkeypatch, tmp_path, cluster):
-    """--cluster kommt über load_prepared und run_tour_prepared bei compare_to_base an (Merge von #80 und #85)."""
+    """--cluster kommt über load_recipes und run_tour_prepared bei compare_to_base an (Merge von #80 und #85)."""
     from src.evaluation import experiment
+    from src.feature_groups import DEFAULT_HISTORY
     import src.data_loader as data_loader
+
+    monkeypatch.setitem(DEFAULT_HISTORY, 'wta', 2017)
 
     seen = []
 

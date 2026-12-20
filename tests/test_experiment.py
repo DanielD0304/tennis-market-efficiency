@@ -257,8 +257,8 @@ def test_stat_mask_args_and_cache_key():
 def test_log_basis_column(tmp_path):
     """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
     assert experiment.LOG_COLUMNS[-1] == 'basis'
-    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed'
-    assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity'
+    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed, Historie ab 2005'
+    assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity, Historie ab 2005'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
     log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
     old_cols = experiment.LOG_COLUMNS[:-1]
@@ -268,7 +268,7 @@ def test_log_basis_column(tmp_path):
                             'variante': 'gbdt.form', 'basis': experiment.basis_label('wta')}], log)
     csv = pd.read_csv(log, dtype=str, keep_default_na=False)
     assert list(csv.columns) == experiment.LOG_COLUMNS and len(csv) == 2
-    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox + activity']
+    assert list(csv['basis']) == ['gbdt ohne Gruppen', 'gbdt + serve + elox + activity, Historie ab 2005']
     start, end = experiment.LOG_MARKERS
     doc.write_text(f"{start}\n{end}\n", encoding='utf-8')
     experiment.update_doc(log, doc)
@@ -358,9 +358,10 @@ def test_run_tour_other_base(tmp_path, monkeypatch):
 def test_parse_args_base():
     args = experiment.parse_args(['--variants', 'gbdt,gbdt.plain.elox', '--issue', '47', '--base', 'gbdt.plain'])
     assert args.base == 'gbdt.plain' and args.variant_list == ['gbdt', 'gbdt.plain.elox']
-    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN
-    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox'
-    assert experiment.basis_label('atp', 'gbdt.plain:num_leaves=31') == f"{experiment.BASIS_PLAIN} (num_leaves=31)"
+    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN + ', Historie ab 2005'
+    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox, Historie ab 2005'
+    assert experiment.basis_label('atp', 'gbdt.plain:history=2015:num_leaves=31') == (
+        f"{experiment.BASIS_PLAIN}, Historie ab 2015 (num_leaves=31)")
     with pytest.raises(SystemExit):
         experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--base', 'gbdt.plain'])
     with pytest.raises(SystemExit):

@@ -17,8 +17,8 @@ Training:
 
 Standardmodell (#47, #68): FEATURES plus die Feature-Gruppen der Tour aus feature_groups.DEFAULT_GROUPS (ATP activity +
 context + speed, WTA serve + elox + activity) mit Vorgeschichte ab feature_groups.DEFAULT_HISTORY (2005). Die Historie
-gilt im Live-Training (main) und im Live-Pfad; im Runner ist sie das Rezept 'gbdt:history=2005', 'gbdt' allein läuft
-ab --data-start. Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
+gilt im Live-Training (main), im Live-Pfad und in den CLIs von Backtest und Runner (#123).
+Backtest, Experiment-Runner und Live-Training nehmen die Gruppen von dort; die Tour kommt aus den
 Matches (predictors.tour_of), ohne Tour (tour=None, z.B. in Tests mit GBDTPredictor direkt) gibt es keine Gruppen.
 
 Varianten (#37): Im Backtest und im Experiment-Runner heißt ein Modell 'gbdt.<gruppe>.<gruppe>:<key>=<wert>', z.B.
@@ -529,7 +529,7 @@ class GBDTPredictor(Predictor):
     def prepare(self, matches):
         if self.recipe and self.shared.source is None:
             raise RuntimeError(f"{self.name} braucht einen eigenen Datenstand ({self.recipe.tag}): nur über den "
-                               f"Experiment-Runner (history.load_recipes, attach_sources)")
+                               f"Experiment-Runner oder Backtest (history.load_recipes, attach_sources)")
         self.table = self.shared.get(matches)
         # Matrix der eigenen Spalten (bei der Standardtabelle eine Sicht auf den Feature-Block, keine Kopie), dazu
         # Datum und Label je Zeile; _train und predict greifen über Zeilenpositionen zu statt über .loc-Kopien (#80)
