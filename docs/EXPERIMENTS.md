@@ -159,6 +159,37 @@ besser ist.
 | 15.11.2026 | Mittel der Logits elo2 und gbdt (Gewicht 0,2) | ATP und WTA, 2024–2026, Haupttour | | 0,0000 | | verworfen | Analyse, #55 |
 | 15.11.2026 | Platt-Kalibrierung je Level | 2024–2026 | Steigung 0,95 bis 1,02, also kaum etwas zu holen | | | nicht verfolgt | Analyse, #39 |
 
+### Aufschlag- und Returnvektoren in der Simulation (#143)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/143) und
+Messung vom 20.12.2026 auf `dc857c7` mit
+`python -m src.evaluation.simulate_serve --csv docs/experiments/serve-143.csv`
+(für Wiederholung neuen Pfad verwenden). 146,9 CPU-Sekunden, 0,2 GB Spitze. Im ersten
+Probelauf erreichte ein Fit die Grenze von 300 Iterationen. Mit Obergrenze 3.000 bei
+unveränderter Toleranz und Modellvorgabe konvergierten alle 192 Fits.
+[Versuchsaufbau](DETAILS.md#gelernte-aufschlag--und-returnvektoren-143) und
+[alle Vergleiche](experiments/serve-143.csv).
+
+Differenz im Log Loss **je simuliertem Aufschlagpunkt** auf 480 neuen Paarungen je Welt,
+vier Dimensionen minus separat geschätzter Stärke ohne Interaktion. Gepaarte 95-%-Intervalle
+über 16 Welten (Seeds 0–15), 2.000 Ziehungen, Seed 0. Die Korrelation misst die Übereinstimmung
+des wahren und des geschätzten Paarungseffekts, gemittelt über die Welten.
+
+| Effektgröße | Trainingsmatches je Spieler | Differenz [95-%-KI] | Welten besser | Korrelation |
+|---|---:|---|---:|---:|
+| 0 | 48 | −0,0000001 [−0,00000055, +0,00000021] | 10/16 | – |
+| 0 | 192 | +0,000104 [+0,000081, +0,000127] | 0/16 | – |
+| 0,12 | 48 | −0,000270 [−0,000339, −0,000210] | 16/16 | 0,519 |
+| 0,12 | 192 | −0,001231 [−0,001403, −0,001088] | 16/16 | 0,868 |
+| 0,32 | 48 | −0,007405 [−0,008074, −0,006751] | 16/16 | 0,905 |
+| 0,32 | 192 | −0,010004 [−0,010746, −0,009306] | 16/16 | 0,970 |
+
+Bei eingebautem Effekt war der vollständige Fit auch besser als derselbe Fit mit entferntem
+Term oder vertauschten Identitäten. Ohne Wechselwirkung gab es bei kurzer Historie kaum einen
+Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Simulation erzeugt
+genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
+Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
+
 ### Ortswechsel nach späten Runden (#135)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/135) am 20.12.2026

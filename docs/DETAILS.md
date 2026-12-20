@@ -204,6 +204,45 @@ Nullauffüllung im Lader wie echte Nullen aussehen. Punktzahlen messen keine Lau
 aus #73 erlaubt noch keine verlässlichen Ruhezeiten in Stunden. Ergebnisse müssen mit diesen
 Einschränkungen und dem Datenstand des jeweiligen Laufs bewertet werden.
 
+### Gelernte Aufschlag- und Returnvektoren (#143)
+
+Der eigenständige Prototyp in `src/models/serve_interaction.py` schätzt, wie oft ein Spieler
+einen eigenen Aufschlagpunkt gegen einen bestimmten Gegner gewinnt. Er liefert zwei
+Wahrscheinlichkeiten pro Begegnung, je eine für den eigenen Aufschlag. Sie müssen sich nicht zu
+eins addieren. Der Logit für Aufschläger i, Returnspieler j und Belag k ist
+
+```text
+c[k] + s[i] - r[j] + U[i] · V[j]
+```
+
+Der erste Teil beschreibt den Belag und die allgemeinen Aufschlag- und Returnstärken. Jeder
+Spieler hat zwei Vektoren mit je vier Einträgen. Ihr Skalarprodukt soll eine Besonderheit
+der Paarung erklären. Die einzelnen Koordinaten haben keine feste taktische Bedeutung.
+Die Kontrolle mit `dim=0` schätzt Belag und Stärken auf denselben Zeilen neu.
+
+- Eine Instanz pro Tour, vollständiger neuer Fit mit `Match.day < cutoff`. Ab dem Stichtag
+  bleiben die Parameter bis zum nächsten Fit unverändert. Unbekannte Tage, W/O und ungültige
+  Namen entfallen. Unbrauchbare Punktzahlen entfallen je Aufschlagrichtung. Ganzzahlige
+  Siege am eigenen Aufschlag müssen zwischen null und der positiven Gesamtzahl liegen.
+- Optimiert wird der summierte binomiale Log Loss mit quadratischer Strafe (halbe Quadratsumme
+  mal 1 für den Belag, 25 für Stärken und 55 für Faktoren). L-BFGS-B mit analytischem
+  Gradienten. Kleine unabhängige Startwerte für beide Vektoren verhindern Stillstand bei null.
+  Unbekannte Spieler tragen null bei, bei unbekanntem Belag gilt das Mittel der Belag-Logits.
+- `python -m src.evaluation.simulate_serve` erzeugt rein synthetische Welten. Jede umfasst
+  64 Spieler mit unabhängigen normalverteilten Stärken (Standardabweichung 0,25), drei
+  Belag-Logits (0,45, 0,30, 0,60) und normalverteilte Vierervektoren je Rolle. Der wahre
+  Zusatz ist das Skalarprodukt mal der eingestellten Effektgröße geteilt durch zwei.
+  Beide Richtungen enthalten je 70 simulierte Aufschlagpunkte.
+- Von 63 zufällig angeordneten Runden dienen 48 als Lernplan und die übrigen 15 als
+  Prüfplan. Ein oder vier Durchgänge ergeben 48 oder 192 Trainingsmatches je Spieler.
+  Wiederholungen haben neue Punktergebnisse. Die Prüfung umfasst dieselben 480 unbekannten
+  Paarungen je Welt und Effektgröße. Keine Prüfpartie fließt in einen Fit ein.
+- Die [Tabelle](experiments/serve-143.csv) vergleicht das vollständige Modell mit der
+  Stärkekontrolle (`strength`), demselben Fit ohne Skalarprodukt (`without`) und einem
+  festen Tausch aller Spieleridentitäten nur im Skalarprodukt (`shuffled`). Die Korrelation
+  bezieht sich auf den geschätzten und wahren Zusatz in den Prüfpaarungen. Bei Effekt null
+  ist sie undefiniert. Die Simulation sagt nichts über reale Matchsiege oder Marktpreise aus.
+
 ## Datenquellen
 
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
