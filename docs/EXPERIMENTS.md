@@ -190,6 +190,44 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Punktprognosen auf der Haupttour (#147)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/147)
+und Messung am 20.12.2026 auf `199050e`, Dev 2021–2024 mit quartalsweisem Refit.
+`matches.csv` (677.640 Zeilen, 27.11.2026 14:27:46 UTC) SHA-256-Präfix `ec05a37a3d94`,
+tennis-data 2015–2024 in Jahresfolge ATP `3021342dc677`, WTA `6ea3e4881050`.
+Laufzeit ATP 63,0 und WTA 51,1 CPU-Sekunden, je 1,2 GB Spitze.
+Wiederholungen mit neuen Dateinamen.
+
+```bash
+python -m src.evaluation.serve_points --tour atp --csv docs/experiments/serve-147-atp.csv
+python -m src.evaluation.serve_points --tour wta --csv docs/experiments/serve-147-wta.csv
+```
+
+[Verfahren](DETAILS.md#punktprognosen-auf-der-haupttour-147), [ATP](experiments/serve-147-atp.csv)
+und [WTA](experiments/serve-147-wta.csv). Log Loss **je Aufschlagpunkt**, vier Dimensionen
+minus neu geschätzte Stärke ohne Interaktion. Positive Differenzen sind schlechter.
+Gepaarte 95-%-Intervalle aus 2.000 Ziehungen von Turnierwochen, Seed 0.
+
+| Tour | Paarungen | Matches | Punkte | Differenz [95-%-KI] | Quartale besser |
+|---|---|---:|---:|---|---:|
+| ATP | alle | 9.686 | 1.579.167 | +0,000113 [+0,000077, +0,000147] | 0/16 |
+| WTA | alle | 8.753 | 1.268.415 | +0,000141 [+0,000104, +0,000180] | 0/16 |
+| ATP | im Training ungesehen | 5.604 | 914.824 | +0,000064 [+0,000029, +0,000099] | 4/16 |
+| WTA | im Training ungesehen | 5.504 | 799.947 | +0,000108 [+0,000074, +0,000143] | 1/16 |
+
+Von 16.548 abgeschlossenen ATP- und 15.664 WTA-Einzeln waren 9.686 bzw. 8.753 auswertbar.
+Auch mit Spielerwochen liegen alle vier Intervalle oberhalb von null. Gegenüber demselben
+Fit mit ausgeschaltetem Skalarprodukt beträgt die Differenz auf allen Paarungen +0,000113
+bzw. +0,000135. Gegenüber den einfachen Profilen der letzten 30 Spiele ist das Modell
+besser (−0,000318 bzw. −0,000420). Auf beiden Touren erzielt das einfachere Modell aus
+Belag und Spielstärken einen noch geringeren Log Loss.
+
+**Entscheidung.** Keine Integration dieser Interaktion in das Matchmodell. Die synthetische
+Wiederfindung aus #143 überträgt sich hier nicht auf echte Punktprognosen. Der Test erfasst
+nur zeitlich konstante Vektoren je Fit und einen Teil der Matches. Keine Bewertung anderer
+Stilmodelle oder eines Vorteils gegenüber dem Markt.
+
 ### Ortswechsel nach späten Runden (#135)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/135) am 20.12.2026
