@@ -448,6 +448,37 @@ python -m src.evaluation.diagnose --predictions data/eval/predictions.parquet --
 python -m src.evaluation.diagnose --predictions neu.parquet --compare alt.parquet
 ```
 
+**Seltene Belastungsfälle** ([#133](https://github.com/DanielD0304/tennis-market-efficiency/issues/133)).
+`fatigue_cases.py` teilt die Spieler vor jedem Haupttourmatch ein. Die Historie beginnt 2015 und
+umfasst alle Level. Nur gespielte Matches zählen. Für den Tagesabstand müssen sowohl der aktuelle
+als auch der vorige Matchtag vom Turnierstart abweichen und mit der Chronologie übereinstimmen.
+Es gibt keine Stundendaten. Bei gleichem Tag, fehlender Historie oder unklarem Abstand bleibt die
+Seite unbekannt. Für die Belastung wird die erfasste Spielzeit verwendet, ohne Schätzung aus Games.
+
+- `recovery` gilt bei mindestens einem der drei Fälle. Mindestens 180 Minuten im letzten Match
+  vor ein oder zwei Tagen, mindestens vier bestätigte Einsätze binnen sieben Tagen mit derselben
+  kurzen Pause oder zuletzt ein Titel in einem anderen Turnier vor ein bis drei Tagen.
+- `condition` bedeutet beim letzten Match vor ein oder zwei Tagen mindestens zehn Prozentpunkte
+  weniger gewonnene Aufschlagpunkte als zuvor. Der Vorwert ist das Verhältnis der Summen aus den
+  zehn davor gespielten Matches mit mindestens fünf verwertbaren Statistiken. Aufgegebene Matches
+  liefern keinen Wert. Das Merkmal beschreibt die Leistung und erlaubt keine Verletzungsdiagnose.
+
+`fatigue.py` wertet genau eine betroffene Seite gegen eine eindeutig negative Gegenseite aus.
+Beide positiv, beide negativ und unklar werden getrennt gezählt. Der Modellvergleich nutzt die
+vollständigen Trainingsstichproben und unterteilt erst die Vorhersagen. `mean` bezeichnet im
+Marktbericht Siege minus erwartete Siege je Match aus Sicht der betroffenen Seite, im Modellbericht
+den Log Loss der Variante minus Basis. `base_mean` ist der entsprechende Prognosefehler der Basis,
+`gap` der Log Loss der Variante minus Markt. Messung nur im Dev-Fenster, mit den Masken aus #127.
+
+```bash
+python -m src.evaluation.fatigue                  # Marktbericht, ohne neue Fits
+python -m src.evaluation.fatigue --fit --tour atp # mit den Gruppen aus #129, analog für wta
+python -m src.evaluation.fatigue --read           # lokal gespeicherte Vorhersagen beider Touren
+```
+
+Die Parquet-Dateien unter `data/eval/fatigue-133-<tour>.parquet` bleiben lokal und werden nicht
+überschrieben. Die [Ergebnisse](EXPERIMENTS.md#belastungsfälle-133) dienen der Diagnose.
+
 **Stand:** Jede Stufe schlägt die vorige, aber kein Modell und kein Stack senkt den Log Loss des Markts signifikant,
 Go/No-Go überall **NO-GO**. Zahlen je Jahr und Level, Rauschgrenze und Befehl: [`BASELINE.md`](BASELINE.md).
 

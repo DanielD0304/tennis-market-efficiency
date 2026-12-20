@@ -147,6 +147,42 @@ deutlich weniger.
 Differenzen als Log Loss Variante minus Basis, negativ ist besser. „Quartale" = Quartale, in denen die Variante
 besser ist.
 
+### Belastungsfälle (#133)
+
+Explorative Diagnose nach #127. Definitionen vor der Teilmengenauswertung in
+[#133](https://github.com/DanielD0304/tennis-market-efficiency/issues/133) festgehalten.
+Am 20.12.2026 mit `python -m src.evaluation.fatigue` auf `aaac8f1`, Dev 2021–2024 mit den
+Masken aus #127. `matches.csv` mit SHA-256-Präfix `ec05a37a3d94`. ATP 15,0 CPU-Sekunden
+und 1,3 GB Spitze, WTA 11,7 CPU-Sekunden und 1,4 GB Spitze.
+
+Haupttour mit scharfem Preis. Abweichung in Prozentpunkten aus Sicht der einzigen betroffenen
+Seite, tatsächliche Siegquote minus mittlere Marktprognose. Negative Werte bedeuten weniger Siege
+als erwartet. 95-%-Intervalle einzeln aus 2.000 Ziehungen über Turnierwochen, Seed 0.
+Die drei Teilgruppen der Belastung können sich überschneiden.
+
+| Tour | Fall | Genau eine Seite | Siege | Turnierwochen | Abweichung | 95-%-Intervall |
+|---|---|---:|---:|---:|---:|---|
+| ATP | Belastung insgesamt | 728 | 356 | 204 | +0,31 | [−2,71, +3,42] |
+| ATP | Langes Match | 407 | 177 | 133 | +2,42 | [−1,27, +6,41] |
+| ATP | Dichte Woche | 386 | 219 | 157 | +0,57 | [−3,98, +4,84] |
+| ATP | Kurz nach Titel | 51 | 29 | 43 | −9,13 | [−21,08, +3,16] |
+| ATP | Aufschlageinbruch | 51 | 34 | 41 | +14,03 | [+1,99, +25,34] |
+| WTA | Belastung insgesamt | 196 | 103 | 113 | +2,79 | [−3,61, +8,85] |
+| WTA | Langes Match | 62 | 27 | 56 | +2,46 | [−10,57, +15,55] |
+| WTA | Dichte Woche | 221 | 129 | 104 | +5,99 | [−0,43, +12,03] |
+| WTA | Kurz nach Titel | 23 | 15 | 22 | −2,21 | [−18,33, +12,23] |
+| WTA | Aufschlageinbruch | 17 | 9 | 16 | −1,98 | [−27,98, +24,79] |
+
+Von 10.295 ATP- und 9.527 WTA-Matches blieben bei der Gesamtbelastung 5.999 bzw. 7.627
+unklar. Bei 200 bzw. 121 waren beide belastet, bei 3.368 bzw. 1.583 beide unbelastet im Sinne
+der Regel. Eine Komponente kann mehr eindeutige Fälle haben als die Kombination, wenn die
+Belastung der Gegenseite durch andere Komponenten nicht auszuschließen ist.
+
+Die erwartete Überschätzung bei hoher Belastung ist auf keiner Tour belegt. Der ATP-Befund beim
+Aufschlageinbruch geht in die Gegenrichtung. Die kleine Stichprobe, die Auswahl nach Verfügbarkeit
+und mehrere Vergleiche begrenzen die Aussage. Eine Leistungseinbuße kann bereits im Preis enthalten
+sein. Dieser Vergleich mit dem Markt misst noch nicht den Effekt der Modellvarianten aus #127.
+
 ### Vor dem Protokoll (aus Docstrings und PRs übernommen, nicht nach der Regel oben gemessen)
 
 | Datum | Variante | Tour, Fenster | alle Level | Haupttour | Quartale | Entscheidung | Quelle |
