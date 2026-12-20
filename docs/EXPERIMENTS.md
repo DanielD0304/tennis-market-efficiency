@@ -159,6 +159,37 @@ besser ist.
 | 15.11.2026 | Mittel der Logits elo2 und gbdt (Gewicht 0,2) | ATP und WTA, 2024–2026, Haupttour | | 0,0000 | | verworfen | Analyse, #55 |
 | 15.11.2026 | Platt-Kalibrierung je Level | 2024–2026 | Steigung 0,95 bis 1,02, also kaum etwas zu holen | | | nicht verfolgt | Analyse, #39 |
 
+### Aufschlag- und Returnvektoren in der Simulation (#143)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/143) und
+Messung vom 20.12.2026 auf `dc857c7` mit
+`python -m src.evaluation.simulate_serve --csv docs/experiments/serve-143.csv`
+(für Wiederholung neuen Pfad verwenden). 146,9 CPU-Sekunden, 0,2 GB Spitze. Im ersten
+Probelauf erreichte ein Fit die Grenze von 300 Iterationen. Mit Obergrenze 3.000 bei
+unveränderter Toleranz und Modellvorgabe konvergierten alle 192 Fits.
+[Versuchsaufbau](DETAILS.md#gelernte-aufschlag--und-returnvektoren-143) und
+[alle Vergleiche](experiments/serve-143.csv).
+
+Differenz im Log Loss **je simuliertem Aufschlagpunkt** auf 480 neuen Paarungen je Welt,
+vier Dimensionen minus separat geschätzter Stärke ohne Interaktion. Gepaarte 95-%-Intervalle
+über 16 Welten (Seeds 0–15), 2.000 Ziehungen, Seed 0. Die Korrelation misst die Übereinstimmung
+des wahren und des geschätzten Paarungseffekts, gemittelt über die Welten.
+
+| Effektgröße | Trainingsmatches je Spieler | Differenz [95-%-KI] | Welten besser | Korrelation |
+|---|---:|---|---:|---:|
+| 0 | 48 | −0,0000001 [−0,00000055, +0,00000021] | 10/16 | – |
+| 0 | 192 | +0,000104 [+0,000081, +0,000127] | 0/16 | – |
+| 0,12 | 48 | −0,000270 [−0,000339, −0,000210] | 16/16 | 0,519 |
+| 0,12 | 192 | −0,001231 [−0,001403, −0,001088] | 16/16 | 0,868 |
+| 0,32 | 48 | −0,007405 [−0,008074, −0,006751] | 16/16 | 0,905 |
+| 0,32 | 192 | −0,010004 [−0,010746, −0,009306] | 16/16 | 0,970 |
+
+Bei eingebautem Effekt war der vollständige Fit auch besser als derselbe Fit mit entferntem
+Term oder vertauschten Identitäten. Ohne Wechselwirkung gab es bei kurzer Historie kaum einen
+Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Simulation erzeugt
+genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
+Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
+
 ### Ortswechsel nach späten Runden (#135)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/135) am 20.12.2026
@@ -194,6 +225,107 @@ Ausland gegen Inland und der kurzen gegen die längere Pause enthalten alle Inte
 Nur drei ATP- und sechs WTA-Fälle blieben am gleichen Ort. Die Auswahl der Spieler, die schnell
 wieder antreten, die Datenlücken und die vielen Auswertungen erlauben keine kausale Aussage.
 Keine Änderung des Modells oder der Annahmeregel.
+
+### Reise und Erholung in Stunden (#137)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/137) und Messung
+am 20.12.2026 mit `86be588`. Nach `python -m src.sources.match_times` lief
+`python -m src.evaluation.travel_load --csv docs/experiments/travel-load-137.csv` für beide Touren
+in 107,2 CPU-Sekunden mit 1,2 GB Spitze. Für Wiederholungen einen neuen Dateinamen wählen.
+SHA-256-Präfixe von `matches.csv` (677.640 Zeilen, 27.11.2026 14:27:46 UTC) `ec05a37a3d94`,
+tennis-data 2015–2024 in Jahresfolge ATP `3021342dc677`, WTA `6ea3e4881050`, ESPN 2015–2024
+in Quartalsfolge ATP `5db4d01c6df4`, WTA `e5ec4e096643`.
+
+**Zeitquelle.** Unter 30.942 ATP- und 33.566 WTA-IDs gab es kein Matchende im Feld `endDate`.
+18.794 bzw. 17.355 Startzeiten konnten zugeordnet werden. Kein Eintrag meldete eine Unterbrechung.
+Das ist keine Gewähr für unterbrechungsfreie Matches. Ausgewertet wurde ausschließlich die
+[Näherung aus Startzeiten und Dauer](DETAILS.md#reise-und-erholung-in-stunden-137).
+Für verifizierte Endzeiten liegt kein Messwert vor.
+
+**Vergleich.** Haupttour mit scharfem Preis auf Dev 2021–2024, Ortswechsel nach verlorenen
+Halbfinals, verlorenen Finals und Titeln zusammen. Quartalsweise Korrektur des Marktlogits nur
+mit früheren Fällen ab 2015. Angegeben ist Log Loss der personalisierten Korrektur minus Referenz
+auf denselben Partien. 95-%-Intervalle aus 2.000 gepaarten Ziehungen von Turnierwochen, Seed 0.
+Die [vollständige Tabelle](experiments/travel-load-137.csv) enthält auch die Einzelwerte und
+Fallzahlen. Negative Differenzen sind besser.
+
+| Tour, Tage | vollständig / möglich | gegen Markt [95-%-KI] | gegen additive Korrektur [95-%-KI] | gegen gemeinsame Last ohne Personalisierung [95-%-KI] |
+|---|---:|---|---|---|
+| ATP, 1–3 | 161 / 218 | −0,00116 [−0,00752, +0,00554] | −0,00405 [−0,01141, +0,00276] | −0,00349 [−0,01061, +0,00327] |
+| WTA, 1–3 | 77 / 113 | +0,02117 [+0,00169, +0,04327] | +0,00201 [−0,00068, +0,00533] | +0,00136 [−0,00051, +0,00374] |
+| ATP, 1–7 | 255 / 361 | +0,00107 [−0,00325, +0,00543] | −0,00192 [−0,00684, +0,00280] | −0,00182 [−0,00659, +0,00279] |
+| WTA, 1–7 | 130 / 212 | +0,01691 [+0,00331, +0,03195] | +0,00123 [−0,00036, +0,00339] | +0,00097 [−0,00016, +0,00252] |
+
+Im kurzen Fenster hatten 160 ATP- und 77 WTA-Fälle eigene Beobachtungen zu beiden Laststufen.
+Mit den Statistikmasken aus #127 blieben 138 bzw. 45 der vollständigen Fälle übrig. Bei mindestens
+1.000 km, höchstens 48 Stunden und mindestens 160 Punkten ohne Ass oder Doppelfehler gab es nur
+zwei ATP-Partien (beide gewonnen, im Mittel 65,5 % erwartet) und eine WTA-Partie (verloren,
+49,7 % erwartet). Bei einem oder zwei Blöcken ist auch ein rechnerisches Bootstrap-Intervall
+inhaltlich nicht belastbar. Die spezifische Hypothese für extreme Belastung bleibt offen.
+
+**Entscheidung.** Keine Übernahme. Auf ATP war der Punktwert im kurzen Fenster besser als der
+Markt, das Intervall enthält null und über die ganze Woche wechselt das Vorzeichen. Auf WTA war
+die Korrektur in beiden Fenstern schlechter. Ein eigener Nutzen der Personalisierung ist auf
+keiner Tour belegt. Explorative Anschlussdiagnose zu #135 auf demselben Dev-Fenster, keine neue
+GBDT-Gruppe oder Änderung der Annahmeregel. Die Stichprobe enthält nur tatsächlich angetretene
+Spieler mit verfügbaren Eingängen. Aussagen über die Ursache eines Leistungseinbruchs sind daraus
+nicht möglich.
+
+### Wechsel binnen 48 Stunden (#139)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/139) und Messung
+am 20.12.2026 mit `ee93264`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --csv docs/experiments/switch-139.csv` (für Wiederholungen
+neuen Pfad wählen). 79,2 CPU-Sekunden, 1,4 GB Spitze. Haupttour, scharfer Markt, Dev 2021–2024,
+alle Runden. [Definitionen](DETAILS.md#wechsel-binnen-48-stunden-139) und
+[Aggregate](experiments/switch-139.csv). Abweichung vom Markt in Prozentpunkten und
+95-%-Intervall aus 2.000 Ziehungen von Turnierwochen mit Seed 0.
+
+| Gruppe | ATP n | ATP Abweichung [95-%-KI] | WTA n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| Wechsel, 0–48 h | 44 | −7,5 [−22,9, +7,1] | 41 | +1,1 [−11,9, +13,5] |
+| Davon andere Stadt | 41 | −8,2 [−25,0, +7,5] | 33 | +1,2 [−14,4, +15,6] |
+| Wechsel, >48 bis 96 h | 598 | +2,4 [−0,9, +5,8] | 362 | −2,0 [−6,9, +2,8] |
+| Gleiches Turnier und Ort, 0–48 h | 6.689 | +0,05 [−0,52, +0,60] | 5.461 | +0,30 [−0,25, +0,87] |
+
+Alle 85 kurzfristigen Wechsel betrafen ein anderes Turnier, davon 74 auch einen anderen Ort.
+In keiner Partie trafen zwei erkannte kurzfristige Wechsler aufeinander. Auf ATP standen
+23 Siege 26,31 erwarteten gegenüber, auf WTA 28 Siege 27,55 erwarteten. Gegenüber längerer
+Pause beim Wechsel betrug die Differenz auf ATP −9,9 [−25,9, +4,9] und auf WTA +3,1
+[−10,6, +17,0] Punkte. Gegenüber derselben kurzen Pause ohne Wechsel waren es −7,6
+[−23,0, +7,7] und +0,8 [−13,0, +13,9] Punkte.
+
+Die Abstände sind Näherungen. Von allen Wechseln unabhängig vom Abstand fehlten auf ATP
+3.814 von 8.950 und auf WTA 4.077 von 8.027 Zeitpaaren. Wer gar nicht antritt, fehlt ebenfalls.
+Die ATP-Abweichung ist unsicher und auf WTA nicht zu sehen. Kein belastbarer Hinweis auf einen
+gemeinsamen Marktfehler. Keine Änderung des Modells oder der Annahmeregel.
+
+### Sechs Jahre vor dem Holdout (#141)
+
+[Festlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/141) und Auswertung
+am 20.12.2026 mit `ac26f74`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --six-years --csv docs/experiments/switch-141.csv`
+(bei Wiederholung neuer Pfad), 51,7 CPU-Sekunden, 1,4 GB Spitze.
+[Definitionen](DETAILS.md#sechs-jahre-vor-dem-holdout-141) und [Aggregate](experiments/switch-141.csv).
+Die 20 Kontrollzeilen 2021–2024 stimmen in allen ursprünglichen Spalten exakt mit #139 überein.
+
+Haupttour, Turnier- oder Ortswechsel in höchstens 48 geschätzten Stunden. Abweichung der
+Siegquote von der fairen Marktprognose in Prozentpunkten, 95-%-Intervalle aus 2.000 Ziehungen
+von Turnierwochen, Seed 0. Rein deskriptiv, kein Training und keine Modellentscheidung.
+
+| Zeitraum | ATP Siege / n | ATP Abweichung [95-%-KI] | WTA Siege / n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| 2019–2024 | 35 / 62 | −3,5 [−16,0, +7,7] | 33 / 54 | −3,0 [−15,6, +9,6] |
+| 2019–2021 | 19 / 31 | +3,2 [−11,4, +16,2] | 15 / 25 | −3,2 [−20,5, +17,0] |
+| 2022–2024 | 16 / 31 | −10,3 [−28,3, +8,1] | 18 / 29 | −2,9 [−20,9, +13,7] |
+| Spät minus früh | | −13,5 [−36,4, +9,9] | | +0,3 [−27,8, +23,9] |
+
+Insgesamt waren auf ATP 37,19 und auf WTA 34,64 Siege erwartet. Bei zusätzlichem Ortswechsel
+lagen 59 ATP- und 46 WTA-Fälle vor (−3,8 bzw. −3,7 Punkte). Von allen erkannten Wechseln
+ohne Zeitgrenze fehlten auf ATP 5.094 von 12.203 und auf WTA 5.545 von 10.892 Zeitpaaren.
+Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den Vergleich.
+Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
+Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
 ### Gleichnamige Spieler im Live-Pfad (#124)
 

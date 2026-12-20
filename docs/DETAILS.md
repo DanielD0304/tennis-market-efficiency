@@ -214,6 +214,45 @@ Nullauffüllung im Lader wie echte Nullen aussehen. Punktzahlen messen keine Lau
 aus #73 erlaubt noch keine verlässlichen Ruhezeiten in Stunden. Ergebnisse müssen mit diesen
 Einschränkungen und dem Datenstand des jeweiligen Laufs bewertet werden.
 
+### Gelernte Aufschlag- und Returnvektoren (#143)
+
+Der eigenständige Prototyp in `src/models/serve_interaction.py` schätzt, wie oft ein Spieler
+einen eigenen Aufschlagpunkt gegen einen bestimmten Gegner gewinnt. Er liefert zwei
+Wahrscheinlichkeiten pro Begegnung, je eine für den eigenen Aufschlag. Sie müssen sich nicht zu
+eins addieren. Der Logit für Aufschläger i, Returnspieler j und Belag k ist
+
+```text
+c[k] + s[i] - r[j] + U[i] · V[j]
+```
+
+Der erste Teil beschreibt den Belag und die allgemeinen Aufschlag- und Returnstärken. Jeder
+Spieler hat zwei Vektoren mit je vier Einträgen. Ihr Skalarprodukt soll eine Besonderheit
+der Paarung erklären. Die einzelnen Koordinaten haben keine feste taktische Bedeutung.
+Die Kontrolle mit `dim=0` schätzt Belag und Stärken auf denselben Zeilen neu.
+
+- Eine Instanz pro Tour, vollständiger neuer Fit mit `Match.day < cutoff`. Ab dem Stichtag
+  bleiben die Parameter bis zum nächsten Fit unverändert. Unbekannte Tage, W/O und ungültige
+  Namen entfallen. Unbrauchbare Punktzahlen entfallen je Aufschlagrichtung. Ganzzahlige
+  Siege am eigenen Aufschlag müssen zwischen null und der positiven Gesamtzahl liegen.
+- Optimiert wird der summierte binomiale Log Loss mit quadratischer Strafe (halbe Quadratsumme
+  mal 1 für den Belag, 25 für Stärken und 55 für Faktoren). L-BFGS-B mit analytischem
+  Gradienten. Kleine unabhängige Startwerte für beide Vektoren verhindern Stillstand bei null.
+  Unbekannte Spieler tragen null bei, bei unbekanntem Belag gilt das Mittel der Belag-Logits.
+- `python -m src.evaluation.simulate_serve` erzeugt rein synthetische Welten. Jede umfasst
+  64 Spieler mit unabhängigen normalverteilten Stärken (Standardabweichung 0,25), drei
+  Belag-Logits (0,45, 0,30, 0,60) und normalverteilte Vierervektoren je Rolle. Der wahre
+  Zusatz ist das Skalarprodukt mal der eingestellten Effektgröße geteilt durch zwei.
+  Beide Richtungen enthalten je 70 simulierte Aufschlagpunkte.
+- Von 63 zufällig angeordneten Runden dienen 48 als Lernplan und die übrigen 15 als
+  Prüfplan. Ein oder vier Durchgänge ergeben 48 oder 192 Trainingsmatches je Spieler.
+  Wiederholungen haben neue Punktergebnisse. Die Prüfung umfasst dieselben 480 unbekannten
+  Paarungen je Welt und Effektgröße. Keine Prüfpartie fließt in einen Fit ein.
+- Die [Tabelle](experiments/serve-143.csv) vergleicht das vollständige Modell mit der
+  Stärkekontrolle (`strength`), demselben Fit ohne Skalarprodukt (`without`) und einem
+  festen Tausch aller Spieleridentitäten nur im Skalarprodukt (`shuffled`). Die Korrelation
+  bezieht sich auf den geschätzten und wahren Zusatz in den Prüfpaarungen. Bei Effekt null
+  ist sie undefiniert. Die Simulation sagt nichts über reale Matchsiege oder Marktpreise aus.
+
 ## Datenquellen
 
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
@@ -592,6 +631,101 @@ Mit `--csv <neuer Pfad>` werden ausschließlich aggregierte Werte geschrieben. I
 [Ergebnistabelle](experiments/travel-135.csv) sind `delta`, `lo` und `hi` Anteile.
 Ist `comparison` belegt, bedeutet `delta` die Differenz zwischen `group` und `comparison`.
 Die Turnierwochen werden für beide Gruppen gemeinsam gezogen.
+
+### Reise und Erholung in Stunden (#137)
+
+`src/evaluation/travel_load.py` verwendet den Ortswechsel aus #135 mit Archivnachweis für
+2015–2024. Untersucht wird das erste Match in einer anderen Stadt nach Halbfinalniederlage,
+Finalniederlage oder Titel. `short` umfasst ein bis drei, `week` ein bis sieben Kalendertage.
+Vor der Messung müssen die lokalen tennis-data-Tabellen beider Touren und die optionale
+GeoNames-Bibliothek aus #135 vorhanden sein.
+
+```bash
+python -m src.sources.match_times
+python -m src.evaluation.travel_load
+python -m src.evaluation.travel_load --verified data/verified_utc.csv
+```
+
+Der erste Befehl lädt einmalig die [ESPN-Spielpläne](https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard?dates=20240714)
+in Quartalen nach `data/raw/match_times/`. Vorhandene Dateien bleiben unverändert. Gespeichert
+werden Zeitangaben, Kennzeichen, ID und alphabetisch sortierte Namen aus den Einzeln.
+Der zweite Befehl rechnet mit diesen Zeiten. Der dritte ist ein unabhängiger, optionaler Lauf
+für extern bestätigte Uhrzeiten. Beide Auswertungen akzeptieren `--csv <neuer Pfad>` für Aggregate.
+
+- **Näherung** (`estimated`). Der Abstand ist die Differenz der ESPN-Startzeiten in UTC abzüglich
+  der gemeldeten Dauer der vorigen Partie. Bedingung sind `timeValid`, vollständige Namen nach
+  Normalisierung und eine eindeutige Paarung je Tour im möglichen UTC-Fenster des lokalen Tages
+  (UTC+14 bis UTC−12). Bis einschließlich 30.06.2018 entfallen die auffälligen Uhrzeiten
+  04:00 und 05:00 UTC. Fehlt bei der vorigen Partie die Dauer oder die ausdrückliche Angabe
+  `wasSuspended=false`, entfällt der Abstand. Das Archiv kann geplante Startzeiten enthalten,
+  Unterbrechungen können fehlen. Die Endzeit eines Turniers wäre als Matchende ungeeignet.
+- **Bestätigte Zeiten** (`verified`). Die lokale CSV braucht `tour,match_id,start_utc,end_utc`,
+  mit der ID aus `prepare_matches` und ISO-Zeiten mit UTC-Offset. Für die aktuelle Partie reicht
+  der Start. Für die vorige ist ein bestätigtes Ende nötig. Minuten werden nur für die Intensität
+  verwendet. Diese Auswertung füllt keine Lücken aus dem ESPN-Archiv. In beiden Läufen bleiben
+  negative Abstände unbekannt. Das Zeitfenster enthält auch die Reise und sagt nichts über Schlaf aus.
+
+Für die Vorbelastung zählen die Punkte beider Spieler ohne Asse und Doppelfehler im letzten
+gespielten Match. Fehlende Statistiken bleiben unbekannt. Für die Personalisierung werden bis
+zu 80 frühere Abweichungen Sieg minus faire Marktprognose auf der Haupttour mit scharfem Preis
+verwendet, auch innerhalb eines Turniers. Voraussetzung sind beobachtete Belastung und Pause im
+Fenster von ein bis sieben Tagen. Ab 160 Punkten und bei höchstens 48 Stunden Abstand gilt die
+Last als hoch. Die Ridge-Steigung `T` für hohe gegenüber sonstiger Last hat einen freien
+Achsenabschnitt und Strafe 12. Fehlt eine der Gruppen, gilt `T = 0`. Ergebnisse werden erst
+am nächsten Spieltag in die Historie aufgenommen.
+
+Der Marktlogit bleibt als fester Ausgangswert erhalten. Pro Tour und Quartal lernt eine
+logistische Regression mit L2-Strafe 12 nur aus früheren vollständigen Ortswechseln inklusive
+früherer Niederlagen. Die Korrekturen bauen aufeinander auf.
+
+1. `additive` verwendet Konstante, Distanz `D = ln(1 + km/1000)`, Erholungsdruck
+   `R = 2^(−Stunden/36)` und Intensität `I = √(Minuten/120 × Punkte/150)`.
+2. `joint` ergänzt die gemeinsame Last `B = D × R × I`.
+3. `full` ergänzt die individuelle Reaktion `B × T / 0,05`.
+
+Die [Ergebnistabelle](experiments/travel-load-137.csv) zählt alle passenden Ortswechsel
+(`eligible`), davon Fälle mit Abstand (`timed`), zusätzlich Intensität (`with_intensity`) und
+zusätzlich Entfernung (`complete`). `after_mask` zählt davon Fälle mit weiterhin verfügbarer
+Statistik des vorigen Matches unter den Masken aus #127. Das ist eine Abdeckungsprüfung ohne
+erneuten Fit. `personal_support` zählt Fälle mit beiden Belastungsgruppen in der Historie.
+Bei `full-*` sind die verglichenen Werte Log Loss, bei `rare_won-market` Sieganteil und
+mittlere Marktprognose für mindestens 1.000 km, höchstens 48 Stunden und mindestens 160 Punkte.
+
+### Wechsel binnen 48 Stunden (#139)
+
+`python -m src.evaluation.switch48` verwendet dieselben lokalen Dateien, Tagesnachweise
+und geschätzten UTC-Abstände wie #137. Gezählt wird jede Seite eines Haupttour-Einzels
+mit scharfem Preis nach der unmittelbar vorigen gespielten Partie aller Level. W/O zählt
+nicht. Auch am selben Tag muss der geschätzte vorige Schluss vor oder genau auf dem neuen
+Beginn liegen. Eine fehlende Uhrzeit sperrt den Abstand. Es gibt keine Bedingung an Runde,
+Sieg, Punktzahl, Distanz, ersten Turniereinsatz oder die Historie der Gegenseite.
+
+`any_change` ist die Vereinigung von Turnierwechsel (verschiedene bekannte Turnier-IDs)
+und Ortswechsel (verschiedene bekannte Ortsnamen nach #135) bei 0 bis einschließlich 48
+Stunden. `both_changes` ist der Schnitt, `same_city` ein Turnierwechsel am gleichen
+bekannten Ort. `one_observed` schließt Matches mit zwei erkannten Wechslern aus.
+`longer` umfasst Wechsel bei mehr als 48 bis einschließlich 96 Stunden, `stayed` höchstens
+48 Stunden im selben Turnier und Ort.
+
+In den [Aggregaten](experiments/switch-139.csv) zählt `n` Spielerseiten, `matches` Partien
+und `bilateral` Partien mit zwei betroffenen Seiten. Deren Abweichungen heben sich auf.
+`changes` zählt alle erkannten Wechsel unabhängig vom zeitlichen Abstand, `missing_hours`
+davon die Fälle ohne zulässigen Abstand. Fehlende Angaben zu einer Seite erlauben keinen
+Schluss auf ihre tatsächliche Pause. `delta` ist die Siegquote abzüglich der mittleren
+fairen Marktprognose, bei Vergleichen die Differenz dieser Abweichungen (erste Gruppe
+minus zweite Gruppe). Für beide Gruppen werden dieselben Turnierwochen gezogen.
+
+### Sechs Jahre vor dem Holdout (#141)
+
+`python -m src.evaluation.switch48 --six-years` beschreibt dieselben Gruppen wie #139
+für die sechs Kalenderjahre bis zum Ende von Dev. Der Lauf nutzt ab 2015 die Vorgeschichte
+für die Ermittlung des letzten gespielten Einzels. Er trainiert kein Modell. Das zusätzliche
+historische Fenster dient ausschließlich der Beschreibung und ändert weder Dev noch Holdout.
+In den [Aggregaten](experiments/switch-141.csv) kennzeichnet `period` das Gesamtfenster
+2019–2024, seine beiden Hälften oder das ursprüngliche Kontrollfenster 2021–2024.
+`late-early` vergleicht die Marktfehler bei kurzfristigem Wechsel in den letzten drei Jahren
+mit den ersten drei Jahren. Positive Werte bedeuten ein besseres Abschneiden relativ zum
+Markt im späteren Zeitraum. Die Marktfehler messen keine körperliche Belastung.
 
 ## Prediction-Market-Historie (`src/odds/`)
 
