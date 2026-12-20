@@ -240,6 +240,35 @@ GBDT-Gruppe oder Änderung der Annahmeregel. Die Stichprobe enthält nur tatsäc
 Spieler mit verfügbaren Eingängen. Aussagen über die Ursache eines Leistungseinbruchs sind daraus
 nicht möglich.
 
+### Wechsel binnen 48 Stunden (#139)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/139) und Messung
+am 20.12.2026 mit `ee93264`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --csv docs/experiments/switch-139.csv` (für Wiederholungen
+neuen Pfad wählen). 79,2 CPU-Sekunden, 1,4 GB Spitze. Haupttour, scharfer Markt, Dev 2021–2024,
+alle Runden. [Definitionen](DETAILS.md#wechsel-binnen-48-stunden-139) und
+[Aggregate](experiments/switch-139.csv). Abweichung vom Markt in Prozentpunkten und
+95-%-Intervall aus 2.000 Ziehungen von Turnierwochen mit Seed 0.
+
+| Gruppe | ATP n | ATP Abweichung [95-%-KI] | WTA n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| Wechsel, 0–48 h | 44 | −7,5 [−22,9, +7,1] | 41 | +1,1 [−11,9, +13,5] |
+| Davon andere Stadt | 41 | −8,2 [−25,0, +7,5] | 33 | +1,2 [−14,4, +15,6] |
+| Wechsel, >48 bis 96 h | 598 | +2,4 [−0,9, +5,8] | 362 | −2,0 [−6,9, +2,8] |
+| Gleiches Turnier und Ort, 0–48 h | 6.689 | +0,05 [−0,52, +0,60] | 5.461 | +0,30 [−0,25, +0,87] |
+
+Alle 85 kurzfristigen Wechsel betrafen ein anderes Turnier, davon 74 auch einen anderen Ort.
+In keiner Partie trafen zwei erkannte kurzfristige Wechsler aufeinander. Auf ATP standen
+23 Siege 26,31 erwarteten gegenüber, auf WTA 28 Siege 27,55 erwarteten. Gegenüber längerer
+Pause beim Wechsel betrug die Differenz auf ATP −9,9 [−25,9, +4,9] und auf WTA +3,1
+[−10,6, +17,0] Punkte. Gegenüber derselben kurzen Pause ohne Wechsel waren es −7,6
+[−23,0, +7,7] und +0,8 [−13,0, +13,9] Punkte.
+
+Die Abstände sind Näherungen. Von allen Wechseln unabhängig vom Abstand fehlten auf ATP
+3.814 von 8.950 und auf WTA 4.077 von 8.027 Zeitpaaren. Wer gar nicht antritt, fehlt ebenfalls.
+Die ATP-Abweichung ist unsicher und auf WTA nicht zu sehen. Kein belastbarer Hinweis auf einen
+gemeinsamen Marktfehler. Keine Änderung des Modells oder der Annahmeregel.
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |

@@ -617,6 +617,30 @@ erneuten Fit. `personal_support` zählt Fälle mit beiden Belastungsgruppen in d
 Bei `full-*` sind die verglichenen Werte Log Loss, bei `rare_won-market` Sieganteil und
 mittlere Marktprognose für mindestens 1.000 km, höchstens 48 Stunden und mindestens 160 Punkte.
 
+### Wechsel binnen 48 Stunden (#139)
+
+`python -m src.evaluation.switch48` verwendet dieselben lokalen Dateien, Tagesnachweise
+und geschätzten UTC-Abstände wie #137. Gezählt wird jede Seite eines Haupttour-Einzels
+mit scharfem Preis nach der unmittelbar vorigen gespielten Partie aller Level. W/O zählt
+nicht. Auch am selben Tag muss der geschätzte vorige Schluss vor oder genau auf dem neuen
+Beginn liegen. Eine fehlende Uhrzeit sperrt den Abstand. Es gibt keine Bedingung an Runde,
+Sieg, Punktzahl, Distanz, ersten Turniereinsatz oder die Historie der Gegenseite.
+
+`any_change` ist die Vereinigung von Turnierwechsel (verschiedene bekannte Turnier-IDs)
+und Ortswechsel (verschiedene bekannte Ortsnamen nach #135) bei 0 bis einschließlich 48
+Stunden. `both_changes` ist der Schnitt, `same_city` ein Turnierwechsel am gleichen
+bekannten Ort. `one_observed` schließt Matches mit zwei erkannten Wechslern aus.
+`longer` umfasst Wechsel bei mehr als 48 bis einschließlich 96 Stunden, `stayed` höchstens
+48 Stunden im selben Turnier und Ort.
+
+In den [Aggregaten](experiments/switch-139.csv) zählt `n` Spielerseiten, `matches` Partien
+und `bilateral` Partien mit zwei betroffenen Seiten. Deren Abweichungen heben sich auf.
+`changes` zählt alle erkannten Wechsel unabhängig vom zeitlichen Abstand, `missing_hours`
+davon die Fälle ohne zulässigen Abstand. Fehlende Angaben zu einer Seite erlauben keinen
+Schluss auf ihre tatsächliche Pause. `delta` ist die Siegquote abzüglich der mittleren
+fairen Marktprognose, bei Vergleichen die Differenz dieser Abweichungen (erste Gruppe
+minus zweite Gruppe). Für beide Gruppen werden dieselben Turnierwochen gezogen.
+
 ## Prediction-Market-Historie (`src/odds/`)
 
 Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API, CLOB `prices-history`) und Kalshi
