@@ -183,6 +183,22 @@ Aufschlageinbruch geht in die Gegenrichtung. Die kleine Stichprobe, die Auswahl 
 und mehrere Vergleiche begrenzen die Aussage. Eine Leistungseinbuße kann bereits im Preis enthalten
 sein. Dieser Vergleich mit dem Markt misst noch nicht den Effekt der Modellvarianten aus #127.
 
+**Abschluss am 20.12.2026 auf Wunsch von Daniel.** ATP mit Messstand `6ac756d` im
+Worktree `experiment-133`, `python -m src.evaluation.fatigue --fit --tour atp` und
+`python -m src.evaluation.fatigue --read --tour atp`. Daten wie #127, zusätzlich
+`matches_from2005.csv` mit SHA-256-Präfix `9d56ec5e4829`. 38.723,8 CPU-Sekunden, 4,7 GB Spitze.
+Log Loss der Variante minus Standardmodell auf der scharfen Haupttour, 95-%-Intervalle
+wie oben. Positive Werte sind schlechter.
+
+| Variante | Genau eine Seite betroffen | Keine Seite betroffen |
+|---|---|---|
+| recovery | 728, +0,002112 [−0,000069, +0,004324] | 3.368, −0,000479 [−0,001513, +0,000499] |
+| condition | 51, +0,009208 [−0,003446, +0,022886] | 3.565, −0,000683 [−0,002354, +0,001014] |
+
+Kein belegter Vorteil in den ATP-Zielgruppen. WTA um 23:24 MEZ vor Abschluss gestoppt.
+Für WTA liegt nur die Marktdiagnose vor, kein Modellvergleich der Teilgruppen.
+Keine Übernahme und kein Neustart.
+
 ### Vor dem Protokoll (aus Docstrings und PRs übernommen, nicht nach der Regel oben gemessen)
 
 | Datum | Variante | Tour, Fenster | alle Level | Haupttour | Quartale | Entscheidung | Quelle |
