@@ -45,7 +45,7 @@ import pandas as pd
 
 from .. import cache
 from . import metrics
-from .backtest import TOURS, _fmt, walk_forward
+from .backtest import TOURS, _fmt, load_prepared, walk_forward
 from .memprofile import peak_text
 from .predictors import MODEL_COLUMNS, make_predictors, prepare_matches, tour_of
 
@@ -444,10 +444,15 @@ def main(argv=None):
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask,
                                                          stat_mask=args.stat_mask)
         masks = lambda d: apply_masks(d, args.mask, args.stat_mask, window[0])  # noqa: E731
-        from ..history import Recipe, load_recipes
-        sources = load_recipes(tour, recipes.values(), args.data_start, window[1],
-                               refresh=args.refresh and i == 0, transform=masks)
-        matches = sources[Recipe()]
+        sources = None
+        if recipes:  # Vorgeschichte je Tour einschließlich der Basis (#123)
+            from ..history import Recipe, load_recipes
+            sources = load_recipes(tour, recipes.values(), args.data_start, window[1], refresh=args.refresh and i == 0,
+                                   transform=masks)
+            matches = sources[Recipe()]
+        else:
+            matches = load_prepared(tour, args.data_start, window[1], refresh=args.refresh and i == 0,
+                                    transform=masks)
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
                                         cluster=args.cluster, sources=sources, base=args.base, recipes=recipes)
