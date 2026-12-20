@@ -524,6 +524,40 @@ Bootstrap-p und Diebold-Mariano-p < 0,05, beide seit #85 über Cluster Turnier �
 Segmente (Quotenbereich, Turnierstufe, Untergrund). Ein Yield ohne KI oder auf wenigen hundert
 Wetten ist kein Beleg.
 
+### Ortswechsel nach Halbfinale und Finale (#135)
+
+`src/evaluation/travel.py` untersucht das erste gespielte Match in einem anderen Turnier nach
+einer Halbfinalniederlage, einer Finalniederlage oder einem Titel. Die Vorgeschichte ab 2015
+umfasst alle Level. Nur das unmittelbar vorige gespielte Match zählt. W/O werden übersprungen.
+Die Einteilung beruht auf beiden Spielplänen vor dem Match, getrennt nach Tour. Treffen zwei
+Rückkehrer aus späten Runden aufeinander, entfällt das Match. Ein weiterer Vergleich umfasst
+frühere Niederlagen von R128 bis QF, wenn genau eine Seite so ausgeschieden ist und die andere
+keinen der drei späten Turnierabschlüsse hatte.
+
+- `strict` verlangt für das aktuelle Match und für den letzten Einsatz beider Spieler einen
+  eigenen, chronologisch unveränderten Tag ungleich Turnierstart. `archive` lässt am Turnierstart
+  zusätzlich einen Nachweis aus den lokalen tennis-data-Tabellen von 2020 bis 2024 zu.
+  Tour, Tag, Ort und das ungeordnete Paar aus Nachnamen und Initialen müssen stimmen. Mehrdeutige
+  Paarungen werden auf beiden Seiten des Abgleichs verworfen. Die Siegerreihenfolge ist unerheblich.
+- `short` bedeutet ein bis drei Kalendertage, `4_7` vier bis sieben. Ein Ortswechsel setzt zwei
+  verschiedene bekannte Orte voraus. Für die Länder zählt der IOC-Code des Turniers. Die optionale
+  Bibliothek [geonamescache 3.0.2](https://pypi.org/project/geonamescache/3.0.2/) stellt die
+  Ortsdaten von [GeoNames](https://www.geonames.org/export/) lokal bereit. Verwendet werden Orte
+  ab 5.000 Einwohnern, mit eindeutigem Hauptnamen oder ersatzweise eindeutigem Alternativnamen im
+  Land. [Queen’s Club](https://www.lta.org.uk/fan-zone/international/hsbc-championships/) zählt
+  zu London. Die Großkreisentfernung zwischen den Ortszentren beschreibt weder die tatsächliche
+  Reiseroute noch die Erholungszeit. Unbekannte Entfernungen bleiben im Vergleich der Orte enthalten.
+
+```bash
+python -m pip install geonamescache==3.0.2
+python -m src.evaluation.travel
+```
+
+Mit `--csv <neuer Pfad>` werden ausschließlich aggregierte Werte geschrieben. In der
+[Ergebnistabelle](experiments/travel-135.csv) sind `delta`, `lo` und `hi` Anteile.
+Ist `comparison` belegt, bedeutet `delta` die Differenz zwischen `group` und `comparison`.
+Die Turnierwochen werden für beide Gruppen gemeinsam gezogen.
+
 ## Prediction-Market-Historie (`src/odds/`)
 
 Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API, CLOB `prices-history`) und Kalshi
