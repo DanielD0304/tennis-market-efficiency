@@ -15,9 +15,9 @@ erzeugt.
 - Varianten heißen 'gbdt.<gruppe>.<gruppe>:<key>=<wert>' (siehe models/gbdt.py). --params key=value gilt für alle
   Varianten (unbekannte Schlüssel gehen über GBDTParams.extra an LightGBM), nie für die Basis.
 - Basis 'gbdt' ist das Standardmodell der Tour mit den Gruppen aus feature_groups.DEFAULT_GROUPS (seit #47: WTA
-  serve + elox + activity, ATP activity + context + speed, seit #68). Die Vorgeschichte ab 2005 (DEFAULT_HISTORY) hat
-  'gbdt' im Runner nicht: das Standardmodell wie live ist '--base gbdt:history=2005'. Gruppen im Variantennamen kommen dazu ('gbdt.form' = Standard + form), 'gbdt.plain...' rechnet
-  ohne die Standardgruppen ('gbdt.plain' = Modell vor #47). Log-Zeilen vor der Übernahme (#47, 18.12.2026) messen
+  serve + elox + activity, ATP activity + context + speed, seit #68). Basis und Varianten nutzen die Vorgeschichte
+  der Tour (DEFAULT_HISTORY, #123), außer bei explizitem history=. Gruppen im Variantennamen kommen dazu
+  ('gbdt.form' = Standard + form), 'gbdt.plain:history=2015' entspricht dem Modell vor #47. Frühere Log-Zeilen messen
   gegen das Modell ohne Gruppen.
 - --gbdt-refit year ist ein Vorlauf: Die Entscheidung steht dann als 'Vorlauf: ...' im Log und zählt nicht.
 - --window holdout nur mit --confirm, mit Warnung und Vermerk im Log (Holdout nur zur Abnahme eines Milestones).
@@ -179,15 +179,19 @@ def apply_masks(df, score_mask, stat_mask, start_year):
     return mask_stats(mask_scores(df, score_mask or {}, start_year), stat_mask or {}, start_year)
 
 
-def basis_label(tour, base='gbdt'):
+def basis_label(tour, base='gbdt', data_start=None):
     """
     Was die Basis in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN,
     bei einer Basis mit Einstellungen (--base gbdt:num_leaves=31) mit diesen dahinter.
     """
+    from ..history import recipe_of
     from ..models.gbdt import variant_groups
     groups = variant_groups(base, tour)
     label = 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN
-    _, _, settings = base.partition(':')
+    first = recipe_of(base, tour=tour, data_start=data_start).history
+    if first is not None:
+        label += f', Historie ab {first}'
+    settings = ':'.join(s for s in base.split(':')[1:] if not s.startswith('history='))
     return f"{label} ({settings})" if settings else label
 
 
@@ -226,7 +230,7 @@ def run_tour(df, variants, window, refit='quarter', overrides=None, mask=None, c
 
 
 def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None, cache_key=None, n_boot=2000, seed=0,
-                      log=print, cluster=metrics.DEFAULT_CLUSTER, sources=None, base='gbdt'):
+                      log=print, cluster=metrics.DEFAULT_CLUSTER, sources=None, base='gbdt', recipes=None):
     """
     Wie run_tour, aber auf vorbereiteten Matches (backtest.load_prepared, Maske schon angewandt). main nimmt diesen
     Weg, damit kein Rohframe neben dem Walk-forward liegen bleibt (#80). base: Modell, gegen das die Varianten
@@ -241,9 +245,9 @@ def run_tour_prepared(matches, variants, window, refit='quarter', overrides=None
     if cache_key is not None:
         shared = gbdts[0].shared
         shared.cache_key, shared.log = cache_key, log
-    if any(getattr(p, 'recipe', None) for p in gbdts):
+    if recipes or any(getattr(p, 'recipe', None) for p in gbdts):
         from ..history import attach_sources
-        attach_sources(gbdts, sources, cache_key=cache_key, log=log)
+        attach_sources(gbdts, sources, cache_key=cache_key, log=log, recipes=recipes)
     predictions = walk_forward(matches, predictors, start, end, log=log, warmup=0)
     table = metrics.compare_to_base(predictions, [base] + list(variants), base=base, n_boot=n_boot, seed=seed,
                                     cluster=cluster)
@@ -403,11 +407,10 @@ def parse_args(argv=None):
                 raise ValueError(f"{v} ist keine gbdt-Variante")
         args.mask = parse_mask(args.mask_scores)
         args.stat_mask = parse_mask(args.mask_stats, '--mask-stats')
-        from ..history import recipe_of
-        args.recipes = list(dict.fromkeys(r for v in args.variant_list + [args.base]
-                                          if (r := recipe_of(v, args.overrides))))
-        for r in args.recipes:
-            r.validate(args.data_start)
+        from ..history import model_recipes
+        tours = TOURS if args.tour == 'all' else [args.tour]
+        args.recipes = {t: model_recipes([args.base] + args.variant_list, t, args.data_start, args.overrides)
+                        for t in tours}
     except ValueError as e:
         ap.error(str(e))
     return args
@@ -434,18 +437,17 @@ def main(argv=None):
         print(f"Refit {args.gbdt_refit}: Vorlauf, die Entscheidung fällt mit --gbdt-refit {DECISION_REFIT}.")
 
     # Je Tour laden, maskieren und vorbereiten; der Rohframe ist vor dem Walk-forward frei (#80)
-    tours = list(TOURS) if args.tour == 'all' else [args.tour]
     commit = git_commit()
-    for i, tour in enumerate(tours):
+    for i, (tour, recipes) in enumerate(args.recipes.items()):
         print(f"\n{'#' * 20} {tour.upper()} {window[0]}–{window[1]} {'#' * 20}")
         t0, c0 = time.time(), time.process_time()
         key = None if args.no_cache else table_cache_key(tour, args.data_start, window[1], args.mask,
                                                          stat_mask=args.stat_mask)
         masks = lambda d: apply_masks(d, args.mask, args.stat_mask, window[0])  # noqa: E731
         sources = None
-        if args.recipes:  # Varianten mit eigenem Datenstand (#53): Rohdaten einmal ab dem frühesten Jahr
+        if recipes:  # Vorgeschichte je Tour einschließlich der Basis (#123)
             from ..history import Recipe, load_recipes
-            sources = load_recipes(tour, args.recipes, args.data_start, window[1], refresh=args.refresh and i == 0,
+            sources = load_recipes(tour, recipes.values(), args.data_start, window[1], refresh=args.refresh and i == 0,
                                    transform=masks)
             matches = sources[Recipe()]
         else:
@@ -453,7 +455,7 @@ def main(argv=None):
                                     transform=masks)
         _, table, _ = run_tour_prepared(matches, variants, window, refit=args.gbdt_refit, overrides=args.overrides,
                                         cache_key=key, n_boot=args.bootstrap, seed=args.seed,
-                                        cluster=args.cluster, sources=sources, base=args.base)
+                                        cluster=args.cluster, sources=sources, base=args.base, recipes=recipes)
         del matches, sources
         cpu, wall = time.process_time() - c0, time.time() - t0
         print(f"\n=== Varianten gegen {args.base} (negativ = besser als {args.base}) ===")
@@ -467,7 +469,7 @@ def main(argv=None):
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
                 'fenster': f"{args.window} {window[0]}–{window[1]}", 'refit': args.gbdt_refit,
                 'cpu_s': round(cpu), 'uhr_s': round(wall), 'notiz': '; '.join(notes),
-                'basis': basis_label(tour, args.base)}
+                'basis': basis_label(tour, args.base, args.data_start)}
         append_log(log_rows(table, variants, decisions, meta), args.log_path)
         update_doc(args.log_path, args.doc_path)
         print(f"Eingetragen: {args.log_path}, {args.doc_path}")
