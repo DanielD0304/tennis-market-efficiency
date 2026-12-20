@@ -22,6 +22,24 @@ Ohne andere Ansage von Daniel: frühester Milestone mit offenen Issues, darin da
 Übersichts-Issue. Issues mit `needs:human` brauchen Daniel (Rechner, Konto, Schlüssel, Entscheidung): vorbereiten,
 was geht, dann fragen.
 
+### Forschungsarbeit über mehrere Sitzungen
+
+Wenn Daniel die Modellforschung fortsetzen möchte, koordiniert Codex die Arbeit über
+[#128](https://github.com/DanielD0304/tennis-market-efficiency/issues/128). Der dortige Abschnitt
+„Aktiver Stand“ verknüpft die Einzel-Issues und laufenden Messungen mit den Milestones.
+
+1. Zu Beginn `gh issue view 128 --comments`, die dort verlinkten aktiven Issues und PRs, `git worktree list`
+   und den Stand auf `origin/main` prüfen. Der aktuelle Checkout kann älter als das zuletzt angenommene Modell sein.
+2. Vor dem Start einer Messung die in #128 genannten Laufprotokolle, Prozesse und das Experiment-Log prüfen.
+   Protokolle können in einem separaten Worktree liegen. Bei einem abgebrochenen Lauf zuerst klären, welche
+   Touren bereits vollständig gemessen und eingetragen sind.
+3. Am Sitzungsende den aktiven Stand in #128 aktualisieren. Issue, Branch, Commit, PR, Testergebnis und den
+   nächsten möglichen Schritt nennen. Bei laufenden Messungen zusätzlich Worktree, lokale Protokollpfade,
+   Datenstand und offene Auswertungen angeben. Keine lokalen Rohdaten veröffentlichen.
+
+Ein erfolgreicher Test der Implementierung lässt die Modellentscheidung offen. Ergebnisse stehen im
+Experiment-Log, Entscheidungen in der Roadmap. Die Abnahme des Holdouts und die Regeln für M4 bleiben unverändert.
+
 ## Ablauf je Issue
 
 1. Issue ganz lesen, die genannten Dateien ansehen. Stimmt der Befund noch? Die Zahlen stammen vom 15.11.2026.
@@ -94,8 +112,9 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Dashboard | `dashboard/` (Django) |
 | Legacy | Der Transformer ist entfernt (#91), der letzte Stand liegt auf dem Branch `transformer-legacy` |
 
-Offene Vorarbeit: Branch `claude/gbdt-features` (Feature-Gruppen `serve`, `form`, `elox`, `market`), siehe #47.
-Die Varianten-Mechanik und `metrics.compare_to_base` sind mit #37 auf `main`.
+Die Standardgruppen und die Vorgeschichte je Tour stehen seit #126 in `src/feature_groups.py`.
+Die Varianten laufen über `src/evaluation/experiment.py` und `metrics.compare_to_base` (#37).
+Für historische Marktpreise bleibt die tatsächliche Verfügbarkeit zu prüfen (#49).
 
 ## Umgebung
 
