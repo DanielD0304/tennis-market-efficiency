@@ -186,6 +186,10 @@ Standardmodell. Basis und Varianten bekommen für #127 dieselbe Vorgeschichte ab
 Trainingsjahre ab 2015 und je Tour die Masken aus #68. Die Vorabfestlegung und die Befehle stehen in
 [#127](https://github.com/DanielD0304/tennis-market-efficiency/issues/127).
 
+Am 20.12.2026 scheiterten alle vier Varianten auf beiden Touren an der Annahmeregel.
+Die Gruppen bleiben für die Reproduktion optional. Messwerte und Marktvergleich stehen in
+[BASELINE.md](BASELINE.md#spielerprofile-und-belastung-127) und im [Experiment-Log](experiments/log.csv).
+
 | Gruppe | Eingänge und Bedeutung |
 |---|---|
 | `style` | `player_style.py` bündelt je Spieler die letzten 30 vollständigen Statistikpaare. Ab fünf Beobachtungen mit beiden Aufschlagarten entstehen sechs Achsen – Assanteil, Doppelfehler je zweitem Aufschlag, Quote erster Aufschläge, Unterschied erster und zweiter Aufschlag beim Aufschlagen und Retournieren sowie Aufschlag- minus Returnstärke. Dazu Streuung des Punktvorteils, Anzahl und Alter der Statistiken. |
