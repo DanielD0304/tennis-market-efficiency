@@ -126,8 +126,7 @@ Messung vorgeschlagene Zusatzregel („Kombinationen nur aus Gruppen, die einzel
 Experiment-Log (`docs/experiments/log.csv`,
 `python -m src.evaluation.experiment --variants gbdt.serve,gbdt.form,gbdt.elox,gbdt.serve.elox --issue 47`, gemessen
 gegen das Modell ohne Gruppen, Spalte `basis` = „gbdt ohne Gruppen“; heute heißt dieser Lauf
-`--variants gbdt.plain.serve,gbdt.plain.form,gbdt.plain.elox,gbdt.plain.serve.elox`, mit der Basis `gbdt.plain` statt
-`gbdt`, siehe unten).
+`--base gbdt.plain:history=2015 --variants gbdt.plain.serve:history=2015,gbdt.plain.form:history=2015,gbdt.plain.elox:history=2015,gbdt.plain.serve.elox:history=2015`).
 
 **Live-Pfad der Kombination M2 (#68).** Training (`python -m src.models.gbdt --tour <tour>`) lädt die Daten ab
 `DEFAULT_HISTORY` (vor 2015 aus `data/matches_from2005.csv`, `history.load_long`) und trainiert auf den Matches ab
@@ -141,8 +140,7 @@ Die Runde kommt vom Aufrufer (`rnd`, z.B. aus dem Spielplan) oder aus dem letzte
 in der ersten Runde, nach Q2 und nach RR ohne Angabe bleibt sie leer (in den Daten fehlt sie bei 31 % der Matches ab
 2025 ebenfalls). Der elo2-Live-Stand bleibt beim gemessenen Stand ab `config.data_years_start`.
 W/O-Zeilen gehen live wie im Training nur in `activity` ein. Paritätstests: `test_live_row_like_gbdt_table` und
-`test_live_row_like_gbdt_table_same_edition`. Offen: Der Runner misst `gbdt` weiter ohne die Historie ab 2005; das
-Standardmodell im Runner ist `--base gbdt:history=2005`.
+`test_live_row_like_gbdt_table_same_edition` und `test_cli_gbdt_matches_live_training` (#123).
 
 **Bekannte Lücken, Punkt 5 der Annahmeregel (live verfügbar).** Gemessen wurde auf 2021–2024 mit fast vollständigen
 Sackmann-Scores und -Stats. Live fehlen seit dem Sackmann-Ende (01.06.2026) beide Eingänge zum Teil:
@@ -166,8 +164,8 @@ Wer liest `DEFAULT_GROUPS`:
 
 - Backtest und Experiment-Runner: `gbdt` ist das Standardmodell der Tour, die Tour kommt aus den Matches
   (`predictors.tour_of`, ein Lauf je Tour). Gruppen im Variantennamen kommen dazu (`gbdt.form` = Standard + `form`,
-  `gbdt.serve.elox` ist dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen (Modell vor #47),
-  `gbdt.plain.serve` entspricht dem früheren `gbdt.serve`. `compare_to_base` misst weiter Basis gegen Variante auf
+  auf WTA ist `gbdt.serve.elox` dasselbe wie `gbdt`). `gbdt.plain` rechnet ohne die Standardgruppen.
+  `gbdt.plain.serve:history=2015` entspricht dem früheren `gbdt.serve`. `compare_to_base` misst Basis gegen Variante auf
   derselben Stichprobe; der Cache-Schlüssel der Feature-Tabelle enthält alle Gruppen des Laufs.
 - Live-Training: `python -m src.models.gbdt --tour atp|wta` trainiert mit den Gruppen der Tour, das Modell speichert
   sie (`GBDTModel.groups`).
@@ -251,8 +249,11 @@ eigenen Frame vor; die Basis ist bitgleich zum Lauf ohne solche Varianten, und a
 sind dieselben wie die der Basis. Fehlt die Datei mit der langen Historie, bricht er mit dem passenden
 `update_data`-Befehl ab. Speicher: je Datenstand ein vorbereiteter
 Frame und eine Feature-Tabelle zusätzlich, mit Daten ab 2005 grob das 1,7-Fache der Basistabelle.
-Seit #47 ist `gbdt` das Standardmodell der Tour (serve + elox): `gbdt:history=2005` misst die längere Historie auf
-diesem Modell, `gbdt.plain:history=2005` auf dem Modell ohne Gruppen; `--mask-stats` gilt auch für die Rezept-Frames.
+Seit #123 bestimmt `history.model_recipes` vor dem Laden in beiden CLIs die Historie je GBDT-Modell. Ohne
+explizites `history=` beginnt sie im früheren der beiden Jahre `DEFAULT_HISTORY[tour]` und `--data-start`.
+Das gilt auch für `plain`. Gleiche Rezepte teilen sich eine Tabelle. Eigenständiges Elo, Elo2 und die
+Trainingsmenge bleiben beim bisherigen Startjahr. Die Masken gelten für alle Datenstände.
+Direkte Aufrufe mit eigenen DataFrames laden keine Dateien nach und verwenden die mitgelieferte Historie.
 
 **Level (Spalte `level`: `main`, `challenger`, `itf`).** Aus dem Sackmann-Mirror kommen zusätzlich
 `atp_matches_qual_chall_*` (Challenger + Qualifikation der Haupttour), `atp_matches_futures_*` (ITF M15/M25)
@@ -339,7 +340,7 @@ python -m src.evaluation.backtest --start 2023 --end 2025 --kelly 0.25 --kelly-c
 | Predictor | Datei | Modell |
 |---|---|---|
 | `elo2` | `src/elo.py` | K im 538-Stil `c/(n+o)^s`, Mix aus Gesamt- und Untergrund-Elo, optional Best-of-5 über die Satz-Wahrscheinlichkeit, pro Tour. Parameter (`ELO2_PARAMS`) nur auf Daten vor 2020 gewählt: `python -m src.elo --tour atp` |
-| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit der Kombination M2: ATP `activity` + `context` + `speed`, WTA `serve` + `elox` + `activity`; live zusätzlich Vorgeschichte ab 2005, im Backtest nur als `gbdt:history=2005`, #123). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
+| `gbdt` | `src/models/gbdt.py` | LightGBM auf `features.feature_table` + Elo2 + Feature-Gruppen der Tour (`DEFAULT_GROUPS`, seit der Kombination M2 ATP `activity` + `context` + `speed`, WTA `serve` + `elox` + `activity`, Vorgeschichte ab 2005 wie live, #123). Walk-forward neu gefittet (`--gbdt-refit quarter`/`year`), Early Stopping und Platt-Kalibrierung auf den letzten 12 Monaten vor dem Fenster, danach Refit der Bäume auf allen Daten inklusive dieser 12 Monate (`refit_all`, seit November 2026, Messung im Experiment-Log), Training mit gespiegelten Zeilen, Vorhersage symmetrisiert. Live-Modell: `python -m src.models.gbdt --tour atp` |
 | `stack`, `stack_bands` | `src/models/stack.py` | Logistische Regression ohne Intercept auf `logit(p_market)` und die Logits von `elo2` + `gbdt` (`_bands`: Interaktion mit dem Quotenbereich), walk-forward auf out-of-sample-Vorhersagen |
 
 `--warmup 1` (Standard) lässt den Walk-forward ein Jahr vor `--start` beginnen, damit Stack und Blend

@@ -118,13 +118,17 @@ def run(df, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='q
 
 
 def run_prepared(matches, models, start, end, freq='month', log=print, warmup=1, gbdt_refit='quarter',
-                 with_predictors=False):
+                 with_predictors=False, sources=None, recipes=None):
     """
     Walk-forward auf vorbereiteten Matches (prepare_matches mit MODEL_COLUMNS, z.B. aus load_prepared), eine Tour: das
-    Standard-gbdt nutzt die Feature-Gruppen dieser Tour (feature_groups.DEFAULT_GROUPS).
+    Standard-gbdt nutzt die Feature-Gruppen dieser Tour (feature_groups.DEFAULT_GROUPS). Ohne zusätzliche
+    Quellen gilt die mitgegebene Historie. Die CLI bereitet die Vorgeschichte je Modell gesondert vor.
     """
     uses_gbdt = any(n.strip().split('.')[0].split(':')[0] == 'gbdt' for n in models)
     predictors = make_predictors(models, gbdt_refit=gbdt_refit, tour=tour_of(matches) if uses_gbdt else None)
+    if recipes or sources is not None:
+        from ..history import attach_sources
+        attach_sources(predictors, sources, log=log, recipes=recipes)
     predictions = walk_forward(matches, predictors, start, end, freq=freq, log=log, warmup=warmup)
     names = [p.name for p in predictors]
     return (predictions, names, predictors) if with_predictors else (predictions, names)
@@ -260,6 +264,7 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
 
 def main(argv=None):
     from ..config import default_config
+    from ..history import Recipe, load_recipes, model_recipes
 
     ap = argparse.ArgumentParser(description="Walk-forward-Backtest gegen den Markt")
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
@@ -271,7 +276,7 @@ def main(argv=None):
     ap.add_argument('--warmup', type=int, default=1, help="Jahre vor --start, die schon mitlaufen (für Stack/Blend)")
     ap.add_argument('--freq', default='month', help="month | week | quarter | year (oder Pandas-Alias)")
     ap.add_argument('--data-start', type=int, default=default_config.data_years_start,
-                    help="Ab diesem Jahr werden Matches geladen (Historie für Elo und Fits)")
+                    help="Beginn der Trainingsdaten. GBDT wärmt Ratings und Features ab DEFAULT_HISTORY vor.")
     ap.add_argument('--bet-model', default=None, help="Modell für die Wett-Strategien (Standard: letztes in --models)")
     ap.add_argument('--venues', default=','.join(DEFAULT_VENUES),
                     help=f"Kommagetrennte Venue-Profile (bekannt: {', '.join(VENUES)})")
@@ -293,15 +298,24 @@ def main(argv=None):
     tours = list(TOURS) if args.tour == 'all' else [args.tour]
     staking = betting.Kelly(args.kelly, args.kelly_cap) if args.kelly else betting.Flat()
     venues = [VENUES[v.strip()] for v in args.venues.split(',') if v.strip()]
+    models = args.models.split(',')
+    data_start = min(args.data_start, args.start)
     results = []
     for i, tour in enumerate(tours):
         print(f"\n{'#' * 20} {tour.upper()} {'#' * 20}")
-        matches = load_prepared(tour, min(args.data_start, args.start), args.end,
-                                refresh=not args.no_refresh and i == 0)
-        predictions, names, predictors = run_prepared(matches, args.models.split(','), args.start, args.end,
+        refresh = not args.no_refresh and i == 0
+        recipes = model_recipes(models, tour, data_start)
+        sources = None
+        if recipes:
+            sources = load_recipes(tour, recipes.values(), data_start, args.end, refresh=refresh)
+            matches = sources[Recipe()]
+        else:
+            matches = load_prepared(tour, data_start, args.end, refresh=refresh)
+        predictions, names, predictors = run_prepared(matches, models, args.start, args.end,
                                                       freq=args.freq, warmup=args.warmup,
-                                                      gbdt_refit=args.gbdt_refit, with_predictors=True)
-        del matches
+                                                      gbdt_refit=args.gbdt_refit, with_predictors=True,
+                                                      sources=sources, recipes=recipes)
+        del matches, sources
         variants = [n for n in names if n != 'gbdt' and n.split('.')[0].split(':')[0] == 'gbdt']
         if variants and 'gbdt' in names:
             print("\n=== gbdt-Varianten gegen gbdt (alle Level, negativ = besser als gbdt) ===")
@@ -311,6 +325,7 @@ def main(argv=None):
         print(f"Ausgewertet: Level {args.level}, {len(predictions)} Matches")
         report(predictions, names, bet_model=args.bet_model, venues=venues, staking=staking,
                n_boot=args.bootstrap, seed=args.seed, predictors=predictors, cluster=args.cluster)
+        del predictors  # Tabellen der ersten Tour vor dem Laden der nächsten freigeben
         results.append(predictions)
         print(f"Laufzeit bis hier: {time.process_time() / 60:.1f} CPU-Minuten{peak_text()}")
     predictions = pd.concat(results, ignore_index=True)

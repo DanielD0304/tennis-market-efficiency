@@ -1,16 +1,15 @@
 """
 Längere Historie und neu abgestimmtes Elo2 als gbdt-Variante (#53).
 
-Elo, Elo2 und die Spielerhistorien der Features starten heute kalt mit dem ersten geladenen Jahr
-(config.data_years_start = 2015). Zwei Schlüssel in 'gbdt:<key>=<wert>' ändern deshalb nicht das Modell, sondern
-den Datenstand, aus dem die Feature-Tabelle der Variante gebaut wird ("Rezept"):
+Backtest und Experiment-Runner verwenden für gbdt die Vorgeschichte des Live-Modells (#123).
+Zwei Schlüssel in 'gbdt:<key>=<wert>' ändern den Datenstand der Feature-Tabelle ("Rezept"):
 
-    history=<jahr>   Ratings und Feature-Historien laufen ab diesem Jahr (Turnierstart, wie load_matches) statt ab
-                     --data-start. Trainiert und ausgewertet wird weiter nur auf den Matches ab --data-start, die
+    history=<jahr>   Ratings und Feature-Historien laufen ab diesem Jahr (Standard DEFAULT_HISTORY der Tour).
+                     Trainiert und ausgewertet wird weiter nur auf den Matches ab --data-start, die
                      Variante unterscheidet sich von der Basis also nur in der Vorgeschichte jeder Zeile.
     elo2=<satz>      Elo2-Parameter aus ELO2_SETS statt elo.ELO2_PARAMS (je Tour ein Elo2Params).
 
-    python -m src.evaluation.experiment --variants gbdt:history=2005 --issue 53
+    python -m src.evaluation.experiment --variants gbdt:history=2015 --issue 53
     python -m src.evaluation.experiment --variants gbdt:elo2=alle2015,gbdt:history=2005:elo2=h2005 --issue 53
 
 Die Jahre vor 2015 (update_data.FIRST_YEAR) kommen aus einer eigenen Datei (`python -m src.update_data --first-year
@@ -99,7 +98,7 @@ class Recipe:
 
     def validate(self, data_start):
         if self.history is not None:
-            if not isinstance(self.history, int):
+            if type(self.history) is not int:
                 raise ValueError(f"history={self.history!r}: erwartet ein Jahr")
             if self.history > data_start:
                 raise ValueError(f"history={self.history} liegt nach --data-start {data_start}: Die Variante muss "
@@ -115,13 +114,31 @@ def split_recipe(settings):
     return recipe, settings
 
 
-def recipe_of(name, overrides=None):
-    """Rezept eines Modellnamens wie in make_gbdt: --params gelten für Varianten, nie für die Basis 'gbdt'."""
+def recipe_of(name, overrides=None, *, tour=None, data_start=None):
+    """CLI mit Tour übernimmt DEFAULT_HISTORY. Ohne Tour zählt nur die explizite Vorgeschichte (eigener Frame)."""
+    from .feature_groups import default_history
     from .models.gbdt import parse_variant
     parsed = parse_variant(name)
-    if parsed is None or name == 'gbdt':
+    if parsed is None:
         return Recipe()
-    return split_recipe({**(overrides or {}), **parsed[1]})[0]
+    settings = {**(overrides or {}), **parsed[1]} if name != 'gbdt' else {}
+    if 'history' in settings and settings['history'] is None:
+        raise ValueError("history=None: erwartet ein Jahr")
+    if tour is not None and 'history' not in settings:
+        first = default_history(tour)
+        settings['history'] = min(first, data_start) if data_start is not None else first
+    return split_recipe(settings)[0]
+
+
+def model_recipes(names, tour, data_start, overrides=None):
+    """Nur GBDT bekommt die lange Historie. Derselbe Plan bestimmt Laden und Zuweisung je Modell."""
+    plan = {}
+    for name in names:
+        name = name.strip()
+        recipe = recipe_of(name, overrides, tour=tour, data_start=data_start)
+        if recipe:
+            plan[name] = recipe.validate(data_start)
+    return plan
 
 
 def tourney_year(df):
@@ -138,8 +155,11 @@ def prepare_recipes(df, recipes, data_start, columns=None):
     columns = MODEL_COLUMNS if columns is None else columns
     year = tourney_year(df)
     out = {}
-    for r in dict.fromkeys([*[r for r in recipes if r], Recipe()]):
+    for r in dict.fromkeys([Recipe(), *[r for r in recipes if r]]):
         r.validate(data_start)
+        if r.history == data_start and r.elo2 is None:
+            out[r] = out[Recipe()]
+            continue
         params = r.elo2_params()
         if isinstance(params, dict):
             tours = set(df['tour'].fillna('atp')) if 'tour' in df else {'atp'}  # wie prepare_matches
@@ -236,7 +256,7 @@ def load_recipes(tour, recipes, data_start, last_year, refresh=False, transform=
     ab update_data.FIRST_YEAR data/matches.csv, davor die lange Historie aus eigener Datei), je Rezept vorbereiten. Der Rohframe
     ist beim Rücksprung frei (#80). Fehlen die frühen Jahre, bricht der Lauf ab, statt still die Basis zu messen.
     """
-    recipes = [r.validate(data_start) for r in recipes]
+    recipes = list(dict.fromkeys(r.validate(data_start) for r in recipes))
     first = min([data_start] + [r.first_year(data_start) for r in recipes])
     df = load_long(first, last_year, tour, refresh=refresh, log=log)
     if transform is not None:
@@ -255,7 +275,7 @@ def _long_stamp(recipe):
     return cache.file_stamp(path) if os.path.exists(path) else None
 
 
-def attach_sources(predictors, sources, cache_key=None, log=print):
+def attach_sources(predictors, sources, cache_key=None, log=print, recipes=None):
     """
     Jede gbdt-Variante mit Rezept bekommt eine eigene SharedTable mit dem Frame ihres Rezepts als Quelle (eine je
     Rezept, Varianten mit demselben Rezept teilen sie). Die Basis und Varianten ohne Rezept bleiben bei der gemeinsamen
@@ -266,6 +286,8 @@ def attach_sources(predictors, sources, cache_key=None, log=print):
     from .feature_groups import normalize_groups
     tables, base = {}, []
     for p in predictors:
+        if recipes and p.name in recipes:
+            p.recipe = recipes[p.name]
         recipe = getattr(p, 'recipe', None)
         if not recipe:
             if hasattr(p, 'shared'):

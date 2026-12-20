@@ -28,9 +28,9 @@ Walk-forward backtest 2020–2026, ATP main tour with a sharp price (16,494 matc
 gbdt stays significantly behind the market in every single year. The stack lands exactly on the market:
 the model adds nothing the closing price does not already know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026
 with the current pipeline; gap per year with confidence intervals, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
-These numbers are for `gbdt` before #47, without feature groups. Since 18 Dec 2026 `gbdt` adds feature groups per tour
-(provisional); the old model is now called `gbdt.plain`, so reproduce the table with
-`--models market,rank,elo,elo2,gbdt.plain,stack_elo2+gbdt.plain`.
+These numbers are for `gbdt` before #47. The current model uses tour-specific feature groups and builds
+player histories from 2005, with training from 2015. To reproduce the earlier model, use
+`--models market,rank,elo,elo2,gbdt.plain:history=2015,stack_elo2+gbdt.plain:history=2015`.
 
 Timing backtest on Polymarket/Kalshi (venue × level × entry time × model, after fees and spread, Holm-corrected,
 robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidates, 11 with too few bets and
@@ -80,6 +80,7 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 ```bash
 pip install -r requirements.txt
 python -m src.update_data                      # build data/matches.csv (not part of the repo)
+python -m src.update_data --first-year 2005    # build the separate GBDT history file
 python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt
 python -m pytest                               # 235 tests
 ```
