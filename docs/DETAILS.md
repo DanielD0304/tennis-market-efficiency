@@ -75,6 +75,16 @@ die Siegwahrscheinlichkeit des Live-Modells (`config.live_model`, Standard `gbdt
 die letzten Matches beider Spieler. Bei Tippfehlern gibt es Namensvorschläge. Voraussetzung ist ein
 trainiertes Modell unter `models/gbdt_<tour>.pkl` (`python -m src.models.gbdt --tour atp`, ebenso `--tour wta`).
 
+**Gleiche Namen auf ATP und WTA (#124).** Im Live-Stand erhält die WTA-Spielerin bei einer
+Namenskollision den Zusatz ` (WTA)`. Bei `resolve`, `resolve_pair` und `predict` kann die
+Tour mit `tour='atp'` oder `tour='wta'` angegeben werden, bei `predict_proba` über das Feld
+`tour`. Auch Kurzformen berücksichtigen die Tour. Ein expliziter WTA-Zusatz bleibt bindend.
+Ohne Tour prüft die Paarung zuerst, auf welcher Tour beide spielen. Gibt es zwei Möglichkeiten,
+zählt für jede Tour der ältere der beiden letzten Einsätze. Die Tour mit dem späteren dieser
+beiden Daten hat Vorrang. Bei einem einzelnen Namen zählt der jüngste Einsatz. Ein Gleichstand
+bleibt ungeklärt. Das Dashboard verwendet dieselbe Zuordnung für Prognose, Form und direkte
+Duelle. [Umfang der Kollisionen](EXPERIMENTS.md#gleichnamige-spieler-im-live-pfad-124).
+
 ### 2. Live Value Bets (Dashboard)
 Der Scraper holt die aktuellen Tennis-Quoten von Tipico und bwin, nimmt pro Match die beste Quote,
 lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt

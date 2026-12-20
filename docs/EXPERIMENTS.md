@@ -195,6 +195,44 @@ Nur drei ATP- und sechs WTA-Fälle blieben am gleichen Ort. Die Auswahl der Spie
 wieder antreten, die Datenlücken und die vielen Auswertungen erlauben keine kausale Aussage.
 Keine Änderung des Modells oder der Annahmeregel.
 
+### Gleichnamige Spieler im Live-Pfad (#124)
+
+Am 20.12.2026 auf dem Datenstand von #127 (SHA-256-Präfixe `ec05a37a3d94` und `9d56ec5e4829`).
+Geprüft wurde die Menge der vollständigen Namen, die beim Aufbau des Live-Stands auf beiden Touren
+vorkommen. Der Abgleich erfolgt wie in `_build_history` vor dem Überspringen von Walkovers.
+
+| Vorgeschichte | Namen auf beiden Touren |
+|---|---:|
+| ab 2015 | 27 |
+| ab 2005 | 29 |
+
+Von den zwei zusätzlichen Kollisionen betrifft eine einen seit 2015 geführten WTA-Namen und
+einen nur in der älteren ATP-Historie geführten Namen. Bei der anderen ist es umgekehrt.
+Das sind potenzielle Verwechslungen. Wie viele Anfragen betroffen waren, ist unbekannt.
+Die Korrektur betrifft die Zuordnung von Eingaben im Live-Pfad. Der Walk-forward verarbeitet
+bereits nach Tour getrennte Identitäten und ruft die Namensauflösung nicht auf. Kein neuer
+Fit, keine Auswertung von Spielergebnissen oder Marktpreisen.
+
+Reproduktion aus dem Projektverzeichnis mit `python` und den lokalen CSV-Dateien.
+
+```python
+from src.history import load_long
+from src.chronology import match_dates
+from src.update_data import FIRST_YEAR
+
+def names(tour):
+    frame = load_long(2005, None, tour, refresh=False).dropna(subset=['winner_name', 'loser_name', 'tourney_date'])
+    dt = match_dates(frame)
+    frame = frame.loc[dt.notna()]
+    def unique(f):
+        return set(f.winner_name) | set(f.loser_name)
+    return unique(frame), unique(frame.loc[frame.tourney_date.str[:4].astype(int) >= FIRST_YEAR])
+
+a, b = names('atp')
+w, v = names('wta')
+print(len(b & v), len(a & w), len((a - b) & v), len((w - v) & b))
+```
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |

@@ -634,3 +634,111 @@ def test_live_rejects_model_without_groups(tmp_path):
         pickle.dump(d, f)
     with pytest.raises(ValueError, match="trainiert mit Feature-Gruppen keine"):
         MatchPredictor(matches=df, model='gbdt', gbdt_dir=str(tmp_path))
+
+
+# Namensvettern über die Touren (#124), erfundene Namen: Alex Kemp spielte auf der ATP zuletzt 2006, die WTA-Spielerin
+# Alex Kemp spielt 2025. Sam Lind gibt es auf beiden Touren mit dem letzten Match am selben Tag.
+NAMESAKE_ROWS = [
+    ('atp', 'Alex Kemp', 'Bert Hart', '20060301'), ('atp', 'Bert Hart', 'Alex Kemp', '20060401'),
+    ('atp', 'Bert Hart', 'Carl Ross', '20250401'), ('atp', 'Sam Lind', 'Carl Ross', '20250301'),
+    ('wta', 'Alex Kemp', 'Wendy Lowe', '20250410'), ('wta', 'Wendy Lowe', 'Alex Kemp', '20250501'),
+    ('wta', 'Vera Moss', 'Wendy Lowe', '20250201'), ('wta', 'Sam Lind', 'Vera Moss', '20250301'),
+    ('atp', 'Alex Stark', 'Bert Hart', '20250403'), ('wta', 'Ava Stark', 'Wendy Lowe', '20250404'),
+]
+
+
+@pytest.fixture(scope="module")
+def namesakes():
+    rows = [{'tour': t, 'winner_name': w, 'loser_name': l, 'tourney_date': d, 'match_date': d, 'match_num': i,
+             'tourney_name': 'Test Open', 'surface': 'Hard', 'round': 'R32', 'score': '6-4 6-4',
+             'status': 'completed', 'winner_rank': 50, 'loser_rank': 60}
+            for i, (t, w, l, d) in enumerate(NAMESAKE_ROWS)]
+    return MatchPredictor(matches=pd.DataFrame(rows), model='elo2')
+
+
+def test_namesakes_get_wta_suffix(namesakes):
+    assert namesakes.tour["Alex Kemp"] == 'atp' and namesakes.tour["Alex Kemp (WTA)"] == 'wta'
+    assert namesakes.tour["Sam Lind"] == 'atp' and namesakes.tour["Sam Lind (WTA)"] == 'wta'
+    assert "Bert Hart (WTA)" not in namesakes.matches
+
+
+@pytest.mark.parametrize("name, tour, expected", [
+    # ohne Tour: die Namensvetterin mit dem jüngsten Match, nicht der ATP-Spieler von 2006 (Befund #124)
+    ("Alex Kemp", None, "Alex Kemp (WTA)"),
+    ("Kemp A.", None, "Alex Kemp (WTA)"),
+    # mit Tour: nur diese Tour, auch für Kurzformen
+    ("Alex Kemp", 'atp', "Alex Kemp"),
+    ("Alex Kemp", 'wta', "Alex Kemp (WTA)"),
+    ("Kemp, A.", 'atp', "Alex Kemp"),
+    ("A. Kemp USA", 'wta', "Alex Kemp (WTA)"),
+    # ausdrücklich WTA bleibt WTA, mit widersprechender Tour gibt es keinen Spieler
+    ("Alex Kemp (WTA)", None, "Alex Kemp (WTA)"),
+    ("Alex Kemp (WTA)", 'wta', "Alex Kemp (WTA)"),
+    ("Kemp A. (WTA)", None, "Alex Kemp (WTA)"),
+    ("Alex Kemp (WTA)", 'atp', None),
+    # letztes Match am selben Tag: ohne Tour keine Wahl, mit Tour eindeutig
+    ("Sam Lind", None, None),
+    ("Lind S.", None, None),
+    ("Sam Lind", 'atp', "Sam Lind"),
+    ("Lind S.", 'wta', "Sam Lind (WTA)"),
+    # eindeutige Namen wie bisher, aber nie auf der falschen Tour
+    ("Bert Hart", None, "Bert Hart"),
+    ("Hart B.", None, "Bert Hart"),
+    ("Hart B.", 'atp', "Bert Hart"),
+    ("Bert Hart", 'wta', None),
+    ("Hart B.", 'wta', None),
+    ("Alex Stark", 'wta', None),
+    ("Alex Stark (WTA)", None, None),
+    ("Ava Stark", 'atp', None),
+    ("Stark A.", 'wta', "Ava Stark"),
+    ("Stark A.", 'atp', "Alex Stark"),
+    ("Stark A.", None, None),
+    ("Moss", None, "Vera Moss"),
+    ("Moss", 'atp', None),
+])
+def test_resolve_namesakes(namesakes, name, tour, expected):
+    assert namesakes.resolve(name, tour) == expected
+
+
+@pytest.mark.parametrize("a, b, expected", [
+    # der Gegner legt die Tour fest, auch gegen den jüngeren Namensvetter
+    ("Alex Kemp", "Bert Hart", ("Alex Kemp", "Bert Hart")),
+    ("Kemp A.", "Carl Ross", ("Alex Kemp", "Carl Ross")),
+    ("Kemp A.", "Wendy Lowe", ("Alex Kemp (WTA)", "Wendy Lowe")),
+    ("Lowe W.", "Alex Kemp", ("Wendy Lowe", "Alex Kemp (WTA)")),
+    # Gleichstand bei Sam Lind: der Gegner entscheidet
+    ("Sam Lind", "Carl Ross", ("Sam Lind", "Carl Ross")),
+    ("Lind S.", "Vera Moss", ("Sam Lind (WTA)", "Vera Moss")),
+    # beide Namensvettern: die Tour, auf der beide zuletzt gespielt haben (WTA 2025 statt ATP 2006)
+    ("Alex Kemp", "Sam Lind", ("Alex Kemp (WTA)", "Sam Lind (WTA)")),
+    # ausdrücklich WTA gegen einen ATP-Spieler: keine Tour gemeinsam, jeder für sich
+    ("Alex Kemp (WTA)", "Bert Hart", ("Alex Kemp (WTA)", "Bert Hart")),
+    ("Unbekannt X.", "Alex Kemp", (None, "Alex Kemp (WTA)")),
+])
+def test_resolve_pair_namesakes(namesakes, a, b, expected):
+    assert namesakes.resolve_pair(a, b) == expected
+
+
+def test_predict_namesakes_share_tour(namesakes):
+    """predict löst beide Namen gemeinsam auf, eine erneute Auflösung der Ergebnisnamen ändert nichts (#124)."""
+    pred = namesakes.predict("Alex Kemp", "Bert Hart", surface='Hard')
+    assert (pred.player_a, pred.player_b) == ("Alex Kemp", "Bert Hart")
+    assert not any('verschiedenen Touren' in w for w in pred.warnings)
+    assert pred.prob_a == pytest.approx(namesakes.elo2.prob('atp', "Alex Kemp", "Bert Hart", 'Hard'))
+
+    wta = namesakes.predict("Kemp A.", "Lowe W.", surface='Hard')
+    assert (wta.player_a, wta.player_b) == ("Alex Kemp (WTA)", "Wendy Lowe")
+    assert wta.prob_a == pytest.approx(namesakes.elo2.prob('wta', "Alex Kemp (WTA)", "Wendy Lowe", 'Hard'))
+
+    for a, b in (("Alex Kemp", "Bert Hart"), ("Kemp A.", "Lowe W."), ("Alex Kemp", "Sam Lind")):
+        pa, pb = namesakes.resolve_pair(a, b)
+        tour = namesakes.shared_tour(pa, pb)
+        for t in (tour, None):
+            again = namesakes.predict(pa, pb, surface='Hard', tour=t)
+            assert (again.player_a, again.player_b) == (pa, pb)
+
+    # bekannte Tour: nie der Namensvetter der anderen Tour
+    assert namesakes.predict("Alex Kemp", "Bert Hart", surface='Hard', tour='wta') is None
+    assert namesakes.predict_proba({'player_a': "Sam Lind", 'player_b': "Vera Moss", 'tour': 'atp'}) is None
+    assert namesakes.predict_proba({'player_a': "Sam Lind", 'player_b': "Vera Moss", 'tour': 'wta'}) is not None
+    assert namesakes.shared_tour("Alex Kemp", "Alex Kemp (WTA)") is None
