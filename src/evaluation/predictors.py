@@ -186,14 +186,14 @@ def sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.asarray(x, float)))
 
 
-def fit_logistic(X, y, l2=1e-4, iters=50):
-    """Logistische Regression ohne Intercept (Newton-Verfahren). Ohne Intercept bleibt p(A,B) = 1 - p(B,A)."""
+def fit_logistic(X, y, l2=1e-4, iters=50, *, offset=0.0):
+    """Newton-Verfahren ohne automatischen Intercept. Optionaler fester Logit je Zeile (#137)."""
     X, y = np.asarray(X, float), np.asarray(y, float)
     if X.ndim == 1:
         X = X[:, None]
     w = np.zeros(X.shape[1])
     for _ in range(iters):
-        p = sigmoid(X @ w)
+        p = sigmoid(offset + X @ w)
         grad = X.T @ (p - y) + l2 * w
         hess = (X * (p * (1 - p))[:, None]).T @ X + l2 * np.eye(X.shape[1])
         step = np.linalg.solve(hess, grad)

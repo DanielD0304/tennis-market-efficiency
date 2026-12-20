@@ -96,11 +96,12 @@ _OUTPUT = ('tour', 'tourney_name', 'date', 'stage', 'days', 'strict', 'origin', 
            'move', 'country_change', 'won', 'expected')
 
 
-def returns(matches, verified):
+def returns(matches, verified, *, first_year=DEV[0], with_keys=False):
     """Die letzte tatsächlich gespielte Partie aller Level bis unmittelbar vor dem aktuellen Match.
 
     verified enthält für jede Tour die Menge der bestätigten Paarungen vom Turnierstart.
     Beide Zeitregeln benutzen dieselbe Historie, unbekannte Termine werden nie übersprungen.
+    Für #137 optional auch Vorlauf, Zeilenposition und Name der zurückkehrenden Person.
     """
     if not matches['date'].is_monotonic_increasing:
         raise ValueError('Matches chronologisch anordnen')
@@ -109,7 +110,8 @@ def returns(matches, verified):
     aligned = dates.eq(matches['date']) & starts.notna()
     pairs = _unique_pairs(matches, aligned & dates.eq(starts))
     last, seen, out = {}, set(), []
-    for row, valid, first_day in zip(data_loader.records(matches, _FIELDS), aligned, dates.eq(starts)):
+    rows = zip(data_loader.records(matches, _FIELDS), aligned, dates.eq(starts))
+    for pos, (row, valid, first_day) in enumerate(rows):
         date, tour = row['date'], row['tour']
         if date.year > DEV[1]:
             break
@@ -127,7 +129,7 @@ def returns(matches, verified):
             pair = _key(row['match_date'], place, *names)
             if pair and pairs[tour, pair] == 1 and pair in verified.get(tour, ()):
                 timing = 'archive'
-        if (date.year >= DEV[0] and row['level'] == 'main' and event and timing
+        if (date.year >= first_year and row['level'] == 'main' and event and timing
                 and row['market_source'] in metrics.SHARP_SOURCES and np.isfinite(row['p_market_fair'])):
             prev = [last.get(p) for p in players]
             exposures = [_exposure(old, date, event, (p, event) in seen) for old, p in zip(prev, players)]
@@ -138,14 +140,15 @@ def returns(matches, verified):
                 move = ('same' if old.place == place else 'different') if old.place and place else 'unknown'
                 border = ('same' if old.country == country else 'different') if old.country and country else 'unknown'
                 # Die Auswahl steht vor dem Lesen von Ergebnis und Preisrichtung fest.
+                keys = (pos, names[i]) if with_keys else ()
                 out.append((tour, row['tourney_name'], date, old.result, (date - old.date).days, strict,
                             (old.country, old.place), (country, place), move, border,
                             row['label'] if i == 0 else 1 - row['label'],
-                            row['p_market_fair'] if i == 0 else 1 - row['p_market_fair']))
+                            row['p_market_fair'] if i == 0 else 1 - row['p_market_fair']) + keys)
         for i, p in enumerate(players):
             seen.add((p, event))
             last[p] = _Last(date, event, place, country, timing, _result(str(row['round']), row['label'] == 1 - i))
-    return pd.DataFrame(out, columns=_OUTPUT)
+    return pd.DataFrame(out, columns=_OUTPUT + (('pos', 'player') if with_keys else ()))
 
 
 def groups(df, coords):
@@ -210,15 +213,19 @@ def report(df, coords, n_boot=2000):
     return pd.DataFrame(rows), pd.DataFrame(comparisons)
 
 
-def load(tour):
-    years = range(DEV[0] - 1, DEV[1] + 1)
+def archive_dates(tour, first_year):
+    years = range(first_year, DEV[1] + 1)
     if tuk.missing(years, tour):
         raise FileNotFoundError(f'tennis-data {tour} fehlt für {tuk.missing(years, tour)}')
     digest = hashlib.sha256()
     for year in years:
         digest.update(Path(tuk.path(year, tour)).read_bytes())
     print(f'tennis-data {tour} {years.start}–{years.stop - 1} sha256={digest.hexdigest()[:12]}')
-    verified = confirmed_dates(tuk.load(years, tour))
+    return confirmed_dates(tuk.load(years, tour))
+
+
+def load(tour):
+    verified = archive_dates(tour, DEV[0] - 1)
     raw = data_loader.load_matches(first_year=2015, last_year=DEV[1], tour=tour, refresh=False)
     print('Datenstand', raw.attrs['daten'])
     matches = prepare_matches(raw, with_elo=False, columns=MODEL_COLUMNS + ('location',))

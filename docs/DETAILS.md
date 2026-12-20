@@ -583,6 +583,65 @@ Mit `--csv <neuer Pfad>` werden ausschließlich aggregierte Werte geschrieben. I
 Ist `comparison` belegt, bedeutet `delta` die Differenz zwischen `group` und `comparison`.
 Die Turnierwochen werden für beide Gruppen gemeinsam gezogen.
 
+### Reise und Erholung in Stunden (#137)
+
+`src/evaluation/travel_load.py` verwendet den Ortswechsel aus #135 mit Archivnachweis für
+2015–2024. Untersucht wird das erste Match in einer anderen Stadt nach Halbfinalniederlage,
+Finalniederlage oder Titel. `short` umfasst ein bis drei, `week` ein bis sieben Kalendertage.
+Vor der Messung müssen die lokalen tennis-data-Tabellen beider Touren und die optionale
+GeoNames-Bibliothek aus #135 vorhanden sein.
+
+```bash
+python -m src.sources.match_times
+python -m src.evaluation.travel_load
+python -m src.evaluation.travel_load --verified data/verified_utc.csv
+```
+
+Der erste Befehl lädt einmalig die [ESPN-Spielpläne](https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard?dates=20240714)
+in Quartalen nach `data/raw/match_times/`. Vorhandene Dateien bleiben unverändert. Gespeichert
+werden Zeitangaben, Kennzeichen, ID und alphabetisch sortierte Namen aus den Einzeln.
+Der zweite Befehl rechnet mit diesen Zeiten. Der dritte ist ein unabhängiger, optionaler Lauf
+für extern bestätigte Uhrzeiten. Beide Auswertungen akzeptieren `--csv <neuer Pfad>` für Aggregate.
+
+- **Näherung** (`estimated`). Der Abstand ist die Differenz der ESPN-Startzeiten in UTC abzüglich
+  der gemeldeten Dauer der vorigen Partie. Bedingung sind `timeValid`, vollständige Namen nach
+  Normalisierung und eine eindeutige Paarung je Tour im möglichen UTC-Fenster des lokalen Tages
+  (UTC+14 bis UTC−12). Bis einschließlich 30.06.2018 entfallen die auffälligen Uhrzeiten
+  04:00 und 05:00 UTC. Fehlt bei der vorigen Partie die Dauer oder die ausdrückliche Angabe
+  `wasSuspended=false`, entfällt der Abstand. Das Archiv kann geplante Startzeiten enthalten,
+  Unterbrechungen können fehlen. Die Endzeit eines Turniers wäre als Matchende ungeeignet.
+- **Bestätigte Zeiten** (`verified`). Die lokale CSV braucht `tour,match_id,start_utc,end_utc`,
+  mit der ID aus `prepare_matches` und ISO-Zeiten mit UTC-Offset. Für die aktuelle Partie reicht
+  der Start. Für die vorige ist ein bestätigtes Ende nötig. Minuten werden nur für die Intensität
+  verwendet. Diese Auswertung füllt keine Lücken aus dem ESPN-Archiv. In beiden Läufen bleiben
+  negative Abstände unbekannt. Das Zeitfenster enthält auch die Reise und sagt nichts über Schlaf aus.
+
+Für die Vorbelastung zählen die Punkte beider Spieler ohne Asse und Doppelfehler im letzten
+gespielten Match. Fehlende Statistiken bleiben unbekannt. Für die Personalisierung werden bis
+zu 80 frühere Abweichungen Sieg minus faire Marktprognose auf der Haupttour mit scharfem Preis
+verwendet, auch innerhalb eines Turniers. Voraussetzung sind beobachtete Belastung und Pause im
+Fenster von ein bis sieben Tagen. Ab 160 Punkten und bei höchstens 48 Stunden Abstand gilt die
+Last als hoch. Die Ridge-Steigung `T` für hohe gegenüber sonstiger Last hat einen freien
+Achsenabschnitt und Strafe 12. Fehlt eine der Gruppen, gilt `T = 0`. Ergebnisse werden erst
+am nächsten Spieltag in die Historie aufgenommen.
+
+Der Marktlogit bleibt als fester Ausgangswert erhalten. Pro Tour und Quartal lernt eine
+logistische Regression mit L2-Strafe 12 nur aus früheren vollständigen Ortswechseln inklusive
+früherer Niederlagen. Die Korrekturen bauen aufeinander auf.
+
+1. `additive` verwendet Konstante, Distanz `D = ln(1 + km/1000)`, Erholungsdruck
+   `R = 2^(−Stunden/36)` und Intensität `I = √(Minuten/120 × Punkte/150)`.
+2. `joint` ergänzt die gemeinsame Last `B = D × R × I`.
+3. `full` ergänzt die individuelle Reaktion `B × T / 0,05`.
+
+Die [Ergebnistabelle](experiments/travel-load-137.csv) zählt alle passenden Ortswechsel
+(`eligible`), davon Fälle mit Abstand (`timed`), zusätzlich Intensität (`with_intensity`) und
+zusätzlich Entfernung (`complete`). `after_mask` zählt davon Fälle mit weiterhin verfügbarer
+Statistik des vorigen Matches unter den Masken aus #127. Das ist eine Abdeckungsprüfung ohne
+erneuten Fit. `personal_support` zählt Fälle mit beiden Belastungsgruppen in der Historie.
+Bei `full-*` sind die verglichenen Werte Log Loss, bei `rare_won-market` Sieganteil und
+mittlere Marktprognose für mindestens 1.000 km, höchstens 48 Stunden und mindestens 160 Punkte.
+
 ## Prediction-Market-Historie (`src/odds/`)
 
 Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API, CLOB `prices-history`) und Kalshi
