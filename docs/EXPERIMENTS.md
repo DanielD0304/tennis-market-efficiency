@@ -309,6 +309,100 @@ GBDT-Gruppe oder Änderung der Annahmeregel. Die Stichprobe enthält nur tatsäc
 Spieler mit verfügbaren Eingängen. Aussagen über die Ursache eines Leistungseinbruchs sind daraus
 nicht möglich.
 
+### Wechsel binnen 48 Stunden (#139)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/139) und Messung
+am 20.12.2026 mit `ee93264`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --csv docs/experiments/switch-139.csv` (für Wiederholungen
+neuen Pfad wählen). 79,2 CPU-Sekunden, 1,4 GB Spitze. Haupttour, scharfer Markt, Dev 2021–2024,
+alle Runden. [Definitionen](DETAILS.md#wechsel-binnen-48-stunden-139) und
+[Aggregate](experiments/switch-139.csv). Abweichung vom Markt in Prozentpunkten und
+95-%-Intervall aus 2.000 Ziehungen von Turnierwochen mit Seed 0.
+
+| Gruppe | ATP n | ATP Abweichung [95-%-KI] | WTA n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| Wechsel, 0–48 h | 44 | −7,5 [−22,9, +7,1] | 41 | +1,1 [−11,9, +13,5] |
+| Davon andere Stadt | 41 | −8,2 [−25,0, +7,5] | 33 | +1,2 [−14,4, +15,6] |
+| Wechsel, >48 bis 96 h | 598 | +2,4 [−0,9, +5,8] | 362 | −2,0 [−6,9, +2,8] |
+| Gleiches Turnier und Ort, 0–48 h | 6.689 | +0,05 [−0,52, +0,60] | 5.461 | +0,30 [−0,25, +0,87] |
+
+Alle 85 kurzfristigen Wechsel betrafen ein anderes Turnier, davon 74 auch einen anderen Ort.
+In keiner Partie trafen zwei erkannte kurzfristige Wechsler aufeinander. Auf ATP standen
+23 Siege 26,31 erwarteten gegenüber, auf WTA 28 Siege 27,55 erwarteten. Gegenüber längerer
+Pause beim Wechsel betrug die Differenz auf ATP −9,9 [−25,9, +4,9] und auf WTA +3,1
+[−10,6, +17,0] Punkte. Gegenüber derselben kurzen Pause ohne Wechsel waren es −7,6
+[−23,0, +7,7] und +0,8 [−13,0, +13,9] Punkte.
+
+Die Abstände sind Näherungen. Von allen Wechseln unabhängig vom Abstand fehlten auf ATP
+3.814 von 8.950 und auf WTA 4.077 von 8.027 Zeitpaaren. Wer gar nicht antritt, fehlt ebenfalls.
+Die ATP-Abweichung ist unsicher und auf WTA nicht zu sehen. Kein belastbarer Hinweis auf einen
+gemeinsamen Marktfehler. Keine Änderung des Modells oder der Annahmeregel.
+
+### Sechs Jahre vor dem Holdout (#141)
+
+[Festlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/141) und Auswertung
+am 20.12.2026 mit `ac26f74`, Daten und Prüfsummen wie #137.
+`python -m src.evaluation.switch48 --six-years --csv docs/experiments/switch-141.csv`
+(bei Wiederholung neuer Pfad), 51,7 CPU-Sekunden, 1,4 GB Spitze.
+[Definitionen](DETAILS.md#sechs-jahre-vor-dem-holdout-141) und [Aggregate](experiments/switch-141.csv).
+Die 20 Kontrollzeilen 2021–2024 stimmen in allen ursprünglichen Spalten exakt mit #139 überein.
+
+Haupttour, Turnier- oder Ortswechsel in höchstens 48 geschätzten Stunden. Abweichung der
+Siegquote von der fairen Marktprognose in Prozentpunkten, 95-%-Intervalle aus 2.000 Ziehungen
+von Turnierwochen, Seed 0. Rein deskriptiv, kein Training und keine Modellentscheidung.
+
+| Zeitraum | ATP Siege / n | ATP Abweichung [95-%-KI] | WTA Siege / n | WTA Abweichung [95-%-KI] |
+|---|---:|---|---:|---|
+| 2019–2024 | 35 / 62 | −3,5 [−16,0, +7,7] | 33 / 54 | −3,0 [−15,6, +9,6] |
+| 2019–2021 | 19 / 31 | +3,2 [−11,4, +16,2] | 15 / 25 | −3,2 [−20,5, +17,0] |
+| 2022–2024 | 16 / 31 | −10,3 [−28,3, +8,1] | 18 / 29 | −2,9 [−20,9, +13,7] |
+| Spät minus früh | | −13,5 [−36,4, +9,9] | | +0,3 [−27,8, +23,9] |
+
+Insgesamt waren auf ATP 37,19 und auf WTA 34,64 Siege erwartet. Bei zusätzlichem Ortswechsel
+lagen 59 ATP- und 46 WTA-Fälle vor (−3,8 bzw. −3,7 Punkte). Von allen erkannten Wechseln
+ohne Zeitgrenze fehlten auf ATP 5.094 von 12.203 und auf WTA 5.545 von 10.892 Zeitpaaren.
+Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den Vergleich.
+Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
+Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
+
+### Gleichnamige Spieler im Live-Pfad (#124)
+
+Am 20.12.2026 auf dem Datenstand von #127 (SHA-256-Präfixe `ec05a37a3d94` und `9d56ec5e4829`).
+Geprüft wurde die Menge der vollständigen Namen, die beim Aufbau des Live-Stands auf beiden Touren
+vorkommen. Der Abgleich erfolgt wie in `_build_history` vor dem Überspringen von Walkovers.
+
+| Vorgeschichte | Namen auf beiden Touren |
+|---|---:|
+| ab 2015 | 27 |
+| ab 2005 | 29 |
+
+Von den zwei zusätzlichen Kollisionen betrifft eine einen seit 2015 geführten WTA-Namen und
+einen nur in der älteren ATP-Historie geführten Namen. Bei der anderen ist es umgekehrt.
+Das sind potenzielle Verwechslungen. Wie viele Anfragen betroffen waren, ist unbekannt.
+Die Korrektur betrifft die Zuordnung von Eingaben im Live-Pfad. Der Walk-forward verarbeitet
+bereits nach Tour getrennte Identitäten und ruft die Namensauflösung nicht auf. Kein neuer
+Fit, keine Auswertung von Spielergebnissen oder Marktpreisen.
+
+Reproduktion aus dem Projektverzeichnis mit `python` und den lokalen CSV-Dateien.
+
+```python
+from src.history import load_long
+from src.chronology import match_dates
+from src.update_data import FIRST_YEAR
+
+def names(tour):
+    frame = load_long(2005, None, tour, refresh=False).dropna(subset=['winner_name', 'loser_name', 'tourney_date'])
+    dt = match_dates(frame)
+    frame = frame.loc[dt.notna()]
+    def unique(f):
+        return set(f.winner_name) | set(f.loser_name)
+    return unique(frame), unique(frame.loc[frame.tourney_date.str[:4].astype(int) >= FIRST_YEAR])
+
+a, b = names('atp')
+w, v = names('wta')
+print(len(b & v), len(a & w), len((a - b) & v), len((w - v) & b))
+```
+
 ### Nach Protokoll
 
 | Datum | Issue | Commit | Tour | Variante | Fenster | n | alle Level | Haupttour | Haupttour scharf | 95-%-KI Haupttour | Quartale | Entscheidung |

@@ -170,7 +170,7 @@ def report(frame, n_boot=2000):
     return pd.DataFrame(rows)
 
 
-def load(tour, verified=None):
+def prepared(tour):
     # load_matches setzt fehlende Aufschlagzahlen auf null. Hier müssen sie als fehlend erkennbar bleiben.
     path = Path(data_loader.MATCHES_PATH)
     columns = set(PREPARE_COLUMNS + STATS + ('minutes', 'location', 'tourney_ioc'))
@@ -184,7 +184,11 @@ def load(tour, verified=None):
         raw[col] = pd.to_numeric(raw[col], errors='coerce')
     raw['masked'] = experiment._mask_hits(raw, experiment.parse_mask(MASKS[tour]), DEV[0])
     matches = prepare_matches(raw, with_elo=False)
-    matches = matches.loc[matches.date.dt.year.between(FIRST, DEV[1])].reset_index(drop=True)
+    return matches.loc[matches.date.dt.year.between(FIRST, DEV[1])].reset_index(drop=True)
+
+
+def load(tour, verified=None):
+    matches = prepared(tour)
     dates = travel.archive_dates(tour, FIRST)
     trips = travel.returns(matches, {tour: dates}, first_year=FIRST, with_keys=True)
     trips = trips.loc[trips.move.eq('different')]
