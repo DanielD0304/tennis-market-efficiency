@@ -190,6 +190,39 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Historische Schlagprofile (#149, #151)
+
+21.12.2026, Messcommit `48af61b`, `python -m src.evaluation.charting`, matches.csv SHA-256 `ec05a37a3d94`,
+29,1 CPU-s, 1,1 GB Spitze. [Vorabprotokoll](https://github.com/DanielD0304/tennis-market-efficiency/issues/151),
+[Methode](DETAILS.md#historische-schlagprofile-149-151), [alle Vergleiche](experiments/charting-151.csv).
+Haupttour Dev 2021–2024 mit scharfem Preis, Training ab 2019, Quartalsrefit, gepaarter Block-Bootstrap über
+Turnierwochen (2.000 Ziehungen, Seed 0). Vor 2021 gibt es 662 ATP- und 353 WTA-Trainingszeilen.
+
+| Tour | Abgedeckt | Vergleich auf denselben Spielen | Δ Log Loss | 95-%-KI | Bessere Quartale |
+|---|---:|---|---:|---:|---:|
+| ATP | 1.224/10.295 | Schlagdaten zusätzlich zur einfachen Kontrolle ohne Markt | +0,002052 | [−0,001312, +0,005451] | 8/16 |
+| ATP | 1.224/10.295 | Schlagdaten zusätzlich zur Kontrolle mit Markt | +0,001193 | [−0,001554, +0,004177] | 7/16 |
+| ATP | 1.224/10.295 | Markt mit Kontrolle und Schlagdaten gegen Markt | +0,002045 | [−0,001019, +0,005134] | 8/16 |
+| WTA | 2.452/9.527 | Schlagdaten zusätzlich zur einfachen Kontrolle ohne Markt | −0,000236 | [−0,002376, +0,002001] | 8/16 |
+| WTA | 2.452/9.527 | Schlagdaten zusätzlich zur Kontrolle mit Markt | +0,000423 | [−0,001128, +0,001972] | 5/16 |
+| WTA | 2.452/9.527 | Markt mit Kontrolle und Schlagdaten gegen Markt | +0,002544 | [−0,000884, +0,006222] | 9/16 |
+
+Die CSV nennt die einfache Kontrolle `simple`, mit Schlagdaten `shots`, die entsprechenden Marktmodelle
+`control` und `plus`. Auf seit 2015 erstmals beobachteten Haupttourpaarungen (`new`, ATP 254, WTA 619)
+liegt `plus` ebenfalls hinter dem Markt. Bei `all` bleibt außerhalb von `covered` der Marktpreis unverändert.
+Auf 188 bzw. 238 abgedeckten Turnierwochen kommen nur 86 bzw. 108 Spieler vor. Die zehn häufigsten stellen
+824 von 2.448 bzw. 1.211 von 4.904 Spielerauftritten. Grand Slams stellen 276 bzw. 520 Matches.
+
+Die ATP hat 2024 nur 15 abgedeckte Spiele. Im [Stand vom 11.09.2023](https://github.com/JeffSackmann/tennis_MatchChartingProject/tree/e5bf7a2bde0446798374584442ceeeae1e49a725)
+die eindeutigen match_id mit Präfix 2021–2023 in matches je Tour mit points-2020s und den drei Statistikdateien
+schneiden. ATP 1.286 IDs mit Punktzeilen, davon 106 mit allen drei Tabellen. WTA 892 bzw. 877.
+Keine nachträgliche Auffüllung. #152 hält diese Datenlücke fest.
+
+**Verworfen für beide Touren.** Für weitere Arbeit waren mit Markt gegenüber beiden Referenzen jeweils
+Δ ≤ −0,0005, obere KI-Grenze unter null und mindestens 11/16 bessere Quartale gefordert. Kein Nachweis
+für einen Zusatznutzen. Kleine Vorteile bleiben mit den Intervallen vereinbar. Kein GBDT-Vergleich,
+keine Aussage über Videomerkmale jenseits der geprüften Summen. Holdout und Live-Pfad unverändert.
+
 ### Punktprognosen auf der Haupttour (#147)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/147)

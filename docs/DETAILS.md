@@ -253,6 +253,40 @@ Die Kontrolle mit `dim=0` schätzt Belag und Stärken auf denselben Zeilen neu.
   bezieht sich auf den geschätzten und wahren Zusatz in den Prüfpaarungen. Bei Effekt null
   ist sie undefiniert. Die Simulation sagt nichts über reale Matchsiege oder Marktpreise aus.
 
+### Historische Schlagprofile (#149, #151)
+
+Nur nichtkommerzielle Vorstudie mit dem [Tennis Abstract Match Charting Project von Jeff Sackmann und den Chartisten](https://github.com/JeffSackmann/tennis_MatchChartingProject)
+unter [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Einmalig mit
+`python -m src.evaluation.charting --download --coverage` die in `charting_data.REVISIONS` genannten Stände
+unter `data/mcp149/` ablegen und die Zuordnung prüfen. Ohne Optionen läuft der Vergleich offline.
+Der letzte Git-Stand mit einem vollen Tag Abstand vor Quartalsbeginn ist ein Näherungswert für die
+Verfügbarkeit. Der genaue Freischaltzeitpunkt und ein handelbarer Preis sind nicht belegt.
+
+Die drei Tabellen ShotTypes, ShotDirection und ReturnDepth und die lokalen Haupttourmatches müssen über
+beide normalisierten Vollnamen, Tour, Runde und Datum (±14 Tage) eindeutig zusammenpassen. Das Fenster beginnt
+drei Jahre vor dem Quartal und endet 21 Tage davor (exklusiv). Pro Seite mindestens fünf auswertbare
+Partien. Die zu prognostizierende Partie braucht keine Annotation. Je Spieler aggregieren wir die Zähler vor der
+Division. Für Vorhand und Rückhand getrennt zählen Winner plus erzwungene Fehler abzüglich eigener vermeidbarer
+Fehler je Grundschlag. Dazu kommen Vorhandanteil, Anteil langer Returns (deep geteilt durch deep + shallow),
+Longline-Anteil sowie Wechselwirkungen der Vorhandhäufigkeit mit der relativen Rückhandbilanz des Gegners und
+der Returntiefe mit dessen Aufschlagquote. Diese Maße hängen auch von Gegnern und Spielsituationen ab.
+
+Kontrolle aus Log-Rangverhältnis und dessen Interaktionen mit Sand und Gras, Siegquote insgesamt und auf dem
+Belag, Aufschlag- und Returnpunktquote sowie Log-Verhältnis der Annotationszahlen. Glättung mit zehn Matches
+bei 50 % und je 200 Punkten bei 60 bzw. 40 %. Stat-Maske ab 2021 auf der Haupttour ATP 14 %, WTA 42 %.
+Je Tour ab 2019 quartalsweise eingefrorene Zeilen, Fit nur auf abgedeckten scharfen Preisen vor dem Puffer.
+Alle Differenzen sind antisymmetrisch. Logistische Regression ohne Konstante, RMS-Skalierung im Fit, L2 = 100.
+Im Marktvergleich kommt das Logit des fairen scharfen Preises als Offset und Regressor hinzu.
+
+Stichprobe vom 21.12.2026 gegen die Tabellen „Shot Types“ in den Berichten zu
+[Hurkacz–Draper](https://www.tennisabstract.com/charting/20230831-M-US_Open-R64-Hubert_Hurkacz-Jack_Draper.html)
+und [Ostapenko–Gauff](https://www.tennisabstract.com/charting/20230905-W-US_Open-QF-Jelena_Ostapenko-Coco_Gauff.html).
+Die Fgs/Bgs-Schlagzahlen beider Seiten stimmen überein. Im ersten Punkt bei Hurkacz passt die codierte
+Rückhand als sehr tiefer Return durch die Mitte zum Punktbericht. Beides stammt aus derselben Quelle.
+Die Notation in 1st/2nd, Aufschläger und Spielstand vor dem Punkt sind in der
+[Feldbeschreibung](https://github.com/JeffSackmann/tennis_MatchChartingProject/blob/e5bf7a2bde0446798374584442ceeeae1e49a725/data_dictionary.txt)
+erklärt. Einzelne Schlagfolgen, Druck und Bewegungsdaten wurden hier nicht modelliert.
+
 ### Punktprognosen auf der Haupttour (#147)
 
 `src/evaluation/serve_points.py` prüft das Modell aus #143 auf echten Aufschlagpunkten.
