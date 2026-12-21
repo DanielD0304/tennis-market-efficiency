@@ -288,6 +288,9 @@ außerhalb der Prüfung.
 
 ## Datenquellen
 
+Die [Quellenprüfung vom 21.12.2026](DATENQUELLEN.md) dokumentiert die gemessene Abdeckung
+ungenutzter Rohspalten, historischer Ranglisten und Grand-Slam-Punkte sowie mögliche Ergänzungen (#154).
+
 Alle Matchdaten landen in `data/matches.csv` (Sackmann-Schema plus `match_date`, `status`, `source`).
 Die Rohdaten liegen unter `data/raw/`, nichts davon ist im Repo.
 

@@ -1,0 +1,151 @@
+# Datenquellen für die Modellforschung
+
+Stand 21.12.2026, #154. Bestandsaufnahme für ATP und WTA, Haupttour einschließlich Qualifikation,
+Challenger und ITF. Ziel sind Daten, die **vor** einer Prognose verfügbar sind. Hier wurde die
+Abdeckung gemessen. Keine der folgenden Zahlen belegt eine Verbesserung des Log Loss.
+
+## Empfehlung
+
+1. **Zuerst #46 und #41.** Rangpunkte und die Art der Turnierteilnahme gehen beim Import verloren.
+   `src/context.py` hat schon eine Gruppe `entry` dafür. Vor einem Modelllauf IDs, Turnierstart und
+   übereinstimmende Angaben aus mehreren Quellen prüfen. Setzung und Qualifikationsstatus erst
+   verwenden, wenn sie feststanden. Größe nur mit historisch gültigem Stand.
+2. **Dann #45 und #51.** Die Wochenlisten erlauben einen Vergleich mit den bisherigen fortgeschriebenen
+   Rängen und eine Messung des Alters jedes Rangs. Zuerst eine einmalige Abdeckungsprüfung und ein
+   Vergleich der widersprüchlichen Zuordnungen. Erst danach ein vorab angemeldeter Test gegen das
+   Standardmodell und den scharfen Markt. Rangpunkte sind öffentlich und stark mit Rang korreliert.
+   Der Nutzen könnte auf Spieler mit veraltetem Rang beschränkt sein.
+3. **Für die körperliche Belastung #156.** Vorhandene Punktdaten enthalten Messungen der Laufwege und
+   des Aufschlagtempos. Die nächste Runde desselben Turniers scheidet mit diesem Archiv aus.
+   Für taktische Schlagfolgen zuerst #152 prüfen. Beide Wege kosten weniger als Videoannotation.
+4. **Kein Abo auf Verdacht.** Die größte Lücke im laufenden Betrieb sind aktuelle Unterklassenergebnisse
+   mit Datum, Score und Aufgabe (#44). Für einen Anbieter erst einen anonymisierten Abdeckungsbericht
+   oder eine zulässige Stichprobe auf schon bekannten Turnieren verlangen. Keine neue Quelle angebunden.
+
+## Direkt geprüfte Daten
+
+Messstand `4f37227`. Im Worktree von #154 mit den Rohdateien des Hauptverzeichnisses ausgeführt.
+
+```powershell
+python -m src.evaluation.source_coverage --raw ../../../data/raw --archive
+```
+
+Im Hauptverzeichnis mit lokalen Rohdateien reicht `python -m src.evaluation.source_coverage --archive`.
+Ohne `--archive` bleibt der Lauf offline. Die Option liest einmalig zehn Punktdateien und zwei
+Ranglisten aus dem [festen Mirror von Jeff Sackmanns Daten](https://github.com/Aneeshers/tennis-sackmann-archive/tree/83733587353df8a41f2fd4f516147d5aa83f5a8d)
+([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)). Nur nichtkommerzielle Forschung.
+Die Abfrage schreibt keine Rohdateien. Für die Matchzahlen zählen alle Zeilen der Jahresdateien
+2021–2024 vor Bereinigung, Zusammenführung und Preisfilter, einschließlich Qualifikation gemäß
+`sackmann.level_of`. Sie sind keine Anzahl spielbarer Prognosen.
+
+| Tour | Level | Zeilen | Punkte beidseitig > 0 | Größe beidseitig > 0 | Mind. eine Setzung | Mind. ein Entry-Code |
+|---|---|---:|---:|---:|---:|---:|
+| ATP | Haupttour | 16.982 | 16.754 | 16.729 | 10.812 | 5.473 |
+| ATP | Challenger | 34.096 | 32.982 | 31.773 | 23.490 | 16.780 |
+| ATP | ITF | 64.188 | 51.069 | 37.258 | 40.288 | 34.407 |
+| WTA | Haupttour | 16.132 | 15.781 | 8.928 | 10.516 | 4.948 |
+| WTA | Challenger | 4.059 | 3.900 | 963 | 2.682 | 1.458 |
+| WTA | ITF | 120.396 | 60.647 | 2.655 | 82.640 | 42.232 |
+
+Alle sechs Gruppen enthalten positive Spieler-IDs auf beiden Seiten und positive Feldgrößen in allen
+gezählten Zeilen. Das garantiert keine korrekte Identität. Fehlende Entry-Codes oder Setzungen können
+reguläre Teilnahme bzw. ungesetzte Spieler bedeuten. `src/sources/common.py` verwirft diese Felder.
+Die Haupttour hat in 98,7 % der ATP- und 97,8 % der WTA-Zeilen beidseitig positive Rangpunkte.
+
+**Unabhängige Prüfung der Verknüpfbarkeit innerhalb derselben Datenquelle.** In den Dateien
+`{tour}_rankings_20s.csv` sind für Dev 179 verschiedene ATP- und 205 WTA-Listendaten enthalten.
+Pro Seite wurde über die Spieler-ID der letzte eindeutige Eintrag mit positivem Rang und Punkten
+gesucht, strikt vor Turnierbeginn und höchstens 14 Tage alt. Nur die beiden jährlichen Hauptdateien
+je Saison ohne zusätzliche Qualifikationsdateien. Beide Seiten gefunden bei ATP 11.538 von 11.712
+und WTA 10.547 von 10.690. Das ist eine Diagnose für #45. Ein alter Eintrag kann zwischenzeitlich
+verfallen sein. Das Datum der Liste beweist keine genaue Uhrzeit der Veröffentlichung. Der Mirror ist
+eingefroren und liefert keine laufende Aktualisierung.
+
+### Grand-Slam-Punkte
+
+Zehn Einzeldateien für 2021–2024. Wimbledon und US Open in allen vier Jahren, Australian Open und
+Roland Garros nur 2021. Nach Ausschluss von Zeilen ohne gültigen Aufschläger und Punktsieger bleiben
+**462.626 Punktzeilen aus 2.526 Match-IDs**. Die folgenden Zahlen beschreiben den Inhalt der benannten
+Spalten. Fehlende oder anders codierte Werte bleiben unberücksichtigt.
+
+| Merkmal | Punktzeilen | Interpretation |
+|---|---:|---|
+| `Speed_KMH > 0` | 341.340 | Mindestens ein Messwert in 1.997 Matches. Wimbledon 2024 nur 132 von 252 Matches. |
+| Beide `DistanceRun` positiv | 358.325 | Mindestens ein Treffer in 2.008 Matches. Nullen können auch echte Nullwege sein. |
+| `ReturnDepth` gleich D oder ND | 305.796 | Kategorie, keine metergenaue Landeposition. Nicht jeder Aufschlag hat einen Return. |
+| `RallyCount > 0` | 354.531 | Definition und Verfügbarkeit je Austragung prüfen. |
+| `ServeWidth` befüllt | 356.829 | Feld vorhanden, Codes nicht semantisch validiert. |
+
+Die [Beschreibung der Originalquelle](https://github.com/Aneeshers/tennis-sackmann-archive/blob/83733587353df8a41f2fd4f516147d5aa83f5a8d/slam_pointbypoint/UPSTREAM_README.md)
+datiert die Datensammlung auf die Zeit nach dem jeweiligen Turnier. Der Mirror selbst stammt von
+2026. Wer Belastung aus der vorherigen Runde testen will, braucht einen nachweislich rechtzeitig
+verfügbaren Feed. Als spätere Profilmerkmale wären Laufdistanz pro vergleichbar langem Punkt und
+Tempoentwicklung getrennt nach erstem und zweitem Aufschlag denkbar. Beides hängt unter anderem von
+Taktik, Belag, Gegner und Messgerät ab. Übertragbarkeit von Grand Slams auf die Tour ist offen.
+
+### Weitere vorhandene Quellen
+
+| Quelle | Sichtung und Entscheidung |
+|---|---|
+| [TennisMyLife](https://stats.tennismylife.org/tennis-match-database) | Jahresdateien und laufende Turniere. Im [Dateiverzeichnis](https://stats.tennismylife.org/api/data-files) für 2024 ATP, ATP-Qualifikation, Challenger und WTA gefunden. Kein vollständiger ITF- oder WTA-125-Ersatz. Persönliche, Ausbildungs- und nichtkommerzielle Forschungsnutzung, keine Weitergabe der Rohdateien. |
+| [tennis-data.co.uk](https://tennis-data.co.uk/data.php) | Die beiden lokal geprüften Excel-Kopfzeilen 2024 enthalten WPts und LPts. `tuk.py` nutzt WRank und LRank. Die Punktfelder sind eine weitere Kontrollquelle. Historische Matchtage und Marktpreise bleiben wichtig. Nachträgliche Veröffentlichung und kein garantierter Quotezeitstempel. Zugriff kann Registrierung erfordern. |
+| ESPN | Der lokale Adapter in `src/sources/espn.py` liest abgeschlossene Hauptfeld-Einzel aus dem undokumentierten Scoreboard. Das Archiv aus #137 hat keine verifizierten Endzeiten. Ein angesetzter Beginn ist kein Messwert für das Spielende. Eine stabile historische Wochenliste für beide Touren konnte ich nicht belegen. |
+| [Match Charting Project](https://github.com/JeffSackmann/tennis_MatchChartingProject) | CC BY-NC-SA 4.0. #149 und #151 haben den ersten Markttest abgeschlossen. Die Punktnotation ist teils vollständiger als die Tabellen (#152). Keine nachträgliche Verwendung neuer Versionen und kein Videotraining. |
+| GeoNames | In #135 und #137 für Ortsabgleich und Distanzen eingesetzt. Austragungsort und Luftlinie verraten weder tatsächliche Reiseroute noch Ankunftszeit. |
+| [Polymarket](https://docs.polymarket.com/) und [Kalshi](https://docs.kalshi.com/) | Der bestehende Adapter nutzt Abrechnungen als lückenhaften Ergebnisersatz für Marktpartien. Ohne belastbare Scores, Aufgaben und vollständigen Spielplan. #28, #41, #75 und #83 vor weiterer Nutzung beachten. M4 bleibt eingefroren. |
+
+TennisMyLife separat am 21.12.2026 stichprobenartig im Speicher gelesen. Die vier Dateien aus
+`src.sources.tml.FILES` mit `year=2024` über `BASE_URL` abrufen, CSV mit pandas und
+`low_memory=False` lesen und positive Werte beider rank_points-Spalten zählen. ATP Hauptdatei
+3.027/3.076 (SHA-256-Präfix 3cb618c71061), ATP Qualifikation 1.317/1.342 (ffb9ad0b9b4b), Challenger
+5.887/5.936 (998266479597), WTA 2.641/2.658 (08c1b8ef7c52). ATP-Spieler-IDs sind alphanumerisch.
+Niemals ID-Gleichheit zwischen Anbietern voraussetzen. Die WTA-Größen sind auch hier lückenhaft.
+
+## Externe Alternativen
+
+Stand der öffentlichen Dokumentation am 21.12.2026. Anbieterangaben sind keine gemessene Vollständigkeit.
+Weder Bestellungen noch Konten, API-Schlüssel, externe Nachrichten oder automatisierte Abfragen
+geschützter Portale. Preisangaben in USD laut Anbieter, ohne Steuern und ohne Zusage zu Speicher-
+oder Trainingsrechten. Individuelle Nutzungsbedingungen sind vor einem Import zu klären.
+
+### Ergebnisse, Ranglisten und Punktverläufe
+
+| Kandidat | Zugang und Abdeckung | Urteil |
+|---|---|---|
+| [Live Tennis API](https://livetennisapi.com/pricing) | ATP, WTA, Challenger, ITF und Doppel. Gratis-Schlüssel mit 20 berechtigten Historienabfragen im Monat. Pro 29,99/Monat für umfangreichere Historie und Ranglisten, Ultra 99,99/Monat u. a. für Schlagdaten. | Erster Kandidat für einen kleinen Abgleich zu #44, #45. Die [Bedingungen](https://livetennisapi.com/terms) schränken Speicherung ein. Vor einem Massenimport die gewünschte Aufbewahrung und Modellnutzung klären. |
+| [Live Tennis API Research](https://github.com/livetennisapi/livetennisapi-data) | Nichtkommerzielle akademische Forschung und Lehre auf Antrag. Daten ab 2023, frühe Punktverläufe rekonstruiert. Beobachtete UTC-Punktstände erst ab Oktober 2025. | Kein Nachweis historischer Matchenden im Dev-Fenster. Private Projektarbeit erfüllt nicht automatisch die akademischen Voraussetzungen. Die MIT-Lizenz betrifft den Code. |
+| [Tennis API von SportsAPI365](https://docs.tennis-api.com/results) | Dokumentiert Ergebnisse beider Touren bis ITF mit Matchdatum ab 2016, Statistiken bei Verfügbarkeit und Kennung für Doppel. [Tarife](https://tennis-api.com/api-pricing/) und Endpunktrechte vorab prüfen. | Zweiter Kandidat für #44 und #73. Spieler 1 ist bei Ergebnissen der Sieger. Vor dem Modell in neutrale Reihenfolge bringen. Matchdatum genügt nicht für Stundenabstände. |
+| [API Tennis](https://api-tennis.com/) | Weiterer Anbieter, laut [Leistungsbeschreibung](https://api-tennis.com/blog/tennis-api-data-coverage-explained) Spielpläne, Scores, Statistik und Live-Punkte. 14 Tage Probe, Tarife ab 40/Monat. | Keine verifizierte historische Vollständigkeit nach Runde und Level. Erst mit konkretem Muster prüfen. |
+| [Sportradar](https://developer.sportradar.com/tennis/reference/overview) | Ergebnisse, Ranglisten, Zeitverlauf je nach Wettbewerb und Vertrag. [Änderung der Abdeckung](https://developer.sportradar.com/sportradar-updates/changelog/tennis-api-coverage-updates) für die ITF World Tennis Tour ab 2025. | Kein durchgehender ITF-Ersatz für #44. Für ATP-Zeitstempel Vertragsumfang und tatsächliche Ereigniszeiten anfordern. |
+| [ITF und Infront](https://www.itftennis.com/media/13885/wtt-data-streaming.pdf) | Offizieller Datenpartner der ITF World Tennis Tour ab 2025. Vertragsweg. | Für ITF relevant, keine verifizierte öffentlich zugängliche historische Vollversorgung mit Qualifikation und Aufgaben. |
+| [WTA](https://www.wtatennis.com/rankings-explained) und [Stats Perform](https://www.statsperform.com/products/official-wta-data-streaming/) | Offizielle Rankings bzw. kommerzielle Live- und Schlagdaten. | WTA 125, Qualifikation, Historientiefe, Verzögerung, Kosten und Rechte je Produkt getrennt bestätigen lassen. |
+| [ATP Tour](https://www.atptour.com/en/terms-and-conditions-app) und [Tennis Data Innovations](https://www.tennisdata.com/tennis-data-platform) | Rankings, Challenger und ATP-Tourdaten. Für systematische Übernahme von der ATP-Seite ist eine vorherige schriftliche Erlaubnis erforderlich. | Keine automatisierte Übernahme. Vertragliche Datenlieferung gesondert klären. |
+| [TennisExplorer](https://www.tennisexplorer.com/), [Flashscore](https://www.flashscore.com/faq/information/), [Sofascore](https://www.sofascore.com/terms-and-conditions) | Ergebnisportale für manuelle Stichproben. Kein verifizierter, für dieses Projekt freigegebener historischer Massenexport. | Keine Importempfehlung. Datenvollständigkeit, Nutzungsrechte, Wiederholbarkeit und Lieferverzug ungeklärt. |
+| [UTR](https://www.utrsports.net/pages/engage-api) | Alternatives Rating. Beim Drittanbieter Live Tennis API beginnt die [dokumentierte UTR-Historie](https://docs.livetennisapi.com/changelog) erst im Juli 2026. | Keine belegte lückenlose As-of-Reihe für Dev. Heutige Ratings an historischen Spielen wären ein Datenleck. |
+
+Für **alle ungetesteten Feeds** sind die Abdeckung Juni bis November 2026, der genaue Zeitverzug
+nach Matchende, Aufgabekennzeichnung und Vollständigkeit je Qualifikationsrunde offen. #44 bleibt
+offen. Vor einer Entscheidung je Quelle auf derselben Referenzliste prüfen, welche abgeschlossenen
+Matches, Scores, Aufgaben und W/O fehlen. Hauptfeld und Qualifikation separat messen. Nur Anbieter
+mit geklärten Rechten, nachvollziehbarer Zeitsemantik und erfüllter 90-%-Scorevorgabe aus #44
+kommen für eine Anbindung infrage. Daniel entscheidet über die Quelle. Keine Holdout-Modellmessung.
+
+### Informationen jenseits der Ergebnisliste
+
+| Gesuchte Information | Zugang und wichtigste Grenze |
+|---|---|
+| Medizinische Auszeiten und Trainerbesuche | [Live Tennis API, Stoppages](https://docs.livetennisapi.com/players-and-tournaments.html) im Pro-Tarif erst ab **12.09.2026**. Kein Dev-Test möglich. Nur einer Person eindeutig zugeordnete Beobachtungen wären als vor dem Folgematch bekannte Ereignisse nützlich. Eine Unterbrechung ist keine medizinische Diagnose. |
+| Vorhand-, Rückhand-, Aufschlag- und Returnqualität | [TennisViz](https://tennisviz.com/about-tennisviz-insights/) und [TDI](https://www.tennisdata.com/insights-one) beschreiben Trackinggrößen. Eine frei nutzbare historische Zeitreihe für unser Vorhaben ist nicht belegt. Die [Rally-API](https://docs.livetennisapi.com/shot-level-rally-data.html) umfasst selektiv annotierte Spiele. Vor Zahlung Überschneidung mit MCP und die damalige Verfügbarkeit prüfen. |
+| Ballflug und Positionen | [CourtVision-Archiv](https://github.com/ryurko/hawkeye) mit älteren Australian Open und Roland Garros. Begrenzte Turniere, ungeklärte Weiterverwendungsrechte. Keine breite fortlaufende Datenbasis. Für Video gilt die separate Rechteprüfung aus #150. |
+| Wetter und Spielort | [Open-Meteo](https://open-meteo.com/en/docs/historical-forecast-api) hat historische Vorhersagen. [Einzelne Modellläufe](https://open-meteo.com/en/docs/single-runs-api) für ECMWF IFS erst ab März 2024. [Zugangsbedingungen](https://open-meteo.com/en/pricing) beachten. Für frühere Belastung wären gemessene heiße Stunden interessant, für das Ziel nur damals publizierte Prognosen. #73, verlässliche Uhrzeiten und Dachstatus zuerst. |
+| Platzgeschwindigkeit | [Tennis Abstract](https://www.tennisabstract.com/cgi-bin/surface-speed.cgi?year=2024) verwendet gegnerbereinigte Assraten. Ähnliche Information ist im ATP-Modell über `speed` enthalten. Keine fertigen Turnierwerte für frühere Runden einsetzen. |
+| Zeitlich definierter Markt | [The Odds API](https://the-odds-api.com/sports/tennis-odds.html) bietet kostenpflichtige historische Momentaufnahmen ab 2020 für einzelne Grand Slams, andere Turniere teils erst ab 2024. [Betfair Historical Data](https://historicdata.betfair.com/) bietet verschiedene Datenpakete. Beide könnten die Referenz verbessern. Weder ein zusätzlicher Leistungssensor noch eine Freigabe für Timing-Tests. #83, #64 und die M4-Sperre beachten. |
+
+## Was offen bleibt
+
+Ein höherer Datenumfang garantiert keinen Informationsvorsprung gegenüber dem Markt. Erst
+Quellenausfälle und Identitätsfehler quantifizieren, danach ein eng begrenztes Experiment zu #46
+mit den bestehenden Annahmeregeln. Für eine teure Quelle vor dem Kauf einen eindeutigen Mehrwert
+gegenüber den oben gemessenen Beständen und eine historische Verfügbarkeit zum Prognosezeitpunkt
+verlangen. Die Recherche erfasst die Projektquellen und die hier aufgeführten Alternativen.
+Nichtöffentliche Verträge und Inhalte hinter Logins wurden nicht geprüft.
