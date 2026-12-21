@@ -95,6 +95,14 @@ def test_observed_conflict_blocks_later_links_without_rewriting_the_past():
     assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina De Vega', 'Lina de Vega', 'Lina De Vega']
 
 
+def test_different_provider_labels_alone_cannot_permanently_block_a_name():
+    rows = [fixture('Lina De Vega'),
+            fixture('Lina de Vega', 'Alma Jane Reed', source='polymarket', event='ITF Delta'),
+            fixture('Lina De Vega', day='20260617')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina De Vega', 'Lina de Vega', 'Lina de Vega']
+
+
 def test_inactive_ambiguous_clash_and_self_match_stay_separate():
     for ref, extra, opponent in [
         ([archive('Xin Yu Wang', '20250201')], [], 'Ada Blue'),

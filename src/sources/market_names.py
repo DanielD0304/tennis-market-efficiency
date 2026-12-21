@@ -122,12 +122,14 @@ def resolve_markets(reference, markets, registry):
             prior = next(days, None)
         rows = list(batch)
         events, fixtures, opponents = defaultdict(set), defaultdict(list), defaultdict(set)
+        providers = defaultdict(set)
         for r in rows + calendar.get(day, []):
             a, b = r['winner_name'], r['loser_name']
             for name, opponent in ((a, b), (b, a)):
                 events[name].add(r['tourney_name'])
                 fixtures[opponent].append((name, r['source']))
                 opponents[name].add(opponent)
+                providers[name].add(r['source'])
         start = str(int(day[:4]) - 1) + day[4:]
         # Nur ein unabhängiger Spielplan mit identischem Gegner und passendem Namen kann
         # eine abweichende Schreibweise bestätigen. Kein Sieger, kein Spielstand.
@@ -161,7 +163,11 @@ def resolve_markets(reference, markets, registry):
                 # Zwei Venues können dasselbe Turnier unterschiedlich benennen. Ein Konflikt
                 # setzt voraus, dass auch der Kandidat an diesem Tag separat gemeldet ist.
                 different_events = candidate in events and len(events[name] | events[candidate]) > 1
-                if candidate in opponents[name] or (different_events and opponents[name].isdisjoint(opponents[candidate])):
+                # Nur innerhalb einer Quelle sind verschiedene Turnierbezeichnungen vergleichbar.
+                # Ein unklarer Abgleich zwischen Anbietern sperrt lediglich den aktuellen Tag.
+                conflict = (different_events and not providers[name].isdisjoint(providers[candidate])
+                            and opponents[name].isdisjoint(opponents[candidate]))
+                if candidate in opponents[name] or conflict:
                     conflicts.add((name, candidate))
                 if not different_events and (name, candidate) not in conflicts:
                     mapped[name] = candidate
