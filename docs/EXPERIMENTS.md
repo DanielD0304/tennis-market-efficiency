@@ -159,6 +159,33 @@ besser ist.
 | 15.11.2026 | Mittel der Logits elo2 und gbdt (Gewicht 0,2) | ATP und WTA, 2024–2026, Haupttour | | 0,0000 | | verworfen | Analyse, #55 |
 | 15.11.2026 | Platt-Kalibrierung je Level | 2024–2026 | Steigung 0,95 bis 1,02, also kaum etwas zu holen | | | nicht verfolgt | Analyse, #39 |
 
+### Individuelle Reaktionen in der Simulation (#144)
+
+21.12.2026 auf `d7da2d3`, `python -m src.evaluation.simulate_response --csv docs/experiments/style-144.csv`
+(für Wiederholung neuen Pfad verwenden), 126,3 CPU-s, 0,2 GB Spitze.
+[Protokoll](https://github.com/DanielD0304/tennis-market-efficiency/issues/144),
+[Aufbau](DETAILS.md#individuelle-reaktion-auf-gegnerstile-144), [alle 24 Vergleiche](experiments/style-144.csv).
+24 Welten, Seeds 0–23. Erwarteter Log Loss auf den wahren Wahrscheinlichkeiten für neue Paarungen.
+Gepaarter Bootstrap über Welten mit 2.000 Ziehungen, Seed 0. Die CSV enthält zusätzlich die Differenz
+auf simulierten Ausgängen (`observed`) und die mittlere Korrelation zwischen wahrem und geschätztem
+persönlichem Logit-Anteil, sofern dieser variiert.
+
+| Welt | Spiele je Person | Individuell minus gemeinsam | 95-%-KI | Welten besser |
+|---|---:|---:|---:|---:|
+| Nur Stärke | 60 | +0,000430 | [+0,000341, +0,000514] | 1/24 |
+| Nur gemeinsame Reaktion | 60 | +0,000465 | [+0,000391, +0,000535] | 0/24 |
+| Persönlich SD 0,04 | 20 | +0,000146 | [+0,000079, +0,000217] | 6/24 |
+| Persönlich SD 0,04 | 60 | +0,000264 | [+0,000192, +0,000336] | 2/24 |
+| Persönlich SD 0,04 | 180 | +0,000496 | [+0,000389, +0,000606] | 0/24 |
+| Persönlich SD 0,12 | 60 | −0,001482 | [−0,001606, −0,001365] | 24/24 |
+
+**Stopp nach der Simulation.** Bei 60 Matches und SD 0,04 schlägt die individuelle Variante zwar die
+reine Reststärke um 0,000729 [−0,001213, −0,000286], verfehlt gegen die gemeinsame Reaktion aber die
+Vorgabe von mindestens 0,0005 Verbesserung mit negativer KI-Obergrenze. Korrelation des persönlichen
+Anteils 0,116. Die stärkere Welt bestätigt die Funktion des Verfahrens. Der feste Prior ist bei kleinen
+Effekten relativ breit. Weder ein Nachweis gegen persönliche Effekte im Tennis noch ein Marktvergleich.
+Kein Fit mit echten Ergebnissen und keine Änderung am Standardmodell.
+
 ### Aufschlag- und Returnvektoren in der Simulation (#143)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/143) und
