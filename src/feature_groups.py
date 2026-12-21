@@ -3,7 +3,7 @@ Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.p
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox), ein Rating aus
 früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
 (elop), beide aus activity.py (#48), sowie Runde, Turnierkategorie und Turnierverlauf (context) und Setzung, Entry
-und Rang-Punkte (entry, braucht #46), beide aus src/context.py (#51).
+und Rang-Punkte (entry, Rohspalten seit #46), beide aus src/context.py (#51).
 Matchup-Gruppen speed, lefty und venue (Sammelname matchup) stehen in matchup.py (#54).
 Spielstil, ähnliche Gegner und jüngste Leistung in player_style.py, Belastung in recovery.py (#127).
 
