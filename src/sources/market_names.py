@@ -101,6 +101,7 @@ def resolve_markets(reference, markets, registry):
     prior = next(days, None)
     last, archive, report = {}, set(), Counter()
     index, middle, confirmed = defaultdict(set), defaultdict(set), defaultdict(set)
+    conflicts = set()
 
     def remember(name, day):
         if name not in last:
@@ -120,12 +121,13 @@ def resolve_markets(reference, markets, registry):
                     remember(name, prior)
             prior = next(days, None)
         rows = list(batch)
-        events, fixtures = defaultdict(set), defaultdict(list)
+        events, fixtures, opponents = defaultdict(set), defaultdict(list), defaultdict(set)
         for r in rows + calendar.get(day, []):
             a, b = r['winner_name'], r['loser_name']
             for name, opponent in ((a, b), (b, a)):
                 events[name].add(r['tourney_name'])
                 fixtures[opponent].append((name, r['source']))
+                opponents[name].add(opponent)
         start = str(int(day[:4]) - 1) + day[4:]
         # Nur ein unabhängiger Spielplan mit identischem Gegner und passendem Namen kann
         # eine abweichende Schreibweise bestätigen. Kein Sieger, kein Spielstand.
@@ -136,9 +138,9 @@ def resolve_markets(reference, markets, registry):
                 if name in archive or not keys(name):
                     continue
                 for other, venue in group:
-                    if (venue != source and other in archive and last[other] >= start
-                            and tokens(name)[0][0] == tokens(other)[0][0]
-                            and any(len(t) >= 4 for t in set(tokens(name)).intersection(tokens(other)))
+                    if (venue != source and other in archive and last[other] >= start and keys(other)
+                            and tokens(name)[0][:2] == tokens(other)[0][:2]
+                            and tokens(name)[-1] == tokens(other)[-1] and len(tokens(name)[-1]) >= 4
                             and len(events[name] | events[other]) == 1):
                         confirmed[name].add(other)
         mapped = {}
@@ -156,7 +158,12 @@ def resolve_markets(reference, markets, registry):
             candidates = anchors or active
             if len(candidates) == 1:
                 candidate = next(iter(candidates))
-                if len(events[name] | events.get(candidate, set())) == 1:
+                # Zwei Venues können dasselbe Turnier unterschiedlich benennen. Ein Konflikt
+                # setzt voraus, dass auch der Kandidat an diesem Tag separat gemeldet ist.
+                different_events = candidate in events and len(events[name] | events[candidate]) > 1
+                if candidate in opponents[name] or (different_events and opponents[name].isdisjoint(opponents[candidate])):
+                    conflicts.add((name, candidate))
+                if not different_events and (name, candidate) not in conflicts:
                     mapped[name] = candidate
         for r in rows:
             a, b = r['winner_name'], r['loser_name']

@@ -74,10 +74,25 @@ def test_middle_name_only_if_unique_and_no_other_archive_entry():
 
 def test_same_opponent_is_insufficient_with_different_initial_or_event():
     for other in [fixture('Nina Baxter', source='polymarket'),
-                  fixture('Lena Baxter', source='polymarket', event='M15 Alpha')]:
+                  fixture('Lina Meister', source='polymarket'),
+                  fixture('Liana Baxter', source='polymarket', event='M15 Alpha')]:
         r = other.copy()
         resolve([archive('Lina Baxter')], [fixture('Lina Baxter'), r])
         assert r == other
+
+
+def test_two_market_labels_alone_do_not_imply_a_conflict():
+    rows = [fixture('Lina De Vega'), fixture('Lina De Vega', source='polymarket', event='ITF Delta')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina de Vega']
+
+
+def test_observed_conflict_blocks_later_links_without_rewriting_the_past():
+    rows = [fixture('Lina De Vega', day='20260612'),
+            fixture('Lina De Vega'), fixture('Lina de Vega', 'Andrea Mills', event='M15 Alpha'),
+            fixture('Lina De Vega', day='20260617')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina De Vega', 'Lina de Vega', 'Lina De Vega']
 
 
 def test_inactive_ambiguous_clash_and_self_match_stay_separate():
@@ -94,16 +109,16 @@ def test_inactive_ambiguous_clash_and_self_match_stay_separate():
 
 def test_second_source_corroborates_variant_only_forward_and_not_two_archive_players():
     ref = [archive('Lina Baxter')]
-    r = fixture('Lena Baxter', source='polymarket')
-    earlier = fixture('Lena Baxter', day='20260601')
+    r = fixture('Liana Baxter', source='polymarket')
+    earlier = fixture('Liana Baxter', day='20260601')
     resolve(ref, [r, fixture('Lina Baxter'), earlier])
-    assert earlier['winner_name'] == 'Lena Baxter'  # spätere Belege niemals rückdatieren
-    r = fixture('Lena Baxter', source='polymarket')
+    assert earlier['winner_name'] == 'Liana Baxter'  # spätere Belege niemals rückdatieren
+    r = fixture('Liana Baxter', source='polymarket')
     resolve(ref, [r, fixture('Lina Baxter')])
     assert r['winner_name'] == 'Lina Baxter'
-    r = fixture('Lena Baxter', source='polymarket')
-    resolve(ref + [archive('Lena Baxter')], [r, fixture('Lina Baxter')])
-    assert r['winner_name'] == 'Lena Baxter'
+    r = fixture('Liana Baxter', source='polymarket')
+    resolve(ref + [archive('Liana Baxter')], [r, fixture('Lina Baxter')])
+    assert r['winner_name'] == 'Liana Baxter'
 
 
 def test_manual_aliases_scoped_to_tour():
