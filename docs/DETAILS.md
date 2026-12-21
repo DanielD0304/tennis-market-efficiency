@@ -75,6 +75,16 @@ die Siegwahrscheinlichkeit des Live-Modells (`config.live_model`, Standard `gbdt
 die letzten Matches beider Spieler. Bei Tippfehlern gibt es Namensvorschläge. Voraussetzung ist ein
 trainiertes Modell unter `models/gbdt_<tour>.pkl` (`python -m src.models.gbdt --tour atp`, ebenso `--tour wta`).
 
+**Gleiche Namen auf ATP und WTA (#124).** Im Live-Stand erhält die WTA-Spielerin bei einer
+Namenskollision den Zusatz ` (WTA)`. Bei `resolve`, `resolve_pair` und `predict` kann die
+Tour mit `tour='atp'` oder `tour='wta'` angegeben werden, bei `predict_proba` über das Feld
+`tour`. Auch Kurzformen berücksichtigen die Tour. Ein expliziter WTA-Zusatz bleibt bindend.
+Ohne Tour prüft die Paarung zuerst, auf welcher Tour beide spielen. Gibt es zwei Möglichkeiten,
+zählt für jede Tour der ältere der beiden letzten Einsätze. Die Tour mit dem späteren dieser
+beiden Daten hat Vorrang. Bei einem einzelnen Namen zählt der jüngste Einsatz. Ein Gleichstand
+bleibt ungeklärt. Das Dashboard verwendet dieselbe Zuordnung für Prognose, Form und direkte
+Duelle. [Umfang der Kollisionen](EXPERIMENTS.md#gleichnamige-spieler-im-live-pfad-124).
+
 ### 2. Live Value Bets (Dashboard)
 Der Scraper holt die aktuellen Tennis-Quoten von Tipico und bwin, nimmt pro Match die beste Quote,
 lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt
@@ -242,6 +252,39 @@ Die Kontrolle mit `dim=0` schätzt Belag und Stärken auf denselben Zeilen neu.
   festen Tausch aller Spieleridentitäten nur im Skalarprodukt (`shuffled`). Die Korrelation
   bezieht sich auf den geschätzten und wahren Zusatz in den Prüfpaarungen. Bei Effekt null
   ist sie undefiniert. Die Simulation sagt nichts über reale Matchsiege oder Marktpreise aus.
+
+### Punktprognosen auf der Haupttour (#147)
+
+`src/evaluation/serve_points.py` prüft das Modell aus #143 auf echten Aufschlagpunkten.
+Die Daten kommen lokal aus `matches.csv` und dem tennis-data-Archiv beider Touren ab 2015.
+Für die Tageszuordnung gelten die Regeln aus #135 mit Archivnachweis für den Turnierstart.
+Namen werden innerhalb der jeweiligen Tour aus dem Datenbestand übernommen. Namenswechsel
+können Historien teilen. Der in #41 beschriebene Wechsel der Datenquellen ab 2026 liegt
+außerhalb der Prüfung.
+
+- Nur abgeschlossene Einzel mit bekanntem Belag und gültigen Statistiken nach
+  `player_style.service` auf beiden Seiten. Gewonnene Aufschlagpunkte sind die Summe der
+  gewonnenen ersten und zweiten Aufschläge. Die Siegerreihenfolge wird vor der Auswertung
+  in die A/B-Sicht von `prepare_matches` umgerechnet.
+- Quartalsweise komplett neue Fits je Tour auf Daten ab 2015 bis ausschließlich 21 Tage vor
+  Quartalsbeginn. Der Puffer begrenzt das Datumsrisiko aus #73. Auf der Haupttour werden ab
+  2021 wie in #127 für die Trainingshistorie 14 % der ATP- und 42 % der WTA-Statistiken
+  maskiert. Alle Modelle sehen identische Eingaben. Teststatistiken dienen nur zur Auswertung
+  und werden erst in späteren Fits unter denselben Zeit- und Maskenregeln zugänglich.
+- `strength` schätzt Belag und Stärke ohne Interaktion. `full` ergänzt je vier gelernte
+  Dimensionen für Aufschlag und Return. Die numerische Skalierung der Optimierungsvariablen
+  berücksichtigt die Zahl der Aufschlagpunkte. Die Verlustfunktion, Strafen und Startwerte
+  bleiben wie in #143. `without` entfernt das Skalarprodukt aus dem vollständigen Fit.
+  `profile` kombiniert die Logits der selbst gewonnenen und vom Gegner zugelassenen
+  Aufschlagpunkte der jeweils letzten 30 Spiele abzüglich des Logits der Tourquote.
+  Bei weniger als fünf Spielen gilt für die betreffende Seite die Tourquote. Diese Kontrolle
+  nutzt die Fenster aus #127 und ist keine Wiederholung der GBDT-Variante.
+- `new` verlangt zwei aus den Trainingsdaten bekannte Spieler ohne gemeinsame Trainingspartie.
+  Frühere Begegnungen außerhalb der verfügbaren Historie sind möglich. Die Intervalle ziehen
+  ganze Turnierwochen oder Spielerwochen gemeinsam für Variante und Referenz. In jeder Ziehung
+  wird die Differenz der Verlustsummen durch die Zahl der gezogenen Punkte geteilt.
+  `completed` zählt abgeschlossene Spiele vor Datum- und Statistikprüfung im Dev-Fenster.
+  `better` zählt Quartale mit geringerem Log Loss als die jeweilige Referenz.
 
 ## Datenquellen
 

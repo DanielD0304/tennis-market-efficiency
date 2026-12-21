@@ -190,6 +190,44 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Punktprognosen auf der Haupttour (#147)
+
+[Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/147)
+und Messung am 20.12.2026 auf `199050e`, Dev 2021–2024 mit quartalsweisem Refit.
+`matches.csv` (677.640 Zeilen, 27.11.2026 14:27:46 UTC) SHA-256-Präfix `ec05a37a3d94`,
+tennis-data 2015–2024 in Jahresfolge ATP `3021342dc677`, WTA `6ea3e4881050`.
+Laufzeit ATP 63,0 und WTA 51,1 CPU-Sekunden, je 1,2 GB Spitze.
+Wiederholungen mit neuen Dateinamen.
+
+```bash
+python -m src.evaluation.serve_points --tour atp --csv docs/experiments/serve-147-atp.csv
+python -m src.evaluation.serve_points --tour wta --csv docs/experiments/serve-147-wta.csv
+```
+
+[Verfahren](DETAILS.md#punktprognosen-auf-der-haupttour-147), [ATP](experiments/serve-147-atp.csv)
+und [WTA](experiments/serve-147-wta.csv). Log Loss **je Aufschlagpunkt**, vier Dimensionen
+minus neu geschätzte Stärke ohne Interaktion. Positive Differenzen sind schlechter.
+Gepaarte 95-%-Intervalle aus 2.000 Ziehungen von Turnierwochen, Seed 0.
+
+| Tour | Paarungen | Matches | Punkte | Differenz [95-%-KI] | Quartale besser |
+|---|---|---:|---:|---|---:|
+| ATP | alle | 9.686 | 1.579.167 | +0,000113 [+0,000077, +0,000147] | 0/16 |
+| WTA | alle | 8.753 | 1.268.415 | +0,000141 [+0,000104, +0,000180] | 0/16 |
+| ATP | im Training ungesehen | 5.604 | 914.824 | +0,000064 [+0,000029, +0,000099] | 4/16 |
+| WTA | im Training ungesehen | 5.504 | 799.947 | +0,000108 [+0,000074, +0,000143] | 1/16 |
+
+Von 16.548 abgeschlossenen ATP- und 15.664 WTA-Einzeln waren 9.686 bzw. 8.753 auswertbar.
+Auch mit Spielerwochen liegen alle vier Intervalle oberhalb von null. Gegenüber demselben
+Fit mit ausgeschaltetem Skalarprodukt beträgt die Differenz auf allen Paarungen +0,000113
+bzw. +0,000135. Gegenüber den einfachen Profilen der letzten 30 Spiele ist das Modell
+besser (−0,000318 bzw. −0,000420). Auf beiden Touren erzielt das einfachere Modell aus
+Belag und Spielstärken einen noch geringeren Log Loss.
+
+**Entscheidung.** Keine Integration dieser Interaktion in das Matchmodell. Die synthetische
+Wiederfindung aus #143 überträgt sich hier nicht auf echte Punktprognosen. Der Test erfasst
+nur zeitlich konstante Vektoren je Fit und einen Teil der Matches. Keine Bewertung anderer
+Stilmodelle oder eines Vorteils gegenüber dem Markt.
+
 ### Ortswechsel nach späten Runden (#135)
 
 [Vorabfestlegung](https://github.com/DanielD0304/tennis-market-efficiency/issues/135) am 20.12.2026
@@ -326,6 +364,44 @@ ohne Zeitgrenze fehlten auf ATP 5.094 von 12.203 und auf WTA 5.545 von 10.892 Ze
 Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den Vergleich.
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
+
+### Gleichnamige Spieler im Live-Pfad (#124)
+
+Am 20.12.2026 auf dem Datenstand von #127 (SHA-256-Präfixe `ec05a37a3d94` und `9d56ec5e4829`).
+Geprüft wurde die Menge der vollständigen Namen, die beim Aufbau des Live-Stands auf beiden Touren
+vorkommen. Der Abgleich erfolgt wie in `_build_history` vor dem Überspringen von Walkovers.
+
+| Vorgeschichte | Namen auf beiden Touren |
+|---|---:|
+| ab 2015 | 27 |
+| ab 2005 | 29 |
+
+Von den zwei zusätzlichen Kollisionen betrifft eine einen seit 2015 geführten WTA-Namen und
+einen nur in der älteren ATP-Historie geführten Namen. Bei der anderen ist es umgekehrt.
+Das sind potenzielle Verwechslungen. Wie viele Anfragen betroffen waren, ist unbekannt.
+Die Korrektur betrifft die Zuordnung von Eingaben im Live-Pfad. Der Walk-forward verarbeitet
+bereits nach Tour getrennte Identitäten und ruft die Namensauflösung nicht auf. Kein neuer
+Fit, keine Auswertung von Spielergebnissen oder Marktpreisen.
+
+Reproduktion aus dem Projektverzeichnis mit `python` und den lokalen CSV-Dateien.
+
+```python
+from src.history import load_long
+from src.chronology import match_dates
+from src.update_data import FIRST_YEAR
+
+def names(tour):
+    frame = load_long(2005, None, tour, refresh=False).dropna(subset=['winner_name', 'loser_name', 'tourney_date'])
+    dt = match_dates(frame)
+    frame = frame.loc[dt.notna()]
+    def unique(f):
+        return set(f.winner_name) | set(f.loser_name)
+    return unique(frame), unique(frame.loc[frame.tourney_date.str[:4].astype(int) >= FIRST_YEAR])
+
+a, b = names('atp')
+w, v = names('wta')
+print(len(b & v), len(a & w), len((a - b) & v), len((w - v) & b))
+```
 
 ### Nach Protokoll
 

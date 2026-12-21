@@ -79,15 +79,24 @@ class FakeMatchPredictor:
         def date():
             return __import__("datetime").date(2026, 10, 6)
 
+    tours = {"Medvedev D.": "atp", "Struff J.L.": "atp"}
+
     def resolve(self, name):
         from src.names import player_key
         return self.players.get(player_key(name))
 
+    def resolve_pair(self, a, b, tour=None):
+        return self.resolve(a), self.resolve(b)
+
+    def shared_tour(self, a, b):
+        return self.tours.get(a) if self.tours.get(a) == self.tours.get(b) else None
+
     def search(self, query, n=8):
         return ["Struff J.L."]
 
-    def predict(self, a, b, surface=None, match_date=None, tournament=None):
+    def predict(self, a, b, surface=None, match_date=None, tournament=None, tour=None):
         self.calls.append((surface, tournament))
+        self.tour_calls = getattr(self, 'tour_calls', []) + [tour]
         if surface is None:
             return Prediction(a, b, 0.75, 0.25, 30, 3, [f"{b}: nur 3 Matches in der Historie"], 'Clay', 'tournament')
         return Prediction(a, b, 0.75, 0.25, 30, 3, [f"{b}: nur 3 Matches in der Historie"], surface, 'manual')
@@ -125,6 +134,8 @@ def test_predict_page_shows_prediction(client, match_predictor):
     assert res['h2h'] == (2, 1)
     html = r.content.decode()
     assert "Medvedev D." in html and "12.10.2026" in html and "nur 3 Matches" in html
+    # aufgelöste Namen gehen mit ihrer gemeinsamen Tour an predict, damit sie nicht erneut anders aufgelöst werden (#124)
+    assert match_predictor.tour_calls == ["atp"]
 
 
 def test_predict_page_auto_surface_from_tournament(client, match_predictor):

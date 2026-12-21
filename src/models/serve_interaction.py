@@ -9,7 +9,7 @@ mit Belag c, Aufschlagstärke s, Returnstärke r und zwei gelernten Vektoren U (
 
 Der Fit ist ein Batch-Fit ohne Warmstart auf allen gültigen Matches mit Tag < cutoff. Ziel ist die
 aufsummierte binomiale negative Log-Likelihood plus 0.5 * lambda * Quadratsumme je Parametergruppe.
-Pro Instanz eine Tour. Nur Prototyp für eine Simulation, keine Freigabe für eine Messung.
+Pro Instanz eine Tour. Nur Forschungsdiagnose, keine Live-Freigabe.
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ class ServeInteraction:
 
     # ------------------------------------------------------------------ Fit
 
-    def fit(self, matches, cutoff: int) -> "ServeInteraction":
+    def fit(self, matches, cutoff: int, *, precondition=False) -> "ServeInteraction":
         if not _is_int(cutoff) or cutoff <= 0:
             raise ValueError(f"cutoff muss eine positive ganze Zahl sein, nicht {cutoff!r}")
         self._reset()
@@ -177,8 +177,26 @@ class ServeInteraction:
         v0 = rng.normal(0.0, INIT_SCALE, (n, dim))
         theta0 = np.concatenate([np.zeros(k + 2 * n), u0.ravel(), v0.ravel()])
 
-        res = minimize(_objective, theta0, args=(srv, ret, surf, won, total, k, n, dim),
-                       jac=True, method="L-BFGS-B",
+        args = (srv, ret, surf, won, total, k, n, dim)
+        objective = _objective
+        scale = 1.
+        if precondition:
+            # #147: stark unterschiedliche Punktzahlen je Spieler und Belag. Nur die
+            # Optimierungskoordinaten skalieren, Startwert und Strafterm bleiben gleich.
+            a = np.bincount(srv, total, n)
+            b = np.bincount(ret, total, n)
+            scale = np.sqrt(np.concatenate([
+                LAMBDA_SURFACE + 0.25 * np.bincount(surf, total, k),
+                LAMBDA_STRENGTH + 0.25 * a, LAMBDA_STRENGTH + 0.25 * b,
+                LAMBDA_FACTOR + 0.25 * INIT_SCALE**2 * np.repeat(a, dim),
+                LAMBDA_FACTOR + 0.25 * INIT_SCALE**2 * np.repeat(b, dim)]))
+
+            def scaled(x, *params):
+                loss, gradient = _objective(x / scale, *params)
+                return loss, gradient / scale
+
+            objective = scaled
+        res = minimize(objective, theta0 * scale, args=args, jac=True, method="L-BFGS-B",
                        options={"maxiter": MAXITER, "ftol": FTOL})
         if not np.all(np.isfinite(res.x)) or not np.isfinite(res.fun):
             raise FloatingPointError("Fit liefert nicht-endliche Parameter")
@@ -187,7 +205,7 @@ class ServeInteraction:
             warnings.warn(f"ServeInteraction(dim={dim}) nicht konvergiert: {res.message}",
                           RuntimeWarning, stacklevel=2)
 
-        c, s, r, u, v = _unpack(res.x, k, n, dim)
+        c, s, r, u, v = _unpack(res.x / scale, k, n, dim)
         self.surface_offset, self.serve, self.ret = c.copy(), s.copy(), r.copy()
         self.u, self.v = u.copy(), v.copy()
         return self

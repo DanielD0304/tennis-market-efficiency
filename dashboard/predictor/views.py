@@ -43,12 +43,11 @@ def predict_match(request):
     if not (player_a and player_b):
         return render(request, 'predictor/predict.html', context)
 
-    resolved = {}
+    # Beide Namen gemeinsam: bei Namensvettern auf ATP und WTA entscheidet die Tour des Gegners (#124)
+    resolved = dict(zip('ab', predictor.resolve_pair(player_a, player_b)))
     for field, name in (('a', player_a), ('b', player_b)):
-        found = predictor.resolve(name)
-        if found is None:
+        if resolved[field] is None:
             context['errors'].append({'name': name, 'suggestions': predictor.search(name)})
-        resolved[field] = found
 
     if context['errors']:
         return render(request, 'predictor/predict.html', context)
@@ -56,8 +55,10 @@ def predict_match(request):
         context['errors'].append({'name': player_b, 'suggestions': [], 'same': True})
         return render(request, 'predictor/predict.html', context)
 
+    # Mit der gemeinsamen Tour, damit predict die aufgelösten Namen nicht erneut anders auflöst
     pred = predictor.predict(resolved['a'], resolved['b'], surface=None if surface == AUTO else surface,
-                             match_date=match_date, tournament=tournament or None)
+                             match_date=match_date, tournament=tournament or None,
+                             tour=predictor.shared_tour(resolved['a'], resolved['b']))
     wins_a, wins_b = predictor.h2h_record(resolved['a'], resolved['b'])
     context['result'] = {
         'pred': pred,

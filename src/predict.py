@@ -32,6 +32,10 @@ die letzte Austragung in den Daten (sonst das laufende Turnier der Spieler); lie
 zurück, ist es dieselbe Austragung (Turnierverlauf zählt), sonst eine neue mit den Angaben der alten. Ohne angegebene
 Runde gilt die Runde nach dem letzten Sieg der Spieler in dieser Austragung, sonst bleibt sie leer.
 
+Namen (#124): Gleicher Name auf ATP und WTA bekommt auf der WTA den Zusatz ' (WTA)'. resolve() und predict() nehmen
+die Tour, wenn der Aufrufer sie kennt. Ohne Tour entscheidet bei predict() (resolve_pair) zuerst die Tour des Gegners,
+sonst der Namensvetter mit dem jüngsten Match; bei gleichem Datum bleibt der Name unaufgelöst.
+
 Welches Modell rechnet, ist konfigurierbar (config.live_model oder MatchPredictor(model=...)):
     gbdt         LightGBM (models/gbdt_<tour>.pkl, erzeugt mit python -m src.models.gbdt --tour atp)
     elo2         Elo2 (src/elo.py), braucht kein trainiertes Modell
@@ -77,6 +81,8 @@ MIN_HISTORY = 5
 CURRENT_TOURNEY_DAYS = 10
 DEFAULT_SURFACE = 'Hard'
 LIVE_MODELS = ('gbdt', 'elo2')
+# Zusatz für WTA-Spielerinnen, deren Name auch auf der ATP vorkommt (_build_history, resolve, #124)
+WTA_SUFFIX = " (WTA)"
 
 # Spalten, die der Durchlauf in _build_history liest (liest er ein neues Feld, gehört es hierher).
 # Aufschlag-Stats (STAT_COLUMNS) und best_of für die Feature-Gruppen (feature_groups.GROUP_INPUT_COLUMNS, #47)
@@ -227,7 +233,7 @@ class MatchPredictor:
         if clash:
             wta = df['tour'] == 'wta'
             for col in ('winner_name', 'loser_name'):
-                df.loc[wta & df[col].isin(clash), col] = df.loc[wta & df[col].isin(clash), col] + " (WTA)"
+                df.loc[wta & df[col].isin(clash), col] = df.loc[wta & df[col].isin(clash), col] + WTA_SUFFIX
 
         rows = df[['tourney_name', 'tourney_date', 'surface']].astype(str)
         if 'location' in df.columns:
@@ -279,7 +285,8 @@ class MatchPredictor:
             for name in (winner, loser):
                 if name not in keys:
                     keys[name] = player_key(name)
-                    for k in candidate_keys(name, reverse=False):
+                    # Schlüssel ohne ' (WTA)': eine Kurzform findet beide Namensvettern, resolve trennt nach Tour (#124)
+                    for k in candidate_keys(_base(name), reverse=False):
                         self._index[k].add(name)
                 if keys[name]:
                     self.players[keys[name]] = name
@@ -345,21 +352,91 @@ class MatchPredictor:
 
         self.last_match_date = df['played_on'].max()
 
-    def resolve(self, name):
-        """Name in beliebigem Format (Bookie, Kurzform) -> Name in den Daten, oder None (z.B. WTA/Doppel)."""
-        if name in self.matches:
-            return name
+    def _candidates(self, name, tour=None):
+        """
+        Namen in den Daten, die mit name gemeint sein können (#124), nur auf der Tour tour, wenn angegeben. Mehr als ein
+        Name nur bei Namensvettern über die Touren ('X' auf der ATP, 'X (WTA)'); sonst höchstens einer wie bisher.
+        Ein ausdrückliches ' (WTA)' legt die WTA fest (mit tour='atp' gibt es dann keinen Kandidaten).
+        """
+        if not isinstance(name, str):
+            return set()
+        if name.endswith(WTA_SUFFIX):
+            if tour not in (None, 'wta'):
+                return set()
+            if name in self.matches:
+                return {name}
+            name, tour = _base(name), 'wta'
+
+        def on_tour(n):
+            return tour is None or self.tour.get(n) == tour
+
+        def one_player(names):
+            # ein Spieler oder Namensvettern über die Touren (gleicher Name ohne Zusatz)
+            return bool(names) and len({_base(n) for n in names}) == 1
+
+        # Einen bekannten vollen Namen nie durch einen anderen mit gleicher Initiale ersetzen.
+        exact = {n for n in (name, name + WTA_SUFFIX) if n in self.matches}
+        if exact:
+            return {n for n in exact if on_tour(n)}
         keys = candidate_keys(name)
         for key in keys:
-            names = self._index.get(key)
-            if names and len(names) == 1:
-                return next(iter(names))
+            names = {n for n in self._index.get(key, ()) if on_tour(n)}
+            if one_player(names):
+                return names
         if keys and not keys[0][1]:
             # Ohne Initial: nur Nachname, wenn eindeutig
-            same_surname = {n for k, ns in self._index.items() if k[0] == keys[0][0] for n in ns}
-            if len(same_surname) == 1:
-                return same_surname.pop()
-        return None
+            same_surname = {n for k, ns in self._index.items() if k[0] == keys[0][0] for n in ns if on_tour(n)}
+            if one_player(same_surname):
+                return same_surname
+        return set()
+
+    def _last_day(self, name):
+        matches = self.matches.get(name)
+        return matches[-1]['date'] if matches else date.min
+
+    def _pick(self, names):
+        """Einer der Kandidaten: bei Namensvettern der mit dem jüngsten Match, bei Gleichstand keiner (None)."""
+        if len(names) <= 1:
+            return next(iter(names), None)
+        last = {n: self._last_day(n) for n in names}
+        newest = max(last.values())
+        top = [n for n, d in last.items() if d == newest]
+        return top[0] if len(top) == 1 else None
+
+    def resolve(self, name, tour=None):
+        """
+        Name in beliebigem Format (Bookie, Kurzform) -> Name in den Daten, oder None (z.B. Doppel, unbekannt).
+        tour ('atp'/'wta'), wenn der Aufrufer sie kennt: nur Spieler dieser Tour. Ohne Tour gewinnt bei Namensvettern
+        über die Touren der mit dem jüngsten Match, bei gleichem Datum gibt es None (#124).
+        """
+        return self._pick(self._candidates(name, tour))
+
+    def resolve_pair(self, player_a, player_b, tour=None):
+        """
+        Beide Namen eines Matches auflösen -> (Name A, Name B), None für einen unbekannten Spieler. Ohne Tour entscheidet
+        bei Namensvettern zuerst die Tour des Gegners: gibt es genau eine Tour, auf der beide spielen, gilt diese. Spielen
+        beide auf mehreren gemeinsamen Touren, gilt die mit dem jüngeren älteren der beiden letzten Matches, bei
+        Gleichstand keine (None, None). Ohne gemeinsame Tour wird jeder Name für sich aufgelöst (wie resolve).
+        """
+        ca, cb = self._candidates(player_a, tour), self._candidates(player_b, tour)
+        if not ca or not cb or tour is not None:
+            return self._pick(ca), self._pick(cb)
+        options = []
+        for t in {self.tour.get(n) for n in ca} & {self.tour.get(n) for n in cb}:
+            a = self._pick({n for n in ca if self.tour.get(n) == t})
+            b = self._pick({n for n in cb if self.tour.get(n) == t})
+            if a is not None and b is not None and a != b:
+                options.append((min(self._last_day(a), self._last_day(b)), a, b))
+        if not options:
+            return self._pick(ca), self._pick(cb)
+        newest = max(o[0] for o in options)
+        top = [o for o in options if o[0] == newest]
+        return top[0][1:] if len(top) == 1 else (None, None)
+
+    def shared_tour(self, player_a, player_b):
+        """Gemeinsame Tour zweier Namen aus den Daten, None bei verschiedenen oder unbekannten Touren."""
+        a, b = self.tour.get(player_a), self.tour.get(player_b)
+        return a if a is not None and a == b else None
 
     def search(self, query, n=8):
         """Ähnliche Spielernamen, z.B. für Vorschläge bei Tippfehlern."""
@@ -475,16 +552,18 @@ class MatchPredictor:
         return info
 
     def predict(self, player_a, player_b, surface=None, match_date=None, tournament=None, best_of=None, rnd=None,
-                level=None):
+                level=None, tour=None):
         """
-        Wahrscheinlichkeit, dass player_a gewinnt. Namen dürfen im Bookie-Format sein.
+        Wahrscheinlichkeit, dass player_a gewinnt. Namen dürfen im Bookie-Format sein, aufgelöst werden sie gemeinsam
+        (resolve_pair). tour ('atp'/'wta'), wenn der Aufrufer sie kennt; wer schon aufgelöste Namen übergibt, gibt
+        die Tour mit (shared_tour), damit ein ATP-Name nicht erneut zum WTA-Namensvetter aufgelöst wird (#124).
         surface=None bestimmt den Untergrund automatisch (siehe surface_for), ein Wert überschreibt das.
         best_of=None: 5 bei Grand Slams der Herren (laut Turniername), sonst 3.
         rnd ('R32', 'QF', ...) und level ('main', 'challenger', 'itf'): falls bekannt, für die Gruppe context
         (siehe tourney_for); ohne sie wird die Runde aus dem Turnierverlauf bestimmt.
         Gibt None zurück, wenn ein Spieler nicht in den Daten ist.
         """
-        pA, pB = self.resolve(player_a), self.resolve(player_b)
+        pA, pB = self.resolve_pair(player_a, player_b, tour)
         if pA is None or pB is None or pA == pB:
             return None
         match_date = pd.Timestamp(match_date or date.today())
@@ -508,11 +587,12 @@ class MatchPredictor:
     def predict_proba(self, match):
         """
         Einheitliches Interface für Dashboard und Backtest: match = {'player_a', 'player_b', optional
-        'surface', 'date', 'tournament', 'best_of', 'round', 'level'} -> P(player_a gewinnt), None wenn unbekannt.
+        'surface', 'date', 'tournament', 'best_of', 'round', 'level', 'tour'} -> P(player_a gewinnt), None wenn unbekannt.
         """
         pred = self.predict(match['player_a'], match['player_b'], surface=match.get('surface'),
                             match_date=match.get('date'), tournament=match.get('tournament'),
-                            best_of=match.get('best_of'), rnd=match.get('round'), level=match.get('level'))
+                            best_of=match.get('best_of'), rnd=match.get('round'), level=match.get('level'),
+                            tour=match.get('tour'))
         return None if pred is None else pred.prob_a
 
     def _proba(self, pA, pB, surface, match_date, tourney, best_of):
@@ -555,6 +635,11 @@ def _flip_score(score):
         # Tiebreak-Punkte des Satzverlierers stehen immer am Satzende: 7-6(3) -> 6-7(3)
         return f"{b}-{a}{tb}"
     return " ".join(flip(t) for t in score.split())
+
+
+def _base(name):
+    """Name ohne den Zusatz WTA_SUFFIX."""
+    return name[:-len(WTA_SUFFIX)] if isinstance(name, str) and name.endswith(WTA_SUFFIX) else name
 
 
 def _text(value):
