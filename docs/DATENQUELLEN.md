@@ -24,7 +24,8 @@ Abdeckung gemessen. Keine der folgenden Zahlen belegt eine Verbesserung des Log 
 
 ## Direkt geprüfte Daten
 
-Messstand `4f37227`. Im Worktree von #154 mit den Rohdateien des Hauptverzeichnisses ausgeführt.
+Messstand `4f37227`, Ranglistenabgleich mit Vorjahresliste ab `a0b7e2f`. Im Worktree von #154
+mit den Rohdateien des Hauptverzeichnisses ausgeführt.
 
 ```powershell
 python -m src.evaluation.source_coverage --raw ../../../data/raw --archive
@@ -38,12 +39,12 @@ Die Abfrage schreibt keine Rohdateien. Für die Matchzahlen zählen alle Zeilen 
 2021–2024 vor Bereinigung, Zusammenführung und Preisfilter, einschließlich Qualifikation gemäß
 `sackmann.level_of`. Sie sind keine Anzahl spielbarer Prognosen.
 
-| Tour | Level | Zeilen | Punkte beidseitig > 0 | Größe beidseitig > 0 | Mind. eine Setzung | Mind. ein Entry-Code |
+| Tour | Level | Zeilen | Rangpunkte beidseitig > 0 (`rank_points_both`) | Größe beidseitig > 0 | Mind. eine Setzung | Mind. ein Entry-Code |
 |---|---|---:|---:|---:|---:|---:|
-| ATP | Haupttour | 16.982 | 16.754 | 16.729 | 10.812 | 5.473 |
+| ATP | Haupttour | 16.982 | 16.754 (98,7 %) | 16.729 | 10.812 | 5.473 |
 | ATP | Challenger | 34.096 | 32.982 | 31.773 | 23.490 | 16.780 |
 | ATP | ITF | 64.188 | 51.069 | 37.258 | 40.288 | 34.407 |
-| WTA | Haupttour | 16.132 | 15.781 | 8.928 | 10.516 | 4.948 |
+| WTA | Haupttour | 16.132 | 15.781 (97,8 %) | 8.928 | 10.516 | 4.948 |
 | WTA | Challenger | 4.059 | 3.900 | 963 | 2.682 | 1.458 |
 | WTA | ITF | 120.396 | 60.647 | 2.655 | 82.640 | 42.232 |
 
@@ -55,8 +56,9 @@ Die Haupttour hat in 98,7 % der ATP- und 97,8 % der WTA-Zeilen beidseitig positi
 **Unabhängige Prüfung der Verknüpfbarkeit innerhalb derselben Datenquelle.** In den Dateien
 `{tour}_rankings_20s.csv` sind für Dev 179 verschiedene ATP- und 205 WTA-Listendaten enthalten.
 Pro Seite wurde über die Spieler-ID der letzte eindeutige Eintrag mit positivem Rang und Punkten
-gesucht, strikt vor Turnierbeginn und höchstens 14 Tage alt. Nur die beiden jährlichen Hauptdateien
-je Saison ohne zusätzliche Qualifikationsdateien. Beide Seiten gefunden bei ATP 11.538 von 11.712
+gesucht, strikt vor Turnierbeginn und höchstens 14 Tage alt. Die Verknüpfung berücksichtigt für
+den Jahreswechsel auch Dezember 2020. Nur die beiden jährlichen Hauptdateien
+je Saison ohne zusätzliche Qualifikationsdateien. Beide Seiten gefunden bei ATP 11.565 von 11.712
 und WTA 10.547 von 10.690. Das ist eine Diagnose für #45. Ein alter Eintrag kann zwischenzeitlich
 verfallen sein. Das Datum der Liste beweist keine genaue Uhrzeit der Veröffentlichung. Der Mirror ist
 eingefroren und liefert keine laufende Aktualisierung.
