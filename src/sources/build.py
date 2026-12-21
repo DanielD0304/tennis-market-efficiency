@@ -25,21 +25,11 @@ from datetime import datetime, timedelta
 
 from functools import lru_cache
 
-from ..names import MAX_ABBREVIATION, candidate_keys, given_prefix
+from ..names import candidate_keys, given_prefix
 from .common import ENTRY_SOURCE_COLUMNS, LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
+from .market_names import (is_full as _is_full, manual_aliases, resolve_markets,
+                           rotations as _rotations, tokens as _tokens)
 from .places import tourney_country
-
-# Fälle, die sich automatisch nicht sicher zuordnen lassen (andere Vornamen/Abkürzungen je Quelle).
-# Schreibweise links -> Name im Datensatz rechts. Bei neuen Funden einfach ergänzen.
-MANUAL_ALIASES = {
-    'Barrios M.': 'Tomas Barrios Vera',          # Marcelo Tomas Barrios Vera
-    'Schwaerzler J.J.': 'Joel Schwaerzler',      # Joel Josef Schwaerzler
-    # Namenswechsel: tennis-data führt die Jahre davor unter dem alten Namen, Sackmann alles unter dem neuen
-    'Gavrilova D.': 'Daria Saville',
-    'Kozlova K.': 'Kateryna Baindl',
-    'Kuzmova V.': 'Viktoria Hruncakova',
-    'Sanders S.': 'Storm Hunter',                # sonst landet sie über den Schlüssel bei 'Sophia Sanders'
-}
 
 VALID_SURFACES = ('Hard', 'Clay', 'Grass', 'Carpet')
 # ATP: G, M, A, F, D, O; WTA zusätzlich PM (1000er), P (500er), I (250er), W
@@ -59,22 +49,6 @@ def _norm(name):
 
 def _date(s):
     return datetime.strptime(str(s)[:8], "%Y%m%d")
-
-
-_ABBREVIATION = re.compile(r"(^|\s)(?!Jr\.|Sr\.)[A-Z][a-z]{0,%d}\." % (MAX_ABBREVIATION - 1))
-
-
-def _is_full(name):
-    """
-    Voller Name ('Daniil Medvedev') statt Kurzform ('Medvedev D.'). tennis-data kürzt bei gleichem Nachnamen und
-    Initial weiter aus ('Wang Xin.' und 'Wang Xiy.', 'Blanch Dar.'), auch das sind Kurzformen.
-    """
-    return not _ABBREVIATION.search(str(name))
-
-
-def _rotations(tokens):
-    """Namensteile ab jeder Stelle gelesen und zusammengezogen: ('wang', 'xinyu') -> 'wangxinyu', 'xinyuwang'."""
-    return ["".join(tokens[i:] + tokens[:i]) for i in range(len(tokens))]
 
 
 def _fits_prefix(abbr, full):
@@ -205,13 +179,6 @@ def _keys(name):
 def _surnames(name):
     """Nachnamen-Varianten ohne Initial, zum Vorsortieren im Index ('vallejo', 'danielvallejo', ...)."""
     return frozenset(k[0] for k in candidate_keys(name)) | frozenset(_tokens(name)[-1:])
-
-
-@lru_cache(maxsize=None)
-def _tokens(name):
-    s = unicodedata.normalize("NFKD", str(name))
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return tuple(t for t in re.sub(r"[^a-z ]", " ", s.replace("-", " ")).split())
 
 
 @lru_cache(maxsize=None)
@@ -591,8 +558,8 @@ def build(sackmann_rows, tuk_rows, espn_rows, players=None, market_rows=(), tml_
 
 
 MARKET_SOURCES = ('kalshi', 'polymarket')
-# Listen in den Zählern von _build_tour, pro Tour als [Tour, Name, Anzahl] gesammelt
-LIST_STATS = ('unresolved_names', 'tuk_unmatched_names')
+# Listen aus _build_tour, denen build die Tour voranstellt.
+LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names')
 # Quellen ohne Untergrund, Turnierstufe und Ranking: ergänzt aus den anderen Quellen
 NO_DETAILS = ('espn',) + MARKET_SOURCES
 
@@ -606,9 +573,17 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     for r in tml_rows + espn_rows:
         registry.add_full(r['winner_name'])
         registry.add_full(r['loser_name'])
-    for r in sackmann_rows + tml_rows + tuk_rows + espn_rows + list(market_rows):
-        r['winner_name'] = registry.canonical(MANUAL_ALIASES.get(r['winner_name'], r['winner_name']))
-        r['loser_name'] = registry.canonical(MANUAL_ALIASES.get(r['loser_name'], r['loser_name']))
+    reference = sackmann_rows + tml_rows + tuk_rows + espn_rows
+    tour = reference[0].get('tour') or 'atp'
+    manual = manual_aliases()
+    for r in market_rows:
+        for side in ('winner_name', 'loser_name'):
+            r[side] = manual.get((tour, r[side]), r[side])
+    decisions = resolve_markets(reference, market_rows, registry)
+    for r in reference:
+        for side in ('winner_name', 'loser_name'):
+            r[side] = registry.canonical(manual.get((tour, r[side]), r[side]))
+    del reference
 
     cutoff = max((r['tourney_date'] for r in sackmann_rows), default="00000000")
     sack_count = Counter(n for r in sackmann_rows for n in (r['winner_name'], r['loser_name']))
@@ -638,7 +613,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                 pairs = ((r['winner_name'], other['winner_name']), (r['loser_name'], other['loser_name'])) if same_order \
                     else ((r['winner_name'], other['loser_name']), (r['loser_name'], other['winner_name']))
                 for a, b in pairs:
-                    if a == b:
+                    if a == b or kind == 'market':  # Marktentscheidungen niemals rückwirkend propagieren
                         continue
                     if by_score and sack_count[a] and sack_count[b]:
                         # Zwei Namen, die Sackmann als verschiedene Spieler führt, bleiben verschieden (Geschwister,
@@ -692,6 +667,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         r['winner_name'] = rename.get(r['winner_name'], r['winner_name'])
         r['loser_name'] = rename.get(r['loser_name'], r['loser_name'])
     stats['renamed_players'] = len(rename)
+    stats['market_names'] = decisions
     # Kurzformen, die sich keinem Spieler zuordnen ließen, stehen jetzt als eigene Spieler ohne Historie im Datensatz.
     # Das darf nicht still passieren: update_data meldet sie und schreibt sie nach data/update_state.json.
     unresolved = Counter(n for r in out for n in (r['winner_name'], r['loser_name']) if not _is_full(n))
