@@ -210,6 +210,47 @@ def test_window_width(row, days):
     assert (hi - lo).days == days
 
 
+def test_entry_columns_pass_through_and_fill_sackmann_gaps(tml_dir):
+    """#46: TML liefert Setzung, Entry, Rang-Punkte, Größe und Feldgröße; Sackmann behält Vorrang, Lücken füllt TML."""
+    entry = dict(draw_size='32', winner_seed='1', winner_entry='', winner_rank_points='4000', winner_ht='188',
+                 loser_seed='', loser_entry='Q', loser_rank_points='350', loser_ht='180')
+    _write(os.path.join(tml_dir, '2025.csv'), [
+        _line('2026-520', 'Roland Garros', 'G', '20260528', 'Nia Xi', 'Oda Omikron', 'R32', surface='Clay', **entry),
+        _line('2026-520', 'Roland Garros', 'G', '20260529', 'Pam Pi', 'Rae Rho', 'R32', surface='Clay', **entry),
+    ])
+    tml_rows = tml.load([2025], tour='atp', levels=('main',))
+    first = next(r for r in tml_rows if r['winner_name'] == 'Nia Xi')
+    assert {k: first[k] for k in entry} == entry
+
+    sack = [
+        # gleiche Reihenfolge, Sackmann ohne die Spalten: alles aus TML
+        _sack('Nia Xi', 'Oda Omikron', '20260525'),
+        # andere Reihenfolge (Sieger/Verlierer vertauscht): Seiten werden getauscht; eigene Werte bleiben stehen
+        _sack('Rae Rho', 'Pam Pi', '20260525', winner_seed='7', winner_ht='', loser_entry=''),
+    ]
+    rows, stats = build.build(sack, [], [], None, (), tml_rows)
+    by = {(r['winner_name'], r['loser_name']): r for r in rows}
+    same = by[('Nia Xi', 'Oda Omikron')]
+    assert same['source'] == 'sackmann' and {k: same.get(k) or '' for k in entry} == entry
+    swapped = by[('Rae Rho', 'Pam Pi')]
+    assert swapped['source'] == 'sackmann'
+    assert (swapped['winner_seed'], swapped['winner_entry'], swapped['winner_rank_points'], swapped['winner_ht']) \
+        == ('7', 'Q', '350', '180')    # Sackmann-Setzung bleibt, der Rest von der TML-Verliererseite
+    assert (swapped['loser_seed'], swapped['loser_rank_points'], swapped['loser_ht'], swapped['draw_size']) \
+        == ('1', '4000', '188', '32')
+    assert stats['tml_entry_filled'] == 2
+
+
+@pytest.mark.parametrize('conflict', [{'round': 'Q1'}, {'round': ''}, {'level': 'challenger'},
+                                      {'loser_name': 'Oli Omikron'}])
+def test_entry_keine_ergaenzung_bei_unsicherer_zuordnung(conflict):
+    dst = _sack('Nia Xi', 'Oda Omikron', '20260525')
+    src = dict(dst, source='tml', winner_seed='8', loser_ht='180', draw_size='32', **conflict)
+    before = dst.copy()
+    assert not build._copy_entry(src, dst, True)
+    assert dst == before
+
+
 def test_window_for_start_date_only_rows():
     assert not build._start_date_only({'source': 'espn', 'tourney_date': '20260921', 'match_date': '20260921'})
     # Qualifikation: Datum = Start des Hauptfelds, gespielt in der Woche davor

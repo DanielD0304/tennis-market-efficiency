@@ -524,7 +524,21 @@ Stufe), Feldgröße aus der frühesten Hauptfeld-Runde des Turniers bis zum Matc
 Turnier (davon Qualifikation, beides ohne W/O) und Ergebnis minus Elo2-Erwartung je Kategorie-Topf (Slam, 1000er/Finals,
 übrige Haupttour, Challenger, ITF) und im Best-of-5, geteilt durch n + 5. `gbdt.entry` liest Setzung, Entry (Q, LL,
 WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, `winner_entry`,
-`winner_rank_points`, `draw_size`; die reicht erst #46 durch, bis dahin ist die Gruppe leer (NaN bzw. 0).
+`winner_rank_points`, ihren Gegenstücken für den Verlierer und `draw_size`. Seit #46 hängt
+`common.ENTRY_SOURCE_COLUMNS` diese Angaben und die Körpergrößen `winner_ht` und `loser_ht` an das
+CSV-Schema an. Die beiden Leser für Sackmann und TennisMyLife (TML) reichen die Rohspalten bereits durch.
+Beim Neuaufbau mit `python -m src.update_data` werden sie mitgeschrieben. Bestehende Dateien ohne
+diese Spalten bleiben lesbar. Für die Vorgeschichte ab 2005 gilt das getrennt für
+`python -m src.update_data --first-year 2005`. Ein neuer Download aller Dateien ist dafür unnötig.
+
+Nur bei einem bereits zugeordneten TML-Duplikat mit gleichen kanonischen Spielernamen, gleicher
+Runde und Ebene ergänzt `build._copy_entry` leere Sackmann-Felder. Bei umgekehrter Reihenfolge werden
+die Spielerseiten getauscht. Ein Treffer über den Spielstand reicht dafür nicht. Andere Quellen bleiben
+in diesen Spalten leer. Ein leeres Setzungs- oder Entry-Feld kann auch reguläre Teilnahme bedeuten.
+`enforce_schema` liest Entry als Text und numerische Felder ohne Ersatzwert (fehlend als NaN).
+`MODEL_COLUMNS` behält die Spalten in Sieger-/Verlierer-Sicht. Erst `ContextState.entry_values`
+ordnet die Werte anhand des Labels A und B zu. Die Körpergröße bleibt eine Rohspalte.
+`entry` ist weiterhin eine optionale Gruppe außerhalb beider Standardmodelle.
 Turnier-Zuordnung über `tourney_id`: Live-Zeilen müssen dieselbe Kennung tragen wie die Matchdaten, sonst zählen die
 Matches im laufenden Turnier nicht. Live sucht `MatchPredictor.tourney_for` die Austragung samt `tourney_id` (siehe
 „Live-Pfad der Kombination M2“).

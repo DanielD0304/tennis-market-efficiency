@@ -425,6 +425,32 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Zusätzliche Quellenspalten (#46)
+
+Am 21.12.2026 je ein Neuaufbau mit `python -m src.update_data --full` ab 2015 in getrennten Worktrees
+auf identischen lokalen Quellen. Für den Vergleich lieferte eine lokale Testhülle die gespeicherten
+Dateien als HTTP-Antworten an den unveränderten CLI-Einstieg. Beide Touren und alle Level, je 62
+Sackmann-, 7 TML- und 24 tennis-data-Dateien, ESPN-Tagescache bis 19.12.2026, ohne die optionalen
+Markt-Parquets. Vier nicht vorhandene ESPN-Tagesdateien blieben in beiden Läufen leer.
+Die Zeiten enthalten keine Netzwartezeit. Ein einzelner Lauf je Stand erlaubt keine belastbare
+Aussage über den Einfluss des Schemas auf die Laufzeit.
+
+| Stand | Spalten | Bytes | CPU-s | Sekunden verstrichen | Spitze privat in MiB | SHA-256-Präfix CSV |
+|---|---:|---:|---:|---:|---:|---|
+| `ebf6469` | 56 | 144.302.489 | 251,12 | 258,16 | 2.836 | `1adc9c523f3d` |
+| `3c39dbe` | 65 | 156.749.152 | 128,66 | 132,63 | 2.836 | `aa161c24b318` |
+
+Vorher und nachher 637.496 Zeilen. Paarweise mit `csv.reader` verglichen, alle ursprünglichen Felder
+und die Reihenfolge stimmen überein. [Abdeckung je Feld, Tour und Level](https://github.com/DanielD0304/tennis-market-efficiency/issues/46).
+Die zusätzlichen Spalten stehen am Ende. Auf den Haupttourzeilen mit Turnierbeginn 2021–2024
+je Tour `prepare_matches(..., columns=MODEL_COLUMNS)` und anschließend
+`gbdt_table(..., groups=DEFAULT_GROUPS[tour])` bei identischem Start 2021 mit und ohne die Spalten
+verglichen. ATP 17.093 Zeilen × 164 Spalten, WTA 16.271 × 188.
+In der optionalen Gruppe `entry` waren die Rangpunkte auf beiden Seiten in 16.863 bzw. 15.920 Zeilen
+verfügbar. #158 betrifft 98 WTA-Spielerauftritte mit Entry-Code im Feld für die Setznummer.
+Die Merkmale beider Standardmodelle sind exakt gleich. Kein Fit, keine Auswahl
+anhand von Ergebnissen. Ein möglicher Nutzen der optionalen Gruppe `entry` ist mit #51 zu prüfen.
+
 ### Gleichnamige Spieler im Live-Pfad (#124)
 
 Am 20.12.2026 auf dem Datenstand von #127 (SHA-256-Präfixe `ec05a37a3d94` und `9d56ec5e4829`).

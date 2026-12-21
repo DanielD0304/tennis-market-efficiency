@@ -34,10 +34,11 @@ PREPARE_COLUMNS = tuple(dict.fromkeys(MATCH_ID_COLUMNS + (
 # Rohspalten, die nach prepare_matches noch gelesen werden: FeatureBuilder (features.INPUT_COLUMNS) und die Ausgabe des
 # Backtests (backtest.PREDICTION_COLUMNS). Mit prepare_matches(df, columns=MODEL_COLUMNS) fällt der Rest weg (#80):
 # Statistikspalten, Rohquoten, Elo-Zwischenwerte. Wer weitere Rohspalten braucht (z.B. Aufschlag-Features aus #47),
-# ergänzt sie hier.
+# ergänzt sie hier. Setzung, Entry, Rang-Punkte, Feldgröße (#46) kommen über RAW_COLUMNS, die Größe steht hier wie
+# Hand und Geburtsdatum. Alle bleiben in Sieger/Verlierer-Sicht, die A/B-Sicht bildet der Leser über label.
 MODEL_COLUMNS = ('tour', 'level', 'tourney_name', 'surface', 'court', 'tourney_level', 'round', 'best_of', 'score',
-                 'minutes', 'status', 'tourney_ioc', 'source', 'winner_ioc', 'winner_hand', 'winner_dob', 'loser_ioc',
-                 'loser_hand', 'loser_dob') + tuple(RAW_COLUMNS)
+                 'minutes', 'status', 'tourney_ioc', 'source', 'winner_ioc', 'winner_hand', 'winner_dob', 'winner_ht',
+                 'loser_ioc', 'loser_hand', 'loser_dob', 'loser_ht') + tuple(RAW_COLUMNS)
 # Zwischenspalten, die in der A/B-Sicht schon stecken (Elo, Elo2, Rang, Rohquoten); die Spalten für die Reihenfolge
 # (chronology.py) bleiben, weil prepare_matches zum Schluss danach sortiert
 _INTERMEDIATE = ('winner_elo', 'loser_elo', 'winner_elo_after', 'loser_elo_after', 'winner_rank', 'loser_rank') \
