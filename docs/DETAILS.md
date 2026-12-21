@@ -214,6 +214,26 @@ Nullauffüllung im Lader wie echte Nullen aussehen. Punktzahlen messen keine Lau
 aus #73 erlaubt noch keine verlässlichen Ruhezeiten in Stunden. Ergebnisse müssen mit diesen
 Einschränkungen und dem Datenstand des jeweiligen Laufs bewertet werden.
 
+### Individuelle Reaktion auf Gegnerstile (#144)
+
+Der Prototyp in `src/models/style_response.py` setzt auf einem vorgegebenen Stärke-Logit auf. Als
+Korrektur kommen die Differenz der Reststärken und die Reaktion von A auf B abzüglich der Reaktion
+von B auf A hinzu. Die Reaktion ist das Skalarprodukt aus Gegnerprofil und der Summe gemeinsamer und
+persönlicher Koeffizienten. Nur Zeilen vor dem Stichtag bestimmen die Zentrierung und den Fit.
+Die Achsenskalierung stammt aus `player_style.SCALES`. Feste Normalprioren mit Standardabweichung
+0,35 für Reststärken und gemeinsame Koeffizienten sowie 0,08 für persönliche Koeffizienten ziehen
+selten beobachtete individuelle Effekte gegen null. Die Unsicherheit aus der Krümmung pro Spieler
+ignoriert Korrelationen zwischen Spielern und mit anderen Parametern. Sie kann zu niedrig ausfallen.
+Bei konstantem Profil pro Spieler lässt sich die gemeinsame Reaktion nicht von Reststärke trennen.
+
+`src/evaluation/simulate_response.py` simuliert 80 Personen mit unabhängigen normalverteilten
+Logit-Stärken (SD 0,8), Reststärken (0,35) und sechs unabhängigen Stilachsen mit Varianz 0,9 je
+Person plus 0,1 je Auftritt. Nur in der ersten Kontrolle entfällt die gemeinsame Reaktion (sonst
+SD 0,08). Von 79 zufällig sortierten Runden bleiben 20 mit 800 neuen Paarungen für die Prüfung
+reserviert. Im Training wiederholen sich nach 59 Runden die Gegner, die Profile variieren weiter.
+Identische Prüfpartien je Dichte, jeder Fit beginnt neu. Stationäre Reaktionen und fehlerfrei
+gemessene Profile begünstigen den Ansatz. Keine Schätzung der Effektgröße aus realen Matches.
+
 ### Gelernte Aufschlag- und Returnvektoren (#143)
 
 Der eigenständige Prototyp in `src/models/serve_interaction.py` schätzt, wie oft ein Spieler
