@@ -1,4 +1,4 @@
-"""Tests für Download-Auswertung und Zusammenführung (ohne Netz, ohne pandas)."""
+"""Tests für Download-Auswertung, Zusammenführung und CSV-Rücklesen (ohne Netz)."""
 import os
 from collections import Counter
 
@@ -394,7 +394,21 @@ def test_entry_columns_from_sackmann_to_prepare_matches(tmp_path, monkeypatch):
     pd.read_csv(path, dtype=str).drop(columns=common.ENTRY_SOURCE_COLUMNS).to_csv(old, index=False)
     m_old = prepare_matches(data_loader.load_matches(refresh=False, path=old), with_elo=False, columns=MODEL_COLUMNS)
     assert not set(common.ENTRY_SOURCE_COLUMNS) & set(m_old.columns) and len(m_old) == len(m)
-    assert list(m_old['match_id']) == list(m['match_id'])  # Match-IDs unverändert
+    pd.testing.assert_frame_equal(m_old, m.drop(columns=common.ENTRY_SOURCE_COLUMNS), check_exact=True)
+
+
+def test_entry_absent_for_sources_without_fields(tmp_path):
+    """Ein Datum, Rang oder Name allein reicht nicht aus, um Zusatzangaben zu ergänzen."""
+    from src import data_loader
+    from src.sources import common
+    from tests._rows import match_row
+
+    path = str(tmp_path / "matches.csv")
+    rows = [match_row(source, "Ada Beispiel", "Kim Muster", "20240601", "x", "Beispiel")
+            for source in ("espn", "kalshi", "polymarket", "tuk")]
+    common.write_matches(rows, path)
+    m = data_loader.load_matches(path=path, refresh=False)
+    assert m[common.ENTRY_SOURCE_COLUMNS].isna().all().all()
 
 
 @pytest.mark.parametrize('args, ioc', [
