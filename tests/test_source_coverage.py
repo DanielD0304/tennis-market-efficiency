@@ -26,6 +26,23 @@ def test_prior_rankings():
     assert coverage.prior_rankings(games, pd.concat([past, extra])).equals(result)
 
 
+def test_vorjahresliste_am_fensteranfang(monkeypatch, tmp_path, capsys):
+    folder = tmp_path / "sackmann"
+    folder.mkdir()
+    monkeypatch.setattr(coverage, "FILES", {"atp": {"main": "atp_matches"}})
+    monkeypatch.setattr(coverage, "YEARS", [2021])
+    games = pd.DataFrame(dict(tourney_date=[20210104], winner_id=[1], loser_id=[2]))
+    games.to_csv(folder / "atp_matches_2021.csv", index=False)
+    ranks = pd.DataFrame(dict(ranking_date=[20201228, 20201228, 20210104], player=[1, 2, 1],
+                              rank=[1, 2, 1], points=[100, 90, 110]))
+    monkeypatch.setattr(coverage, "archive", lambda path: ranks)
+    monkeypatch.setattr(coverage, "raw_coverage", lambda path: [])
+    monkeypatch.setattr(coverage, "slam_coverage", lambda: [])
+    monkeypatch.setattr("sys.argv", ["audit", "--raw", str(tmp_path), "--archive"])
+    coverage.main()
+    assert "Ranglisten 1 Spieler 1 Beide vor Turnierstart 1 / 1" in capsys.readouterr().out
+
+
 def test_raw_coverage(tmp_path, monkeypatch):
     folder = tmp_path / "sackmann"
     folder.mkdir()

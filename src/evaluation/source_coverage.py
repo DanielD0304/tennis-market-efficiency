@@ -68,7 +68,9 @@ def slam_coverage():
 
 def prior_rankings(games, ranks):
     """Einzel pro Tour, nur der letzte Eintrag strikt vor Turnierbeginn, höchstens 14 Tage alt."""
-    r = ranks.dropna(subset=["ranking_date", "player", "rank", "points"]).copy()
+    dates = pd.to_numeric(ranks.ranking_date, errors="coerce")
+    # Für Turniere Anfang Januar kann der letzte verfügbare Stand im Dezember liegen.
+    r = ranks.loc[dates.between(20201201, 20241231)].dropna(subset=["player", "rank", "points"]).copy()
     r = r[(r["rank"] > 0) & (r.points > 0)]
     r["date"] = pd.to_datetime(r.ranking_date.astype(str), format="%Y%m%d")
     r["id"] = r.player.astype(int)
@@ -100,7 +102,7 @@ def main():
                                            usecols=["tourney_date", "winner_id", "loser_id"])
                                for y in YEARS], ignore_index=True)
             print(tour, "Ranglisten", dev.ranking_date.nunique(), "Spieler", dev.player.nunique(),
-                  "Beide vor Turnierstart", prior_rankings(games, dev).sum(), "/", len(games))
+                  "Beide vor Turnierstart", prior_rankings(games, ranks).sum(), "/", len(games))
 
 
 if __name__ == "__main__":
