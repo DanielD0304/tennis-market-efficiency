@@ -26,13 +26,19 @@ TOURS = ('atp', 'wta')
 PLAYER_COLUMNS = [f"{p}_{s}" for p in ("winner", "loser") for s in ("ioc", "hand", "dob")]
 
 LEVELS = ('main', 'challenger', 'itf')
+# Feldgröße und je Spieler Setzung, Entry (Q, WC, LL, PR, SE, ...), Rang-Punkte und Größe in cm (#46). Nur Sackmann und
+# TennisMyLife liefern sie (gleiche Spaltennamen), alle anderen Quellen lassen sie leer. Werte wie geliefert, Sieger/
+# Verlierer-Sicht; die A/B-Sicht bildet erst der Leser (context.py über label).
+ENTRY_SIDE_FIELDS = ('seed', 'entry', 'rank_points', 'ht')
+ENTRY_SOURCE_COLUMNS = ['draw_size'] + [f"{p}_{s}" for p in ("winner", "loser") for s in ENTRY_SIDE_FIELDS]
 # Sackmann-Schema plus tour, level ('main' | 'challenger' | 'itf'), match_date (echtes Matchdatum, falls bekannt), status und source.
-# court (Indoor/Outdoor), location und tourney_ioc (Land des Turniers) ergänzt build.py.
+# court (Indoor/Outdoor), location und tourney_ioc (Land des Turniers) ergänzt build.py. Die Spalten aus #46 stehen hinten,
+# damit die älteren ihre Position behalten.
 COLUMNS = [
     'tour', 'level', 'tourney_id', 'tourney_name', 'surface', 'court', 'tourney_level', 'tourney_date', 'match_date',
     'match_num', 'round', 'best_of', 'winner_name', 'loser_name', 'winner_rank', 'loser_rank',
     'score', 'minutes', 'status', 'location', 'tourney_ioc',
-] + PLAYER_COLUMNS + STAT_COLUMNS + ODDS_COLUMNS + ['source']
+] + PLAYER_COLUMNS + STAT_COLUMNS + ODDS_COLUMNS + ['source'] + ENTRY_SOURCE_COLUMNS
 
 # Reihenfolge der Runden innerhalb eines Turniers (für match_num)
 ROUND_ORDER = {'Q1': 1, 'Q2': 2, 'Q3': 3, 'R128': 10, 'R64': 20, 'R32': 30, 'R16': 40,

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 
 from ..names import MAX_ABBREVIATION, candidate_keys, given_prefix
-from .common import LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
+from .common import ENTRY_SOURCE_COLUMNS, LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
 from .places import tourney_country
 
 # Fälle, die sich automatisch nicht sicher zuordnen lassen (andere Vornamen/Abkürzungen je Quelle).
@@ -481,6 +481,23 @@ def _copy_stats(src, dst, same_order):
     return True
 
 
+def _copy_entry(src, dst, same_order):
+    """Lücken bei Sackmann aus TML füllen (#46), nur bei gleicher Runde, Ebene und beiden kanonischen Namen."""
+    if not src.get('round') or src['round'] != dst.get('round') or src.get('level') != dst.get('level'):
+        return False
+    sides = {'winner': 'winner', 'loser': 'loser'} if same_order else {'winner': 'loser', 'loser': 'winner'}
+    if any(dst[f'{side}_name'] != src[f'{other}_name'] for side, other in sides.items()):
+        return False
+    filled = False
+    for c in ENTRY_SOURCE_COLUMNS:
+        prefix, _, field = c.partition('_')
+        s = f'{sides[prefix]}_{field}' if prefix in sides else c
+        if dst.get(c) in (None, "") and src.get(s) not in (None, ""):
+            dst[c] = src[s]
+            filled = True
+    return filled
+
+
 def _copy_details(src, dst):
     """
     Details aus einer anderen Quelle in die Sackmann- bzw. TennisMyLife-Zeile desselben Matches: echtes Matchdatum
@@ -639,6 +656,8 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                     _copy_details(r, other)
                 if source == 'tml' and _copy_stats(r, other, same_order):
                     stats['tml_stats_filled'] += 1
+                if source == 'tml' and other['source'] == 'sackmann' and not by_score and _copy_entry(r, other, same_order):
+                    stats['tml_entry_filled'] += 1
                 if (r['match_date'] or r['tourney_date']) > cutoff:
                     stats['duplicates'] += 1
                     if source in MARKET_SOURCES:

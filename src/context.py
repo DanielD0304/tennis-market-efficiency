@@ -6,8 +6,8 @@ Zwei Gruppen in feature_groups.py:
     und live ohne Runde), Turnierkategorie als Ordnungszahl, Preisgeld-Stufe bei ITF/Challenger, Feldgröße aus der
     frühesten Hauptfeld-Runde des Turniers, Matches des Spielers im laufenden Turnier (davon Qualifikation) und
     Ergebnis minus Elo2-Erwartung des Spielers auf dieser Turnierkategorie und im Best-of-5.
-  - 'entry' (braucht #46, #45): Setzung, Entry (Q, LL, WC, PR), Rang-Punkte, Feldgröße aus draw_size. Solange die
-    Spalten fehlen, sind die Werte NaN bzw. 0, die Gruppe ist dann wirkungslos.
+  - 'entry' (#46): Setzung, Entry (Q, LL, WC, PR), Rang-Punkte, Feldgröße aus draw_size. Bei alten Dateien ohne
+    die Spalten sind die Werte NaN bzw. 0. Die Anbindung der wöchentlichen Ranglisten bleibt bei #45.
 
 Wie in features.py: values liest nur den Stand VOR dem Match und Angaben, die vor dem Match feststehen (Runde,
 Turnier, Setzung, Entry, Rang-Punkte zum Turnierstart). update schreibt das gespielte Match danach ein; nur dort

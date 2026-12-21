@@ -327,6 +327,76 @@ def test_build_attaches_player_metadata():
     assert rg['tourney_ioc'] == 'FRA' and rg['loser_hand'] == 'R'
 
 
+SACK_HEADER = ['tourney_id', 'tourney_name', 'surface', 'draw_size', 'tourney_level', 'tourney_date', 'match_num',
+               'winner_id', 'winner_seed', 'winner_entry', 'winner_name', 'winner_hand', 'winner_ht', 'winner_ioc',
+               'winner_age', 'loser_id', 'loser_seed', 'loser_entry', 'loser_name', 'loser_hand', 'loser_ht',
+               'loser_ioc', 'loser_age', 'score', 'best_of', 'round', 'minutes', 'winner_rank', 'winner_rank_points',
+               'loser_rank', 'loser_rank_points']
+
+
+def test_entry_columns_from_sackmann_to_prepare_matches(tmp_path, monkeypatch):
+    """#46: Setzung, Entry, Rang-Punkte, Größe und Feldgröße kommen von Sackmann bis in die schlanke A/B-Sicht."""
+    import numpy as np
+    import pandas as pd
+
+    from src import context, data_loader
+    from src.evaluation.predictors import MODEL_COLUMNS, prepare_matches
+    from src.sources import common, sackmann
+    from tests._rows import write_csv
+
+    assert set(context.ENTRY_COLUMNS) <= set(common.ENTRY_SOURCE_COLUMNS) <= set(common.COLUMNS)
+    assert set(common.ENTRY_SOURCE_COLUMNS) <= set(MODEL_COLUMNS)
+    assert common.COLUMNS[-len(common.ENTRY_SOURCE_COLUMNS) - 1] == 'source'  # alte Spalten behalten ihre Position
+
+    def line(num, w, l, **kw):
+        row = {c: '' for c in SACK_HEADER}
+        row.update({'tourney_id': '2023-1', 'tourney_name': 'Testville', 'surface': 'Hard', 'draw_size': '32',
+                    'tourney_level': 'A', 'tourney_date': '20230102', 'match_num': num, 'winner_name': w,
+                    'loser_name': l, 'score': '6-4 6-4', 'best_of': 3, 'round': 'R32', 'winner_rank': 10,
+                    'loser_rank': 50}, **kw)
+        return row
+
+    monkeypatch.setattr(sackmann, 'DIR', str(tmp_path))
+    # Viele Matches, damit beide Ausrichtungen (A = Sieger, A = Verlierer) vorkommen
+    write_csv(sackmann.path(2023), [
+        line(i, f'W{i} Win', f'L{i} Lose', winner_seed=str(i % 8 + 1), loser_entry='Q' if i % 2 else 'WC',
+             winner_rank_points=str(1000 + i), loser_rank_points=str(100 + i), winner_ht='190', loser_ht='')
+        for i in range(1, 21)], SACK_HEADER)
+    rows = sackmann.load([2023])
+    assert (rows[0]['winner_seed'], rows[0]['loser_entry'], rows[0]['winner_ht'], rows[0]['draw_size']) \
+        == ('2', 'Q', '190', '32')
+
+    path = os.path.join(str(tmp_path), 'matches.csv')
+    common.write_matches(rows, path)
+    df = data_loader.load_matches(refresh=False, path=path)
+    assert df['winner_seed'].dtype.kind in 'if' and df['loser_seed'].isna().all() and df['loser_ht'].isna().all()
+    assert df['draw_size'].eq(32).all()
+    assert set(df['loser_entry']) == {'Q', 'WC'}
+
+    m = prepare_matches(df, with_elo=False, columns=MODEL_COLUMNS)
+    assert set(common.ENTRY_SOURCE_COLUMNS) <= set(m.columns)
+    assert {0, 1} <= set(m['label'])
+    for r in data_loader.records(m, list(m.columns)):
+        a_won = r['label'] == 1
+        winner_is_a = r['player_a'] == r['winner_name']
+        assert winner_is_a == a_won
+        _, va, vb = context.ContextState.entry_values(r, a_won)
+        a_pre, b_pre = ('winner', 'loser') if a_won else ('loser', 'winner')
+        assert va[0] == pytest.approx(r[f'{a_pre}_seed'], nan_ok=True)
+        assert vb[0] == pytest.approx(r[f'{b_pre}_seed'], nan_ok=True)
+        assert va[2] == float(r[f'{a_pre}_entry'] == 'Q')
+        assert vb[2] == float(r[f'{b_pre}_entry'] == 'Q')
+        assert vb[-1] == pytest.approx(np.log1p(r[f'{b_pre}_rank_points']))
+        assert va[-1] == pytest.approx(np.log1p(r[f'{a_pre}_rank_points']))
+
+    # Ältere matches.csv ohne die neuen Spalten laden weiter
+    old = os.path.join(str(tmp_path), 'old.csv')
+    pd.read_csv(path, dtype=str).drop(columns=common.ENTRY_SOURCE_COLUMNS).to_csv(old, index=False)
+    m_old = prepare_matches(data_loader.load_matches(refresh=False, path=old), with_elo=False, columns=MODEL_COLUMNS)
+    assert not set(common.ENTRY_SOURCE_COLUMNS) & set(m_old.columns) and len(m_old) == len(m)
+    assert list(m_old['match_id']) == list(m['match_id'])  # Match-IDs unverändert
+
+
 @pytest.mark.parametrize('args, ioc', [
     (('Rolex Shanghai Masters', 'Shanghai', 'China PR'), 'CHN'), (('Indian Wells Masters',), 'USA'),
     (('Monte Carlo Masters',), 'MON'), (('BNP Paribas Masters', 'Paris'), 'FRA'),

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
 
-from .sources.common import MATCHES_PATH, ODDS_COLUMNS
+from .sources.common import ENTRY_SOURCE_COLUMNS, MATCHES_PATH, ODDS_COLUMNS
 
 # Das Ziel-Schema (Sackmann-Style)
 REQUIRED_STATS_COLS = [
@@ -33,6 +33,12 @@ def enforce_schema(df):
     for col in ['winner_rank', 'loser_rank']:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors='coerce').fillna(9999)
+
+    # Spalten aus #46 nur, wenn vorhanden (ältere matches.csv haben sie nicht): Zahlen mit NaN für fehlend, Entry
+    # bleibt Text. Kein Ersatzwert, context.py unterscheidet „nicht gesetzt“ von 0.
+    for col in ENTRY_SOURCE_COLUMNS:
+        if col in df.columns and not col.endswith('_entry'):
+            df[col] = pd.to_numeric(df[col], errors='coerce')
 
     if 'tourney_date' in df.columns:
         dates = pd.to_datetime(df['tourney_date'].astype(str).str[:8], format='%Y%m%d', errors='coerce')
@@ -104,7 +110,8 @@ def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24
     path = path or MATCHES_PATH
     before = os.stat(path)
     df = pd.read_csv(path, low_memory=False,
-                     dtype={'tourney_date': str, 'match_date': str, 'winner_dob': str, 'loser_dob': str})
+                     dtype={'tourney_date': str, 'match_date': str, 'winner_dob': str, 'loser_dob': str,
+                            'winner_entry': str, 'loser_entry': str})
     stamp = source_stamp(path, len(df), before)
     year = df['tourney_date'].str[:4].astype(int)
     if first_year is not None:
