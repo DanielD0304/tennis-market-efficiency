@@ -54,7 +54,8 @@ jobs:
             1. Kein Blick in die Zukunft: Features, Elo und Fits dürfen nur Matches vor dem vorhergesagten Match
                sehen. Die Leakage-Asserts in `src/evaluation/backtest.py` und `src/evaluation/predictors.py` und
                die Tests in `tests/test_features.py` bleiben. Neue Feature-Gruppen brauchen denselben Test.
-            2. Nicht auf dem Holdout (2025–2026) abstimmen. Entscheidungen fallen auf 2021–2024.
+            2. Den Holdout (ab 01.01.2027) nicht ansehen und nicht darauf abstimmen. Entscheidungen fallen auf
+               2021–2024. 2025–2026 ist verbraucht (#86), dort nur Berichte und Datenkorrekturen.
             3. Regeln (Annahmeregel, Go/No-Go, Schwellen) werden nicht nach dem Ergebnis geändert, sondern vorher
                in `docs/ROADMAP.md` unter „Entscheidungen" eingetragen.
             4. Keine Daten im Repo. Tests arbeiten mit erfundenen Zeilen.

@@ -56,7 +56,8 @@ LOG_MARKERS = ('<!-- experiment-log:start -->', '<!-- experiment-log:end -->')
 
 # Fenster aus docs/EXPERIMENTS.md, nur hier festgelegt
 DEV = (2021, 2024)
-HOLDOUT = (2025, 2026)
+# Seit #86 ab 01.01.2027 (2025–2026 ist verbraucht). Das Ende legt docs/ROADMAP.md vor dem ersten Blick fest
+HOLDOUT = (2027, 2027)
 WINDOWS = {'dev': DEV, 'holdout': HOLDOUT}
 # Punkt 4 der Annahmeregel: Rauschgrenze aus #36 (Streuung über Seeds auf der Haupttour, docs/BASELINE.md). Eine
 # Verbesserung der Haupttour um weniger als diesen Betrag ist vom Seed nicht zu unterscheiden.
@@ -360,6 +361,13 @@ def git_commit():
         return ''
 
 
+def require_confirm(ap, args):
+    """Für Auswertungen mit --end: Abbruch, wenn das Fenster in den Holdout reicht und --confirm fehlt (#86)."""
+    if args.end >= HOLDOUT[0] and not args.confirm:
+        ap.error(f"--end {args.end} reicht in den Holdout (ab 01.01.{HOLDOUT[0]}): nur mit --confirm, zur Abnahme eines "
+                 "Milestones (docs/EXPERIMENTS.md)")
+
+
 def parse_args(argv=None):
     from ..config import default_config
 
@@ -372,7 +380,7 @@ def parse_args(argv=None):
     ap.add_argument('--issue', required=True, type=int, help="Issue, zu dem das Experiment gehört")
     ap.add_argument('--tour', default='all', help="atp | wta | all (jede Tour getrennt, eine Entscheidung je Tour)")
     ap.add_argument('--window', default='dev', choices=sorted(WINDOWS),
-                    help=f"dev = {DEV[0]}–{DEV[1]} (Standard), holdout = {HOLDOUT[0]}–{HOLDOUT[1]} (nur mit --confirm)")
+                    help=f"dev = {DEV[0]}–{DEV[1]} (Standard), holdout = ab {HOLDOUT[0]} (nur mit --confirm)")
     ap.add_argument('--confirm', action='store_true', help="Holdout wirklich auswerten (Abnahme eines Milestones)")
     ap.add_argument('--gbdt-refit', default='quarter', help="quarter (Entscheidung) | year (Vorlauf) | month")
     ap.add_argument('--params', nargs='*', default=[], metavar='KEY=VALUE',

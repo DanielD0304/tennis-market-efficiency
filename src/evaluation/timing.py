@@ -497,6 +497,7 @@ def load_linked(venues, predictions, root=None, log=print):
 def main(argv=None):
     from ..data_loader import load_matches
     from .backtest import run
+    from .experiment import require_confirm
 
     ap = argparse.ArgumentParser(description="Timing-Backtest gegen Polymarket/Kalshi-Preise")
     ap.add_argument('--start', type=int, default=2024)
@@ -517,7 +518,9 @@ def main(argv=None):
     ap.add_argument('--bootstrap', type=int, default=2000)
     ap.add_argument('--predictions', default=None, help="vorhandene Vorhersagen (Parquet) statt neuem Walk-forward")
     ap.add_argument('--no-refresh', action='store_true')
+    ap.add_argument('--confirm', action='store_true', help="Holdout wirklich auswerten (Abnahme eines Milestones, #86)")
     args = ap.parse_args(argv)
+    require_confirm(ap, args)
 
     models = [m for m in args.models.split(',') if m]
     if args.predictions:
