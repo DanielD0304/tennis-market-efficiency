@@ -13,11 +13,14 @@ danach angepasst (#27). Je öfter man am selben Backtest dreht, desto weniger sa
 |---|---|---|
 | Historie | ab 2015 | Elo, Features, Training. Elo2-Parameter werden nur auf Daten vor 2020 gewählt |
 | **Dev** | 2021–2024 | Alle Experimente, alle Entscheidungen |
-| **Holdout** | 2025–2026 | Nur zur Abnahme eines Milestones, einmal, mit allen angenommenen Änderungen zusammen |
+| Verbraucht | 2025–2026 | Bis 22.12.2026 Holdout, aber mehrfach angesehen (#86). Baseline, Rauschgrenze, Datenkorrekturen, Diagnose. Keine Entscheidungen, kein Out-of-sample-Beleg |
+| **Holdout** | ab 01.01.2027 | Nur zur Abnahme eines Milestones, einmal, mit allen angenommenen Änderungen zusammen. Bis dahin wertet niemand ein Modell darauf aus |
 | Forward | ab Start des Ledgers (#38) | Der eigentliche Test, lässt sich nicht überanpassen |
 
-Der Holdout hat seit Juni 2026 schlechtere Daten (Scores, Ränge, siehe `ROADMAP.md`). Deshalb wird er getrennt
-berichtet: bis 05/2026 und ab 06/2026.
+Ende des Holdouts und Mindestzahl der Matches stehen vor dem ersten Blick in `ROADMAP.md` unter „Entscheidungen“.
+
+Seit Juni 2026 sind die Daten schlechter (Scores, Ränge, siehe `ROADMAP.md`). 2025–2026 wird deshalb getrennt
+berichtet: bis 05/2026 und ab 06/2026. Der neue Holdout liegt nach heutigem Stand ganz in der Zeit mit diesen Lücken.
 
 Innerhalb des Dev-Fensters gilt für Suchen (Hyperparameter, #52): wählen auf 2021–2022, bestätigen auf 2023–2024.
 
@@ -76,7 +79,8 @@ python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scor
 - `--base <modell>` misst gegen ein anderes Modell als das Standardmodell, etwa `--base gbdt.plain --variants
   gbdt,gbdt.plain.elox`; `gbdt` darf dann selbst Variante sein, die Spalte `basis` im Log nennt die Basis.
 - `--gbdt-refit year` ist ein Vorlauf: Die Entscheidung steht als „Vorlauf: …" im Log und zählt nicht.
-- `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log.
+- `--window holdout` nur mit `--confirm`, mit Warnung und dem Vermerk HOLDOUT im Log. `evaluation.backtest` und
+  `evaluation.timing` brechen ohne `--confirm` ab, sobald `--end` in den Holdout reicht (#86).
 - `--mask-scores <level>[=<anteil>]` entfernt ab Fensterbeginn die Scores dieser Level, für Basis und Varianten (#42).
   `--mask-stats` macht dasselbe mit den Aufschlag-Stats (`w_`/`l_`-Spalten, #47) und trifft bei gleichem Anteil
   dieselben Matches. Beides dient Punkt 5 der Annahmeregel: Fehlt ein Eingang live zum Teil, wird die Gruppe mit
@@ -251,6 +255,9 @@ Nachträglich gerechnet, ohne Einfluss auf die Entscheidung, zeigen diese Zahlen
 Bei dieser Streuung brauchte ein Nachweis mit 80 % Trefferquote rund 20.000 ATP-Matches, also etwa acht Saisons. Die
 rund 5.000 Matches 2025–2026 fänden einen echten Effekt dieser Größe nur in gut einem Viertel der Fälle. Der Bezug
 ist der Schlusskurs, ein handelbarer Vorteil ist damit nicht belegt (#49, #64).
+
+Nachtrag vom 22.12.2026: Nach #86 ist der einmalige Lauf für den Holdout ab 2027 vorgesehen, nicht mehr für 2025–2026.
+Eine einzelne Saison bringt nur rund 2.500 ATP-Matches und sagt damit noch weniger.
 
 ### Historische Schlagprofile (#149, #151)
 

@@ -62,7 +62,9 @@ Commit-Nachrichten wie bisher: `add:`, `fix:`, `perf:`, `test:`, `docs:` und ein
 - **Kein Blick in die Zukunft.** Features, Elo und Fits sehen nur Matches vor dem vorhergesagten Match. Die
   Leakage-Asserts in `evaluation/backtest.py` und `evaluation/predictors.py` und die Tests in
   `tests/test_features.py` bleiben, neue Feature-Gruppen bekommen denselben Test.
-- **Nicht auf dem Holdout (2025–2026) abstimmen.** Entscheidungen fallen auf dem Dev-Fenster 2021–2024.
+- **Den Holdout (ab 01.01.2027) nicht ansehen und nicht darauf abstimmen.** Er dient nur der Abnahme eines Milestones,
+  einmal. Entscheidungen fallen auf dem Dev-Fenster 2021–2024. 2025–2026 ist verbraucht (#86): nur für Berichte und
+  Datenkorrekturen, nicht für Entscheidungen.
 - **Regeln nicht nach dem Ergebnis ändern** (Annahmeregel, Go/No-Go, Schwellen). Wer eine Regel ändern will,
   schreibt das vorher in `docs/ROADMAP.md` unter „Entscheidungen".
 - **Keine Daten ins Repo.** `data/` und `models/` sind ignoriert. Tests arbeiten mit erfundenen Zeilen

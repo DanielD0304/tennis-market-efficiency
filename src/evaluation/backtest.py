@@ -269,6 +269,7 @@ def report(predictions, models, bet_model=None, venues=None, staking=None, n_boo
 def main(argv=None):
     from ..config import default_config
     from ..history import Recipe, load_recipes, model_recipes
+    from .experiment import require_confirm
 
     ap = argparse.ArgumentParser(description="Walk-forward-Backtest gegen den Markt")
     ap.add_argument('--start', type=int, default=default_config.test_year - 2)
@@ -296,7 +297,9 @@ def main(argv=None):
     ap.add_argument('--level', default='main', help="main | challenger | itf | all (kommagetrennt), filtert die "
                                                      "Auswertung; Elo und Fits nutzen immer alle Level")
     ap.add_argument('--no-refresh', action='store_true', help="data/matches.csv nicht aktualisieren")
+    ap.add_argument('--confirm', action='store_true', help="Holdout wirklich auswerten (Abnahme eines Milestones, #86)")
     args = ap.parse_args(argv)
+    require_confirm(ap, args)
 
     # Je Tour laden und vorbereiten, der Rohframe ist vor dem Walk-forward frei (#80)
     tours = list(TOURS) if args.tour == 'all' else [args.tour]

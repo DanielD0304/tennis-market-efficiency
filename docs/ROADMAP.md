@@ -106,6 +106,7 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
 | 20.12.2026 | **Spielerprofile und Belastung (#127)** bleiben auf ATP und WTA außerhalb des Standards. Alle acht Intervalle der Haupttour schließen die Null ein. Am nächsten kam ATP `style.response` mit −0,000499 und 12/16 besseren Quartalen. Die Verbesserung unterschreitet die Rauschgrenze knapp, auf ITF verschlechtert sich die Prognose signifikant. | Annahmeregel unverändert angewandt, [Messung vom 20.12.2026](BASELINE.md#spielerprofile-und-belastung-127) und [Log](experiments/log.csv). |
 | 20.12.2026 | **Aufschlag- und Returnvektoren (#143, #147)** bleiben außerhalb des Matchmodells. | In der [Punktdiagnose](EXPERIMENTS.md#punktprognosen-auf-der-haupttour-147) verschlechterte die Interaktion die Prognose auf beiden Touren gegenüber der reinen Stärke. Kein Markttest. |
 | 21.12.2026 | **Persönliche Stilreaktion (#144)** nach der Simulation stoppen. | Gegen die gemeinsame Reaktion kein Gewinn bei kleinen eingebauten Effekten und 60 Matches pro Person. [Simulation](EXPERIMENTS.md#individuelle-reaktionen-in-der-simulation-144). |
+| 22.12.2026 | **Der Holdout beginnt neu am 01.01.2027 (#86).** 2025–2026 gilt als verbraucht. Neuer Holdout sind alle Matches ab dem 01.01.2027. Bis zur Abnahme wertet niemand ein Modell darauf aus. Entschieden wird weiter nur auf 2021–2024, die Annahmeregel bleibt unverändert. 2025–2026 bleibt nutzbar für Baseline, Rauschgrenze, Datenkorrekturen und Diagnose, nicht für Entscheidungen, und ein Ergebnis dort ist kein Out-of-sample-Beleg. Die Abnahme von M2 (#68) und der einmalige ATP-Lauf aus #162 wechseln auf den neuen Holdout. Ende des Fensters und Mindestzahl der Matches werden hier eingetragen, bevor jemand hineinsieht. Offen: Der Benchmark 0,565 (18.12.2026) stammt aus den letzten zwei Jahren, also ungefähr 2025–2026. Ob der Vergleich dort bleibt, ist nicht entschieden | Daniel, 22.12.2026: „Start in 2027“. Auf 2025–2026 waren die Baseline je Jahr, die Wirkung von #40 und #76 und die Rauschgrenze schon gemessen und berichtet. Preis dafür: Die Abnahme wartet auf neue Matches, auf der ATP-Haupttour mit scharfem Preis rund 2.500 im Jahr (`BASELINE.md`) |
 
 - 21.12.2026 (#149, #151). Kein GBDT-Lauf und kein Videotraining für diese Schlagprofile. Auf beiden Touren
   lag die Korrektur im Mittel hinter dem scharfen Markt und der Kontrolle mit Markt
@@ -116,7 +117,8 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
   (−0,000937, KI [−0,001828, −0,000009], 11/16), WTA zeigt nichts (+0,000052). Der Befund ist ein **Kandidat, keine
   Übernahme**. Er stammt aus dem schon angesehenen Dev-Fenster und hält anderen Bootstrap-Seeds nur in 73 % der Fälle
   stand ([Experiment-Log](EXPERIMENTS.md#marktfehler-direkt-lernen-162)). Kein Nachstellen auf 2021–2024. Ein einziger
-  Lauf auf 2025–2026 mit denselben Einstellungen braucht die Freigabe von Daniel und die Entscheidung aus #86.
+  Lauf mit denselben Einstellungen auf dem neuen Holdout ab 2027 (#86, vorher geplant auf 2025–2026) braucht die
+  Freigabe von Daniel.
 
 Neue Entscheidungen bitte hier anhängen, mit Datum und Grund.
 

@@ -200,7 +200,7 @@ gbdt − Markt je Jahr, naiv gegen Turnier × Woche (67 bis 88 Cluster je Jahr, 
 Varianten gegen gbdt (`metrics.compare_to_base`, Grundlage der Annahmeregel): gbdt mit Seed 1 und 2 gegen Seed 0 aus der
 Rauschgrenze oben (`data/bench/out/cmp_neu_*.parquet`, `seed1_*`, `seed2_*`, 2025–2026, jährlicher Refit). Faktor
 Turnier × Woche über alle Scopes (alle, main, challenger, itf, main scharf) und beide Seeds: ATP 0,97 bis 1,07, WTA
-0,92 bis 1,03; Spieler-Woche ATP 0,93 bis 1,09, WTA 0,91 bis 1,06. Dieses Fenster ist der Holdout, gemessen wurde
+0,92 bis 1,03; Spieler-Woche ATP 0,93 bis 1,09, WTA 0,91 bis 1,06. Dieses Fenster war damals der Holdout (bis #86), gemessen wurde
 nur die Breite des Intervalls, nichts am Modell oder an der Regel danach gewählt.
 
 Was das heißt:

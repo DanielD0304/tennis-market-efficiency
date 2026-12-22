@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluation import backtest, experiment, metrics
+from src.evaluation import backtest, experiment, metrics, timing
 from src.evaluation.predictors import make_predictors, playable, prepare_matches
 from tests.test_evaluation import synthetic_matches
 
@@ -149,6 +149,26 @@ def test_holdout_needs_confirm(capsys):
     args = experiment.parse_args(['--variants', 'gbdt:seed=1', '--issue', '37', '--window', 'holdout', '--confirm'])
     assert experiment.WINDOWS[args.window] == experiment.HOLDOUT
     assert experiment.WINDOWS['dev'] == experiment.DEV == (2021, 2024)
+    assert experiment.HOLDOUT[0] == 2027   # 2025–2026 ist seit #86 verbraucht
+
+
+@pytest.mark.parametrize('module', [backtest, timing])
+def test_backtest_and_timing_do_not_reach_the_holdout_by_accident(module, monkeypatch, capsys):
+    """Ohne --confirm endet jede Auswertung vor 2027, noch bevor Daten geladen werden (#86)."""
+    class Loaded(Exception):
+        pass
+
+    def load(*args, **kwargs):
+        raise Loaded
+    monkeypatch.setattr('src.data_loader.load_matches', load)
+    monkeypatch.setattr('src.history.load_recipes', load)
+    monkeypatch.setattr(backtest, 'load_prepared', load)
+    with pytest.raises(SystemExit):
+        module.main(['--end', '2027', '--no-refresh'])
+    assert '--confirm' in capsys.readouterr().err
+    for allowed in (['--end', '2026'], ['--end', '2027', '--confirm']):
+        with pytest.raises(Loaded):
+            module.main(allowed + ['--no-refresh'])
 
 
 def test_args_validation():

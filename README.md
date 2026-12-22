@@ -64,6 +64,9 @@ robustness rule over quarters): of 120 segments, 0 are GO, 91 NO-GO, 6 candidate
 
 ## Limitations
 
+- No untouched out-of-sample test yet. 2025–2026 was meant as the holdout but has been looked at several times, so
+  results there are not independent evidence. All model decisions use 2021–2024. The new holdout starts on
+  1 January 2027.
 - Closing odds from tennis-data are not obtainable prices; timestamped snapshots exist only since October 2026.
 - Polymarket history has no order-book depth, so entry prices are approximated there. Paper trading (tag
   `betting-frozen`) used real asks.
