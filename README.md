@@ -14,20 +14,22 @@ an artifact of illiquid markets.
 
 ## Results
 
-Walk-forward backtest 2020–2026, ATP main tour with a sharp price (16,494 matches), log loss (lower is better):
+Walk-forward backtest 2020–2026, main tour with a sharp price, log loss (lower is better):
 
-| Predictor | Log loss |
-|---|---|
-| Rank logistic | 0.6376 |
-| Elo | 0.6172 |
-| Elo2 (538-style K, surface mix) | 0.6081 |
-| LightGBM (`gbdt`) | 0.5998 |
-| Stack (market + Elo2 + gbdt) | 0.5891 |
-| **Market (Pinnacle / Betfair Exchange, margin removed)** | **0.5891** |
+| Predictor | ATP (16,494 matches) | WTA (15,295 matches) |
+|---|---|---|
+| Rank logistic | 0.6376 | 0.6345 |
+| Elo | 0.6172 | 0.6101 |
+| Elo2 (538-style K, surface mix) | 0.6081 | 0.6063 |
+| LightGBM (`gbdt`) | 0.5998 | 0.6017 |
+| Stack (market + Elo2 + gbdt) | 0.5891 | 0.5868 |
+| **Market (Pinnacle / Betfair Exchange, margin removed)** | **0.5891** | **0.5867** |
 
-gbdt stays significantly behind the market in every single year. The stack lands exactly on the market:
-the model adds nothing the closing price does not already know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026
-with the current pipeline; gap per year with confidence intervals, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
+gbdt trails the market in every single year on both tours, by 0.0107 on ATP and 0.0150 on WTA. The difference is
+significant in every year except WTA 2020; with intervals that account for correlation within a tournament week,
+ATP 2021 also just misses. The stack lands on the market: the model adds nothing the closing price does not already
+know (go/no-go: NO-GO everywhere). Measured on 21/22 Nov 2026 (ATP) and 9 Dec 2026 (WTA); gap per year with confidence
+intervals, all levels and the noise floor in [`docs/BASELINE.md`](docs/BASELINE.md) (German).
 These numbers are for `gbdt` before #47. The current model uses tour-specific feature groups and builds
 player histories from 2005, with training from 2015. To reproduce the earlier model, use
 `--models market,rank,elo,elo2,gbdt.plain:history=2015,stack_elo2+gbdt.plain:history=2015`.

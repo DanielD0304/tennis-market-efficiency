@@ -50,10 +50,10 @@ ATP benötigte 997,8 CPU-Minuten und 5,7 GB Spitzenspeicher, WTA 1.344,0 CPU-Min
 
 | | |
 |---|---|
-| Gemessen | ATP: 21./22.11.2026, WTA: offen (siehe unten) |
+| Gemessen | ATP: 21./22.11.2026, WTA: 09.12.2026 |
 | Code | `main` nach PR #72 (Namensabgleich, #40) und PR #77 (Reihenfolge der Runden, #76) |
 | Daten | Rohdaten vom 15.11.2026 (`data/raw`, Markt-Historie `data/odds/history`), mit diesem Code gebaut: 674.099 Matches, letztes Match 15.11.2026 |
-| Befehl | `python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,stack --level all --no-refresh` (am 21./22.11.2026, heute nachzurechnen mit `--models market,rank,elo,elo2,gbdt.plain:history=2015,stack_elo2+gbdt.plain:history=2015`, siehe oben) |
+| Befehl | `python -m src.evaluation.backtest --start 2020 --end 2026 --tour atp --models market,rank,elo,elo2,gbdt,stack --level all --no-refresh` (am 21./22.11.2026, heute nachzurechnen mit `--models market,rank,elo,elo2,gbdt.plain:history=2015,stack_elo2+gbdt.plain:history=2015`, siehe oben). WTA mit denselben Einstellungen und `--tour wta`, gestartet über das lokale Skript `data/bench/scripts/run_wf.py`, das dieselben Funktionen aufruft |
 | Verfahren | Walk-forward, Fenster je Monat, gbdt neu gefittet je Quartal, Warm-up ein Jahr. Elo, Features und Fits über alle Level der Tour |
 
 ## ATP: Haupttour mit scharfem Preis
@@ -106,13 +106,72 @@ Ohne Markt (Quoten gibt es nur auf der Haupttour). Alle gespielten Matches mit V
 Bei ITF ist elo2 schlechter als das einfache Elo. Die Elo2-Parameter stammen aus der Zeit, als die Daten nur die
 Haupttour enthielten (Issue #53).
 
-## WTA
+## WTA: Haupttour mit scharfem Preis
 
-Die Tabellen je Jahr und Level fehlen noch. Der Lauf brach zweimal ab, zuerst durch das Ende der Session, dann durch
-Ruhezustand und Auslagern (#80). Am 09.12.2026 ist er durchgelaufen (2020–2026, Refit je Quartal,
-`data/bench/out/baseline_wta.parquet`). Daraus steht bisher nur der Gap zum Markt unter „Block-KI (#85)“: gbdt +0,0150
-[+0,0122, +0,0176] auf 15.295 Haupttour-Matches. Für 2025–2026 mit jährlichem Refit gilt der Vergleich unten: Gap
-+0,0148 [+0,0105, +0,0191] auf 4.757 Haupttour-Matches.
+Gleiches Verfahren und gleiche Auswahl wie bei ATP, 15.295 Matches (#88). Log Loss, kleiner ist besser.
+
+| Jahr | n | Markt | rank | elo | elo2 | gbdt | stack | Gap gbdt − Markt | 95-%-KI |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 2020 | 1.025 | 0,5990 | 0,6414 | 0,6218 | 0,6169 | 0,6102 | 0,5984 | +0,0112 | [−0,0016, +0,0243] |
+| 2021 | 2.346 | 0,5742 | 0,6286 | 0,5975 | 0,5965 | 0,5910 | 0,5743 | +0,0168 | [+0,0101, +0,0238] |
+| 2022 | 2.290 | 0,5905 | 0,6426 | 0,6148 | 0,6121 | 0,6139 | 0,5916 | +0,0234 | [+0,0162, +0,0310] |
+| 2023 | 2.421 | 0,5897 | 0,6364 | 0,6115 | 0,6087 | 0,6033 | 0,5898 | +0,0136 | [+0,0071, +0,0200] |
+| 2024 | 2.470 | 0,5898 | 0,6365 | 0,6104 | 0,6080 | 0,5986 | 0,5897 | +0,0089 | [+0,0025, +0,0151] |
+| 2025 | 2.397 | 0,5962 | 0,6412 | 0,6189 | 0,6136 | 0,6084 | 0,5959 | +0,0122 | [+0,0059, +0,0188] |
+| 2026 | 2.346 | 0,5742 | 0,6183 | 0,6025 | 0,5943 | 0,5914 | 0,5744 | +0,0171 | [+0,0114, +0,0228] |
+| **gesamt** | **15.295** | **0,5867** | 0,6345 | 0,6101 | 0,6063 | **0,6017** | 0,5868 | **+0,0150** | [+0,0122, +0,0175] |
+
+Differenz zum Markt über alle Jahre (gepaarter Bootstrap, Go/No-Go nach `metrics.go_no_go`):
+
+| Modell | Differenz | 95-%-KI | Go/No-Go |
+|---|---:|---|---|
+| rank | +0,0477 | [+0,0433, +0,0521] | NO-GO |
+| elo | +0,0234 | [+0,0204, +0,0263] | NO-GO |
+| elo2 | +0,0196 | [+0,0167, +0,0222] | NO-GO |
+| gbdt | +0,0150 | [+0,0122, +0,0175] | NO-GO |
+| stack (Markt + elo2 + gbdt) | +0,0001 | [−0,0002, +0,0004] | NO-GO |
+
+Die Intervalle sind wie in den ATP-Tabellen naiv gerechnet (jedes Match einzeln). Die Block-KI steht unten bei #85 und
+ändert an keiner WTA-Aussage etwas.
+
+Was das heißt:
+- gbdt liegt rund 0,015 hinter dem Markt, in jedem Jahr. Signifikant ist das in jedem Jahr außer 2020 (nur 1.025
+  Matches). Der Abstand ist größer als auf ATP (+0,0107).
+- Der Stack landet wie auf ATP auf dem Markt. Das Modell enthält keine Information, die der Schlusskurs nicht schon hat.
+- 2022 ist das schwächste Jahr: gbdt liegt dort auch hinter elo2.
+- Kennzahl der Roadmap, 2024–2026 (7.213 Matches): Gap +0,0127, Block-KI [+0,0091, +0,0162]. ATP im selben Zeitraum
+  (7.639 Matches): +0,0081 [+0,0045, +0,0119]. Beides gilt für das Modell vor #47.
+
+## WTA: alle Level
+
+Ohne Markt (Quoten gibt es nur auf der Haupttour). Alle gespielten Matches mit Vorhersage aller Modelle.
+
+| Level | Zeitraum | n | rank | elo | elo2 | gbdt |
+|---|---|---:|---:|---:|---:|---:|
+| Haupttour | 2020–2026 | 25.957 | 0,6310 | 0,6032 | 0,5985 | 0,5893 |
+| Haupttour | 2024–2026 | 12.089 | 0,6293 | 0,6039 | 0,5977 | 0,5891 |
+| Challenger | 2020–2026 | 8.173 | 0,6389 | 0,6038 | 0,5992 | 0,5895 |
+| Challenger | 2024–2026 | 5.597 | 0,6402 | 0,6070 | 0,6008 | 0,5932 |
+| ITF | 2020–2026 | 168.851 | 0,6307 | 0,5840 | 0,5747 | 0,5278 |
+| ITF | 2024–2026 | 75.916 | 0,6298 | 0,5776 | 0,5690 | 0,5299 |
+| alle | 2020–2026 | 202.981 | 0,6311 | 0,5872 | 0,5787 | 0,5381 |
+| alle | 2024–2026 | 93.602 | 0,6304 | 0,5828 | 0,5746 | 0,5413 |
+
+Anders als bei ATP ist elo2 auch bei ITF besser als das einfache Elo.
+
+Gerechnet am 22.12.2026 aus dem gespeicherten Lauf, ohne neuen Backtest. Dieselbe Rechnung auf `baseline_atp.parquet`
+ergibt die ATP-Tabellen oben Zeile für Zeile. Gap, Intervalle und Go/No-Go liefert der Befehl unter „Block-KI (#85)“,
+die übrigen Spalten:
+
+```python
+import pandas as pd
+from src.evaluation import metrics
+d = pd.read_parquet('data/bench/out/baseline_wta.parquet')
+main, models = d[d['level'] == 'main'], ['market', 'rank', 'elo', 'elo2', 'gbdt', 'stack']
+print(metrics.metric_table(main, models))
+print(metrics.significance_vs_market(main[main['year'] >= 2024], models))   # Kennzahl 2024–2026 mit Block-KI
+print(metrics.metric_table(d, ['rank', 'elo', 'elo2', 'gbdt'], by='level', sources=None))  # ab 2024: d[d['year'] >= 2024]
+```
 
 ## Wirkung von #40 und #76
 
@@ -163,8 +222,7 @@ Befehl: `python -m src.evaluation.block_ci data/bench/out/baseline_atp.parquet d
 
 - ATP: `data/bench/out/baseline_atp.parquet` = Lauf der Baseline oben (2020–2026, Refit je Quartal), 16.494 Matches.
 - WTA: `data/bench/out/baseline_wta.parquet`, Lauf vom 09.12.2026 mit demselben Verfahren (2020–2026, Refit je Quartal,
-  Rohdaten vom 15.11.2026, `main` nach #72 und #77), 15.295 Matches. Die übrigen WTA-Tabellen (je Jahr, alle Level)
-  sind aus diesem Lauf noch nicht nachgetragen.
+  Rohdaten vom 15.11.2026, `main` nach #72 und #77), 15.295 Matches.
 
 Faktor = Breite Block-KI / Breite naives KI. Cluster: Turnier × Woche = Tour, Turniername und Kalenderwoche des
 Matchdatums; Spieler-Woche = Matches, die in derselben Woche einen Spieler teilen.
@@ -217,7 +275,7 @@ direkt: `python -m src.evaluation.backtest ... --cluster tourney_week` (Standard
 
 ## Laufzeit und Speicher
 
-Gemessen am 8.12.2026 auf dem Entwicklungsrechner (16 Kerne, 14,8 GB RAM):
+Gemessen am 8.12.2026 (letzte Zeile am 9.12.) auf dem Entwicklungsrechner (16 Kerne, 14,8 GB RAM):
 
 | Lauf | Uhrzeit | CPU | Spitzenspeicher (privat) |
 |---|---:|---:|---:|
@@ -225,6 +283,7 @@ Gemessen am 8.12.2026 auf dem Entwicklungsrechner (16 Kerne, 14,8 GB RAM):
 | ATP 2025–2026, jährlicher Refit | 6,5 bis 9 min | 2.000 bis 2.600 s | 6,6 bis 6,7 GB |
 | WTA 2025–2026, jährlicher Refit | 7 bis 17 min | 2.900 bis 4.400 s | 6,2 bis 6,3 GB |
 | ATP 2020–2026, Refit je Quartal | nicht verlässlich gemessen | | |
+| WTA 2020–2026, Refit je Quartal (09.12.2026) | 62 min | 35.329 s | 6,5 GB |
 
 Die Uhrzeit ist nur aussagekräftig, wenn der Rechner wach bleibt und genug Speicher frei ist. Mit Browser und
 Claude-App lagert ein Lauf aus und braucht dann ein Vielfaches (Issue #80). Die ATP-Baseline lief 12,5 Stunden, mit
