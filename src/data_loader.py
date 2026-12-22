@@ -97,6 +97,61 @@ def source_stamp(path, rows, before):
     return f"{os.path.basename(path)} {modified} n={rows} sha256={digest}"
 
 
+# Spalten, die auch dann Text bleiben, wenn alle Werte wie Zahlen aussehen
+TEXT_COLUMNS = ('tourney_date', 'match_date', 'winner_dob', 'loser_dob', 'winner_entry', 'loser_entry')
+CHUNK_ROWS = 50_000
+
+
+def _wanted(df, first_year, last_year, tour):
+    """Zeilen im Zeitraum und auf der Tour. Zeilen ohne Tour gelten als ATP, wie in enforce_schema."""
+    year = df['tourney_date'].str[:4].astype(int)
+    keep = pd.Series(True, index=df.index)
+    if first_year is not None:
+        keep &= year >= first_year
+    if last_year is not None:
+        keep &= year <= last_year
+    if tour is not None and 'tour' in df.columns:
+        keep &= df['tour'].eq(tour) | (df['tour'].isna() & (tour == 'atp'))
+    elif tour is not None:
+        keep &= tour == 'atp'
+    return keep
+
+
+def _column_type(seen):
+    """
+    Typ, den pandas der Spalte beim Lesen der ganzen Datei gäbe, aus den Typen ihrer Blöcke ('leer' = nur fehlende
+    Werte). None, wenn Text und Zahlen gemischt sind oder etwas anderes als Text und Zahlen vorkommt.
+    """
+    types = seen - {'leer'}
+    if types <= {'int64', 'float64'}:
+        return 'int64' if seen == {'int64'} else 'float64'
+    return 'str' if types == {'str'} else None
+
+
+def _read_rows(path, first_year=None, last_year=None, tour=None):
+    """
+    CSV lesen und nur die Zeilen aus _wanted behalten -> (Frame, Zeilen der ganzen Datei). Gelesen wird blockweise, damit
+    nie die ganze Datei im Speicher liegt (#113). Jeder Block rät seine Spaltentypen selbst, eine Zahlenspalte ist also
+    je nach Block int oder float. Am Ende gilt der Typ, den die ganze Datei ergäbe (_column_type): match_id ist ein Hash
+    über Texte wie '3' oder '3.0' und legt auch die A/B-Seite fest. Lässt sich der Typ so nicht bestimmen, wird die Datei
+    am Stück gelesen.
+    """
+    dtype = dict.fromkeys(TEXT_COLUMNS, str)
+    parts, seen, rows = [], {}, 0
+    with pd.read_csv(path, low_memory=False, dtype=dtype, chunksize=CHUNK_ROWS) as reader:
+        for chunk in reader:
+            rows += len(chunk)
+            for c in chunk.columns:
+                seen.setdefault(c, set()).add('leer' if chunk[c].isna().all() else str(chunk[c].dtype))
+            parts.append(chunk[_wanted(chunk, first_year, last_year, tour)])
+    types = {c: 'str' if c in TEXT_COLUMNS else _column_type(s) for c, s in seen.items()}
+    if None in types.values():
+        del parts
+        df = pd.read_csv(path, low_memory=False, dtype=dtype)
+        return df[_wanted(df, first_year, last_year, tour)].reset_index(drop=True), len(df)
+    return pd.concat(parts, ignore_index=True).astype(types), rows
+
+
 def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24, tour=None, path=None):
     """
     Gemeinsamer Datensatz aus data/matches.csv (Sackmann + tennis-data + ESPN, siehe src/update_data.py).
@@ -109,18 +164,9 @@ def load_matches(first_year=None, last_year=None, refresh=True, max_age_hours=24
 
     path = path or MATCHES_PATH
     before = os.stat(path)
-    df = pd.read_csv(path, low_memory=False,
-                     dtype={'tourney_date': str, 'match_date': str, 'winner_dob': str, 'loser_dob': str,
-                            'winner_entry': str, 'loser_entry': str})
-    stamp = source_stamp(path, len(df), before)
-    year = df['tourney_date'].str[:4].astype(int)
-    if first_year is not None:
-        df = df[year >= first_year]
-    if last_year is not None:
-        df = df[year <= last_year]
-    df = enforce_schema(df.reset_index(drop=True))
-    if tour is not None:
-        df = df[df['tour'] == tour].reset_index(drop=True)
+    df, rows = _read_rows(path, first_year, last_year, tour)
+    stamp = source_stamp(path, rows, before)
+    df = enforce_schema(df)
     for col in ODDS_COLUMNS:
         # Ältere matches.csv haben noch keine BFE/Max-Spalten
         df[col] = pd.to_numeric(df[col], errors='coerce') if col in df.columns else float('nan')

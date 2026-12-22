@@ -240,7 +240,9 @@ def load_long(first_year, last_year, tour, refresh=False, log=print):
     have = int(tourney_year(early).min()) if len(early) else None
     if have is None or have > first_year:
         raise ValueError(f"{path} beginnt für {tour} erst {have}, gebraucht ab {first_year}: {hint}")
-    rename = name_map(long[(year >= split).to_numpy()], base)
+    # name_map liest nur diese Spalten; ein Ausschnitt mit allen kostete über 300 MB (#113)
+    named = [c for c in (*OVERLAP_KEY, 'winner_name', 'loser_name') if c in long.columns]
+    rename = name_map(long.loc[(year >= split).to_numpy(), named], base)
     del long
     for col in ('winner_name', 'loser_name'):
         early[col] = early[col].map(lambda n: rename.get(n, n))
