@@ -1,4 +1,4 @@
-# Roadmap (angelegt 15.11.2026, zuletzt geändert 20.12.2026)
+# Roadmap (angelegt 15.11.2026, zuletzt geändert 22.12.2026)
 
 Diese Datei sagt, wohin das Projekt will und in welcher Reihenfolge. Die Arbeit selbst steht in den GitHub-Issues,
 je Milestone gibt es ein Übersichts-Issue. Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), die
@@ -111,6 +111,12 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
   lag die Korrektur im Mittel hinter dem scharfen Markt und der Kontrolle mit Markt
   ([Experiment-Log](EXPERIMENTS.md#historische-schlagprofile-149-151)). Für neue Fragen zu Schlagfolgen zuerst
   die vorhandene Punktnotation prüfen (#152). #150 bleibt zurückgestellt.
+
+- 22.12.2026 (#162). Marktfehler direkt lernen: ATP besteht mit Live-Lücken die vorab festgelegte Regel denkbar knapp
+  (−0,000937, KI [−0,001828, −0,000009], 11/16), WTA zeigt nichts (+0,000052). Der Befund ist ein **Kandidat, keine
+  Übernahme**. Er stammt aus dem schon angesehenen Dev-Fenster und hält anderen Bootstrap-Seeds nur in 73 % der Fälle
+  stand ([Experiment-Log](EXPERIMENTS.md#marktfehler-direkt-lernen-162)). Kein Nachstellen auf 2021–2024. Ein einziger
+  Lauf auf 2025–2026 mit denselben Einstellungen braucht die Freigabe von Daniel und die Entscheidung aus #86.
 
 Neue Entscheidungen bitte hier anhängen, mit Datum und Grund.
 

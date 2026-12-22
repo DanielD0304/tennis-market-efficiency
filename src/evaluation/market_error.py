@@ -235,6 +235,8 @@ def main(argv=None):
         print(extra.to_string(index=False, float_format=lambda v: f"{v:+.5f}"))
         note = (f"Live-Lücken: Scores {_spec(MASKS[tour][0])}, Stats {_spec(MASKS[tour][1])}, Platz unbekannt"
                 if kind == 'live' else 'ohne Live-Lücken')
+        if (tour, kind) == DECISIVE:
+            note += f"; Hürde laut #{args.issue}, keine Übernahme"  # auch bei Bestehen, siehe Vorabprotokoll
         meta = {'datum': date.today().isoformat(), 'commit': commit, 'issue': args.issue, 'tour': tour,
                 'fenster': f"dev {DEV[0]}–{DEV[1]}", 'refit': 'quarter', 'notiz': note, 'daten': frame.attrs['daten'],
                 'basis': BASIS, 'cpu_s': frame.attrs['cpu_s'] + round(time.process_time() - c1),

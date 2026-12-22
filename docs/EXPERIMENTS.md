@@ -217,6 +217,41 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Marktfehler direkt lernen (#162)
+
+22.12.2026, Messcommit `b387fea`, `python -m src.evaluation.market_error` (vier `--build`, dann `--issue 162`),
+matches.csv SHA-256 `ec05a37a3d94`, matches_from2005.csv `9d56ec5e4829`, zusammen rund 25 CPU-Minuten, 2,7 GB Spitze.
+[Vorabprotokoll](https://github.com/DanielD0304/tennis-market-efficiency/issues/162),
+[Methode](DETAILS.md#marktfehler-direkt-lernen-162), [alle Vergleiche](experiments/market-error-162.csv).
+Haupttour Dev 2021–2024 mit Pinnacle-Preis, Referenz ist der faire Schlusskurs, Block-Bootstrap über Turnierwochen
+(2.000 Ziehungen, Seed 0).
+
+| Tour | Live-Lücken | n | Δ Log Loss gegen Markt | 95-%-KI | Bessere Quartale | Rolle |
+|---|---|---:|---:|---:|---:|---|
+| ATP | ja | 10.278 | −0,000937 | [−0,001828, −0,000009] | 11/16 | **entscheidet** |
+| ATP | nein | 10.278 | −0,000928 | [−0,001776, −0,000018] | 12/16 | Vergleich |
+| WTA | ja | 9.519 | +0,000052 | [−0,000784, +0,000870] | 8/16 | Kontrolle |
+| WTA | nein | 9.519 | +0,000019 | [−0,000867, +0,000857] | 8/16 | Kontrolle |
+
+**ATP erfüllt die vorab festgelegte Regel, aber so knapp wie möglich.** 11 von 16 Quartalen ist genau die
+Mindestzahl, die obere KI-Grenze liegt praktisch auf null. Nach dem Protokoll macht das den Befund zum Kandidaten.
+Standardmodell, Live-Pfad und Holdout bleiben unverändert. Die Live-Lücken ändern fast nichts.
+
+Nachträglich gerechnet, ohne Einfluss auf die Entscheidung, zeigen diese Zahlen, wie wenig das Bestehen trägt:
+
+- Mit 200 anderen Bootstrap-Seeds liegt die obere Grenze nur in 73 % der Fälle unter null (−0,000085 bis +0,000074).
+  Mit 100.000 Ziehungen ist sie −0,000012, der p-Wert 0,046. Der cluster-robuste Diebold-Mariano-Test ergibt ebenfalls 0,046.
+- ATP wurde erst nach dem Blick auf beide Touren ausgewählt. Beide zusammen ergeben −0,000461
+  [−0,001069, +0,000175], p = 0,15.
+- Ohne die fünf besten von 308 Turnierwochen bleiben −0,000537. Nur mit beendeten Matches schließt das KI die Null ein
+  (−0,000872, [−0,001756, +0,000077]).
+- Die Exploration vor dem Protokoll kam auf fast denselben Mittelwert (−0,00096) und verfehlte die Regel knapp. Neu sind
+  hier Vorgeschichte ab 2005 und Live-Lücken. Es ist dasselbe Fenster, also kein zweiter Beleg.
+
+Bei dieser Streuung brauchte ein Nachweis mit 80 % Trefferquote rund 20.000 ATP-Matches, also etwa acht Saisons. Die
+rund 5.000 Matches 2025–2026 fänden einen echten Effekt dieser Größe nur in gut einem Viertel der Fälle. Der Bezug
+ist der Schlusskurs, ein handelbarer Vorteil ist damit nicht belegt (#49, #64).
+
 ### Historische Schlagprofile (#149, #151)
 
 21.12.2026, Messcommit `48af61b`, `python -m src.evaluation.charting`, matches.csv SHA-256 `ec05a37a3d94`,
@@ -620,4 +655,8 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 | 20.12.2026 | #127 | e9b85b4 | WTA | `gbdt.style.response:history=2005` | dev 2021–2024, quarter, Daten SHA256 ec05a37a3d94 / 9d56ec5e4829, OMP_NUM_THREADS=6; Maske itf=1,main=0.42; Stat-Maske itf=1,main=0.42, Basis gbdt + serve + elox + activity (history=2005) | 16.123 | +0,0007 | +0,0005 | +0,0003 | [−0,0002, +0,0012] | 6/16 | verworfen (1: Haupttour +0.0005, KI [-0.0002, +0.0012]; 2: Quartale besser 6/16; 3: itf signifikant schlechter (+0.0007); 4: +0.0005 liegt nicht über der Rauschgrenze 0.0005) | 1344 min |
 | 20.12.2026 | #127 | e9b85b4 | WTA | `gbdt.recovery:history=2005` | dev 2021–2024, quarter, Daten SHA256 ec05a37a3d94 / 9d56ec5e4829, OMP_NUM_THREADS=6; Maske itf=1,main=0.42; Stat-Maske itf=1,main=0.42, Basis gbdt + serve + elox + activity (history=2005) | 16.123 | −0,0001 | +0,0003 | +0,0005 | [−0,0002, +0,0009] | 9/16 | verworfen (1: Haupttour +0.0003, KI [-0.0002, +0.0009]; 2: Quartale besser 9/16; 3: challenger signifikant schlechter (+0.0015); 4: +0.0003 liegt nicht über der Rauschgrenze 0.0005) | 1344 min |
 | 20.12.2026 | #127 | e9b85b4 | WTA | `gbdt.condition:history=2005` | dev 2021–2024, quarter, Daten SHA256 ec05a37a3d94 / 9d56ec5e4829, OMP_NUM_THREADS=6; Maske itf=1,main=0.42; Stat-Maske itf=1,main=0.42, Basis gbdt + serve + elox + activity (history=2005) | 16.123 | +0,0003 | +0,0005 | +0,0003 | [−0,0002, +0,0011] | 6/16 | verworfen (1: Haupttour +0.0005, KI [-0.0002, +0.0011]; 2: Quartale besser 6/16; 3: itf signifikant schlechter (+0.0003); 4: +0.0005 liegt nicht über der Rauschgrenze 0.0005) | 1344 min |
+| 22.12.2026 | #162 | b387fea | ATP | `marktfehler` | dev 2021–2024, quarter, Live-Lücken: Scores itf=1,challenger=0.37, Stats itf=1,challenger=0.37,main=0.14, Platz unbekannt; Hürde laut #162, keine Übernahme, Basis Markt (Pinnacle fair, Schlusskurs) | 10.278 | −0,0009 | −0,0009 | −0,0009 | [−0,0018, −0,0000] | 11/16 | angenommen, wenn live verfügbar (Punkt 5) | 7 min |
+| 22.12.2026 | #162 | b387fea | ATP | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 10.278 | −0,0009 | −0,0009 | −0,0009 | [−0,0018, −0,0000] | 12/16 | Vergleich, keine Entscheidung | 8 min |
+| 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, Live-Lücken: Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0001 | +0,0001 | +0,0001 | [−0,0008, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0001, KI [-0.0008, +0.0009]; 2: Quartale besser 8/16; 4: +0.0001 liegt nicht über der Rauschgrenze 0.0005) | 6 min |
+| 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0000 | +0,0000 | +0,0000 | [−0,0009, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0000, KI [-0.0009, +0.0009]; 2: Quartale besser 8/16; 4: +0.0000 liegt nicht über der Rauschgrenze 0.0005) | 4 min |
 <!-- experiment-log:end -->

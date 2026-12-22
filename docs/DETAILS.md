@@ -273,6 +273,33 @@ Die Kontrolle mit `dim=0` schätzt Belag und Stärken auf denselben Zeilen neu.
   bezieht sich auf den geschätzten und wahren Zusatz in den Prüfpaarungen. Bei Effekt null
   ist sie undefiniert. Die Simulation sagt nichts über reale Matchsiege oder Marktpreise aus.
 
+### Marktfehler direkt lernen (#162)
+
+`src/evaluation/market_error.py` lernt nicht den Matchausgang, sondern was am fairen Pinnacle-Schlusskurs falsch ist:
+`p = sigmoid(logit(p_Markt) + Z·w)`. Der Marktlogit steht mit festem Gewicht 1 im Modell, die Merkmale können ihn nur
+korrigieren. Ohne ein nützliches Merkmal bleibt bis auf Schätzrauschen der Marktpreis übrig. Das ist eine Diagnose und
+gehört nicht zum Standardmodell oder zum Live-Pfad.
+
+Z sind alle 96 `_diff`-Spalten aus `FEATURES` und zehn Gruppen (`GROUPS` im Modul, ohne `market`), geteilt durch die
+Standardabweichung im Training, fehlende Werte 0, begrenzt auf ±5. Weil es nur Differenzen und keine Konstante gibt,
+kehrt sich beim Tausch von A und B genau das Vorzeichen der Korrektur um. Logistische Regression mit L2 = 3000, Fit je
+Quartal auf allen früheren Haupttourmatches mit Pinnacle-Preis ab 2013, Spielerstand über alle Level ab 2005.
+
+Live-Lücken ab 2021 wie bei #68 und #127 (`MASKS`). Zusätzlich fehlt `cond_res_diff`, das einzige der 96 Merkmale, das
+Halle oder Freiluft des Matches selbst liest (#74). Nicht nachgebildet sind veraltete Ränge und ein Heimvorteil, der
+live nur aus dem Turniernamen kommt.
+
+`suspicious` nimmt Matches heraus, vor denen in der Reihenfolge für einen der Spieler schon dieselbe Begegnung, eine
+spätere Runde desselben Turniers oder ein später gestartetes Turnier steht (höchstens 21 Tage). Solche Zeilen könnten
+ihr eigenes Ergebnis schon kennen.
+
+```bash
+python -m src.evaluation.market_error --build live --tour atp    # ebenso voll und wta, je Lauf rund 3 GB beim Laden
+python -m src.evaluation.market_error --issue 162                # wertet alle vier Tabellen aus und schreibt das Log
+```
+
+Die Auswertung bricht ab, wenn eine Tabelle aus einem anderen Commit stammt oder `src/` ungesicherte Änderungen hat.
+
 ### Historische Schlagprofile (#149, #151)
 
 Nur nichtkommerzielle Vorstudie mit dem [Tennis Abstract Match Charting Project von Jeff Sackmann und den Chartisten](https://github.com/JeffSackmann/tennis_MatchChartingProject)
