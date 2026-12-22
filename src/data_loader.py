@@ -11,7 +11,7 @@ import os
 from datetime import datetime, timezone
 
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
+from pandas.api.types import infer_dtype, is_numeric_dtype
 
 from .sources.common import ENTRY_SOURCE_COLUMNS, MATCHES_PATH, ODDS_COLUMNS
 
@@ -117,15 +117,29 @@ def _wanted(df, first_year, last_year, tour):
     return keep
 
 
+def _block_type(column):
+    """'leer' (nur fehlende Werte), 'text' oder der Zahlentyp. Text heißt in pandas 3 'str', in pandas 2 'object'."""
+    if column.isna().all():
+        return 'leer'
+    if not is_numeric_dtype(column) and infer_dtype(column, skipna=True) == 'string':
+        return 'text'
+    return str(column.dtype)
+
+
 def _column_type(seen):
     """
-    Typ, den pandas der Spalte beim Lesen der ganzen Datei gäbe, aus den Typen ihrer Blöcke ('leer' = nur fehlende
-    Werte). None, wenn Text und Zahlen gemischt sind oder etwas anderes als Text und Zahlen vorkommt.
+    Typ, den pandas der Spalte beim Lesen der ganzen Datei gäbe, aus den Typen ihrer Blöcke (_block_type). None, wenn
+    Text und Zahlen gemischt sind oder etwas anderes als Text und Zahlen vorkommt.
     """
     types = seen - {'leer'}
     if types <= {'int64', 'float64'}:
         return 'int64' if seen == {'int64'} else 'float64'
-    return 'str' if types == {'str'} else None
+    return _text_dtype() if types == {'text'} else None
+
+
+def _text_dtype():
+    """Typ von Textspalten dieser pandas-Version. Nicht astype(str): Das macht in pandas 2 aus fehlend den Text 'nan'."""
+    return pd.Series(['']).dtype
 
 
 def _read_rows(path, first_year=None, last_year=None, tour=None):
@@ -142,9 +156,9 @@ def _read_rows(path, first_year=None, last_year=None, tour=None):
         for chunk in reader:
             rows += len(chunk)
             for c in chunk.columns:
-                seen.setdefault(c, set()).add('leer' if chunk[c].isna().all() else str(chunk[c].dtype))
+                seen.setdefault(c, set()).add(_block_type(chunk[c]))
             parts.append(chunk[_wanted(chunk, first_year, last_year, tour)])
-    types = {c: 'str' if c in TEXT_COLUMNS else _column_type(s) for c, s in seen.items()}
+    types = {c: _text_dtype() if c in TEXT_COLUMNS else _column_type(s) for c, s in seen.items()}
     if None in types.values():
         del parts
         df = pd.read_csv(path, low_memory=False, dtype=dtype)

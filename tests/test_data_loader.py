@@ -6,6 +6,9 @@ import pytest
 from src import data_loader
 from src.evaluation.predictors import MATCH_ID_COLUMNS, match_id
 
+# Die Option stellt die Textspalten von pandas 2 nach; pandas 3 meldet sie als veraltet
+pytestmark = pytest.mark.filterwarnings("ignore:The 'future.infer_string' option")
+
 
 def whole(path, first=None, last=None, tour=None):
     """Referenz: ganze Datei auf einmal lesen, dann filtern (Stand vor #113)."""
@@ -17,9 +20,14 @@ def whole(path, first=None, last=None, tour=None):
     return df[keep].reset_index(drop=True), len(df)
 
 
-@pytest.fixture
-def path(tmp_path, monkeypatch):
-    """60 Zeilen in Blöcken zu 7; mehrere Spalten sehen je Block nach einem anderen Typ aus."""
+@pytest.fixture(params=['str', 'object'])
+def path(request, tmp_path, monkeypatch):
+    """
+    60 Zeilen in Blöcken zu 7; mehrere Spalten sehen je Block nach einem anderen Typ aus. Jeder Test läuft mit den
+    Textspalten von pandas 3 ('str') und von pandas 2 ('object').
+    """
+    if request.param == 'str' and pd.Series(['']).dtype == object:
+        pytest.skip("pandas 2 kennt nur object")
     monkeypatch.setattr(data_loader, 'CHUNK_ROWS', 7)
     n, i = 60, np.arange(60)
     df = pd.DataFrame({
@@ -38,7 +46,9 @@ def path(tmp_path, monkeypatch):
     file = tmp_path / 'matches.csv'
     df.to_csv(file, index=False)
     assert len(df) == n
-    return file
+    with pd.option_context('future.infer_string', request.param == 'str'):
+        assert pd.Series(['']).dtype == request.param
+        yield file
 
 
 @pytest.mark.parametrize('args', [(None, None, None), (None, None, 'atp'), (None, None, 'wta'), (2019, None, 'atp'),
@@ -62,7 +72,8 @@ def test_match_ids_do_not_depend_on_chunks(path, monkeypatch):
 
 
 @pytest.mark.parametrize('values', [['5' if k < 30 else 'A' for k in range(60)],         # erst Zahl, dann Text
-                                    ['True' if k % 2 else 'False' for k in range(60)]])  # weder Zahl noch Text
+                                    ['True' if k % 2 else 'False' for k in range(60)],   # weder Zahl noch Text
+                                    ['' if k % 3 == 0 else 'True' for k in range(60)]])  # ebenso, mit Lücken
 def test_unclear_type_reads_whole_file(path, values):
     pd.read_csv(path, dtype=str, keep_default_na=False).assign(tourney_level=values).to_csv(path, index=False)
     got, rows = data_loader._read_rows(path, 2019, None, 'atp')
