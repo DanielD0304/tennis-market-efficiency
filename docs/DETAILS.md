@@ -294,7 +294,7 @@ spätere Runde desselben Turniers oder ein später gestartetes Turnier steht (h�
 ihr eigenes Ergebnis schon kennen.
 
 ```bash
-python -m src.evaluation.market_error --build live --tour atp    # ebenso voll und wta, je Lauf rund 3 GB beim Laden
+python -m src.evaluation.market_error --build live --tour atp    # ebenso voll und wta
 python -m src.evaluation.market_error --issue 162                # wertet alle vier Tabellen aus und schreibt das Log
 ```
 
@@ -663,6 +663,23 @@ Je Schritt (ATP, 352.468 Matches, Spitzenspeicher privat, 11.12.2026):
 | Feature-Tabelle (`gbdt_table`) | 6,0 GB | 259 s | 1,4 GB | 153 s |
 | ein gbdt-Fit (Historie bis 2023) | 5,9 GB | 920 s | 2,2 GB | 898 s |
 | restlicher Walk-forward (zwei Fits, 36 Fenster) | 6,5 GB | 2.308 s | 2,5 GB | 2.186 s |
+
+**Laden** (#113, 22.12.2026): `load_matches` liest die CSV in Blöcken zu 50.000 Zeilen und behält je Block nur Zeitraum
+und Tour. Vorher lag die ganze Datei mit beiden Touren im Speicher. Spitze des Prozesses beim Laden, davon rund 550 MB
+für die Bibliotheken:
+
+| Aufruf | vorher | nachher |
+|---|---:|---:|
+| `load_matches`, ATP ab 2015 | 1.803 MB | 901 MB |
+| `load_matches`, WTA ab 2015 | 1.808 MB | 895 MB |
+| `history.load_long`, ATP ab 2005 (Standardmodell) | 2.791 MB | 1.617 MB |
+| `history.load_long`, WTA ab 2005 (Standardmodell) | 2.767 MB | 1.474 MB |
+
+Jeder Block rät seine Spaltentypen selbst. `match_num` ist deshalb je nach Block int oder float, und `match_id` ist ein
+Hash über diese Texte. `_read_rows` stellt am Ende den Typ her, den die ganze Datei ergäbe, und liest am Stück, wenn sich
+der Typ nicht eindeutig bestimmen lässt. Frames, Typen, Reihenfolge und `match_id` sind mit dem Stand davor identisch.
+Ungenutzte Spalten auszulassen lohnt sich nicht: Das Modell braucht 53 der 56
+Spalten, die übrigen drei machen 8 von 200 MB im ATP-Frame aus.
 
 ```bash
 python -m src.evaluation.memprofile --tour atp --start 2025 --end 2026 --refit year          # Schritte
