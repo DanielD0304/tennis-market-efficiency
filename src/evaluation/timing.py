@@ -39,6 +39,8 @@ import pandas as pd
 
 from ..sources.build import MatchIndex
 from ..sources.common import yyyymmdd
+from ..sources.market_names import TourIndex
+from ..sources.markets import pro_singles
 from . import metrics
 from .betting import bootstrap_yield
 from .predictors import fit_logistic, logit, sigmoid
@@ -452,6 +454,23 @@ SHOW = ['venue', 'level', 'point', 'model', 'n_markets', 'n_bets', 'n_periods', 
         'yield', 'yield_ci_low', 'yield_ci_high', 'clv', 'clv_sharp', 'll_diff', 'll_ci_low', 'll_ci_high', 'p_holm', 'decision']
 
 
+def eligible_history(hist, venue, predictions):
+    """Gleicher Einzel-Filter wie im Build. Für die Tour zählen nur frühere Namen beider Touren."""
+    mask = [pro_singles(t, a, b) for t, a, b in
+            zip(hist['tourney'], hist['player_a'], hist['player_b'])]
+    hist = hist.loc[mask].copy()
+    tours = set(predictions['tour'].unique())
+    if venue == 'polymarket' and {'atp', 'wta'} <= tours:
+        missing = ~hist['tour'].isin(['atp', 'wta']) & hist['level'].eq('itf') & hist['start_time_utc'].notna()
+        if missing.any():
+            index = TourIndex()
+            for tour, day, a, b in predictions[['tour', 'date', 'player_a', 'player_b']].itertuples(index=False):
+                index.add(tour, yyyymmdd(day), a, b)
+            hist.loc[missing, 'tour'] = [index.resolve(a, b, yyyymmdd(day)) for a, b, day in
+                                         hist.loc[missing, ['player_a', 'player_b', 'start_time_utc']].itertuples(index=False)]
+    return hist[hist['tour'].isin(tours)]
+
+
 def load_linked(venues, predictions, root=None, log=print):
     from ..odds.history import HISTORY_DIR, read_history
     out = {}
@@ -464,7 +483,7 @@ def load_linked(venues, predictions, root=None, log=print):
                    if c not in hist.columns or hist[c].isna().all()]
         if missing:
             log(f"{venue}: Historie ohne Timing-Spalten ({', '.join(missing)}), bitte mit --refresh neu laden")
-        hist = hist[hist['tour'].isin(predictions['tour'].unique())]
+        hist = eligible_history(hist, venue, predictions)
         linked = []
         for tour, g in hist.groupby('tour'):
             linked.append(link_predictions(g, predictions[predictions['tour'] == tour]))

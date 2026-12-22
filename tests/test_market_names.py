@@ -1,0 +1,180 @@
+"""Markt-Identitäten (#41) und unbekannte ITF-Touren (#28), ohne Netz oder Rohdaten."""
+import pandas as pd
+import pytest
+
+from src.evaluation.timing import eligible_history
+from src.sources import build, markets
+from src.sources.market_names import TourIndex, known_day, manual_aliases, resolve_markets
+from tests._rows import match_row
+
+
+def fixture(a, b='Alma Reed', day='20260615', source='kalshi', event='M15 Delta'):
+    return match_row(source, a, b, day, event, event, level='itf', round='', score='')
+
+
+def archive(a, day='20260415'):
+    return fixture(a, 'Rene Birk', day, 'sackmann')
+
+
+def resolve(ref, rows):
+    reg = build.NameRegistry()
+    for r in ref:
+        reg.add_full(r['winner_name'], reference=True)
+    return resolve_markets(ref, rows, reg)
+
+
+def test_old_weak_mapping_audited_but_not_applied():
+    rows, stats = build.build([archive('Eduardo Nava')], [], [], market_rows=[fixture('Emilio Nava')])
+    assert [r['winner_name'] for r in rows] == ['Eduardo Nava', 'Emilio Nava']
+    assert ['atp', 'Emilio Nava', 'Eduardo Nava', 'Emilio Nava', 1] in stats['market_names']
+
+
+def test_later_market_duplicate_cannot_merge_archive_histories():
+    def run(markets):
+        sack = [archive('Lina Hazel Baxter', '20240506'), archive('Lina Baxter', '20260601')]
+        return build.build(sack, [], [], market_rows=markets)[0]
+
+    before = run([])
+    after = run([fixture('Lina Hazel Baxter', 'Rene Birk', '20260603')])
+    assert before[0] == after[0]
+    assert [r['winner_name'] for r in after] == ['Lina Hazel Baxter', 'Lina Baxter']
+
+
+@pytest.mark.parametrize('old,new', [('Arthur Fils', 'Arthur Fery'), ('Jia Jing Lu', 'Jing Jing Lu'),
+                                     ('Menelaos Efstathiou', 'Melios Efstathiou'), ('Xin Yu Wang', 'Xiyu Wang'),
+                                     ('Martin Miller Jr', 'Mario Miles Jr'), ('Alex Reed', 'Alexander Reed')])
+def test_no_guess_by_initial_or_similarity(old, new):
+    r = fixture(new)
+    resolve([archive(old)], [r])
+    assert r['winner_name'] == new
+
+
+def test_unique_active_rotation_does_not_depend_on_future_or_input_order():
+    for ref, extra in [([], []), ([archive('Xinyu Wang', '20260701')], [fixture('Xinyu Wang', day='20260710')])]:
+        r = fixture('Wang Xinyu')
+        resolve([archive('Xin Yu Wang')] + ref, extra + [r])
+        assert r['winner_name'] == 'Xin Yu Wang'
+
+
+def test_archive_spelling_wins_even_if_a_market_variant_was_seen_first():
+    rows = [fixture('Lina de Vega', day='20250203'), fixture('Lina de Vega')]
+    resolve([archive('Lina De Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina De Vega']
+
+
+def test_middle_name_only_if_unique_and_no_other_archive_entry():
+    r = fixture('Lina Baxter')
+    resolve([archive('Lina Jane Baxter')], [r])
+    assert r['winner_name'] == 'Lina Jane Baxter'
+    for other in ['Lina Paige Baxter', 'Lina Baxter']:
+        r = fixture('Lina Baxter')
+        resolve([archive('Lina Jane Baxter'), archive(other)], [r])
+        assert r['winner_name'] == 'Lina Baxter'
+
+
+def test_same_opponent_is_insufficient_with_different_initial_or_event():
+    for other in [fixture('Nina Baxter', source='polymarket'),
+                  fixture('Lina Meister', source='polymarket'),
+                  fixture('Liana Baxter', source='polymarket', event='M15 Alpha')]:
+        r = other.copy()
+        resolve([archive('Lina Baxter')], [fixture('Lina Baxter'), r])
+        assert r == other
+
+
+def test_two_market_labels_alone_do_not_imply_a_conflict():
+    rows = [fixture('Lina De Vega'), fixture('Lina De Vega', source='polymarket', event='ITF Delta')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina de Vega']
+
+
+def test_observed_conflict_blocks_later_links_without_rewriting_the_past():
+    rows = [fixture('Lina De Vega', day='20260612'),
+            fixture('Lina De Vega'), fixture('Lina de Vega', 'Andrea Mills', event='M15 Alpha'),
+            fixture('Lina De Vega', day='20260617')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina De Vega', 'Lina de Vega', 'Lina De Vega']
+
+
+def test_different_provider_labels_alone_cannot_permanently_block_a_name():
+    rows = [fixture('Lina De Vega'),
+            fixture('Lina de Vega', 'Alma Jane Reed', source='polymarket', event='ITF Delta'),
+            fixture('Lina De Vega', day='20260617')]
+    resolve([archive('Lina de Vega')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina De Vega', 'Lina de Vega', 'Lina de Vega']
+
+
+def test_inactive_ambiguous_clash_and_self_match_stay_separate():
+    for ref, extra, opponent in [
+        ([archive('Xin Yu Wang', '20250201')], [], 'Ada Blue'),
+        ([archive('Xin Yu Wang'), archive('Xinyu Wang')], [], 'Ada Blue'),
+        ([archive('Xin Yu Wang')], [fixture('Xin Yu Wang', event='M15 Kappa')], 'Ada Blue'),
+        ([archive('Xin Yu Wang')], [], 'Xin Yu Wang'),
+    ]:
+        r = fixture('Wang Xinyu', opponent)
+        resolve(ref, [r] + extra)
+        assert r['winner_name'] == 'Wang Xinyu'
+
+
+def test_second_source_corroborates_variant_only_forward_and_not_two_archive_players():
+    ref = [archive('Lina Baxter')]
+    r = fixture('Liana Baxter', source='polymarket')
+    earlier = fixture('Liana Baxter', day='20260601')
+    resolve(ref, [r, fixture('Lina Baxter'), earlier])
+    assert earlier['winner_name'] == 'Liana Baxter'  # spätere Belege niemals rückdatieren
+    r = fixture('Liana Baxter', source='polymarket')
+    resolve(ref, [r, fixture('Lina Baxter')])
+    assert r['winner_name'] == 'Lina Baxter'
+    r = fixture('Liana Baxter', source='polymarket')
+    resolve(ref + [archive('Liana Baxter')], [r, fixture('Lina Baxter')])
+    assert r['winner_name'] == 'Liana Baxter'
+
+
+def test_manual_aliases_scoped_to_tour():
+    assert manual_aliases()['wta', 'Sanders S.'] == 'Storm Hunter'
+    assert ('atp', 'Sanders S.') not in manual_aliases()
+
+
+def test_itf_requires_two_known_players_on_one_tour_strictly_before_market():
+    index = TourIndex()
+    index.add('atp', '20260510', 'Lino Mori', 'Sven Adler')
+    index.add('wta', '20260601', 'Lino Mori', 'Cara Reed')
+    assert index.resolve('Mori Lino', 'Sven Adler', '20260510') is None
+    assert index.resolve('Mori Lino', 'Sven Adler', '20260511') == 'atp'
+    assert index.resolve('Mori Lino', 'Sven Adler', '20260602') is None
+    assert index.resolve('Lino Mori', 'Unknown Name', '20260511') is None
+    assert index.resolve('Cara Reed', 'Sven Adler', '20260602') is None
+    assert known_day(archive('Lino Mori', '20260510')) == '20260526'
+
+
+def history():
+    return pd.DataFrame([dict(tour=None, level='itf', tourney='ITF Delta', event_id='1',
+                              player_a='Lino Mori', player_b='Sven Adler', winner='a',
+                              start_time_utc='2026-06-03')])
+
+
+def test_pm_only_itf_without_tour_and_both_tours_in_timing():
+    h = history()
+    index = TourIndex()
+    index.add('atp', '20260501', 'Lino Mori', 'Sven Adler')
+    assert markets.market_rows(h, 'polymarket', index)[0]['tour'] == 'atp'
+    assert not markets.market_rows(h, 'kalshi', index)
+    assert not markets.market_rows(h.assign(level='main'), 'polymarket', index)
+    assert not markets.market_rows(h.assign(winner=None), 'polymarket', index)
+    assert not markets.market_rows(h.assign(start_time_utc=pd.NaT), 'polymarket', index)
+    assert markets.market_rows(h.assign(tour='wta'), 'polymarket', index)[0]['tour'] == 'wta'
+    preds = pd.DataFrame([['atp', '20260501', 'Lino Mori', 'Sven Adler'],
+                          ['wta', '20260701', 'Lino Mori', 'Cara Reed']],
+                         columns=['tour', 'date', 'player_a', 'player_b'])
+    assert eligible_history(h, 'polymarket', preds).tour.tolist() == ['atp']
+    assert eligible_history(h, 'polymarket', preds.iloc[:1]).empty
+    assert h.tour.isna().all()
+
+
+@pytest.mark.parametrize('venue', ['kalshi', 'polymarket'])
+def test_pro_singles_filter(venue):
+    h = history().assign(tour='atp')
+    for title in ('Delta Juniors', 'Wimbledon Boys', 'U18 Final', 'X Doubles', 'Exhibition', 'Six Kings Slam'):
+        assert not markets.market_rows(h.assign(tourney=title), venue)
+    for name in ('A / B', 'A & B', None, float('nan')):
+        assert not markets.market_rows(h.assign(player_b=name), venue)
+    assert markets.market_rows(h.assign(tourney='Next Gen ATP Finals'), venue)

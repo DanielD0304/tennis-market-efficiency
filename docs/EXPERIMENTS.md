@@ -425,6 +425,59 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Markt-Namen und ITF-Touren (#41, #28)
+
+Datenprüfung vom 21.12.2026. Getrennte Worktrees auf Basis von `cf2e4ed` und `129f2c1`.
+Je ein Offline-Lauf von `src.update_data.update(full=True)` mit deaktivierten Downloads,
+beiden Touren, allen Leveln und identischem Cache ab 2015 wie bei #46, hier mit beiden
+Markt-Parquets bis 27.11.2026. `python -m src.sources.identity_audit --matches <csv> --cutoff 20260601 --output <freier-pfad>`
+auf beiden Ständen. Die letzte Ergänzung zur Konfliktsperre wurde gegen den vollständigen
+Marktimport des Neuaufbaus geprüft. Für 68.563 ATP- und 49.788 WTA-Zeilen blieben alle Felder
+und das Zuordnungsprotokoll identisch. Die CSV erfasst den gesamten Zeitraum ab Juni. Für den Jahresvergleich
+zählt der erste Auftritt vom 01.06. bis 15.11. einschließlich, mit Spieltag bzw. ersatzweise
+Turnierstart. Die Spielanzahlen enden je Jahr am 15.11. Als „um den 10. Juni“ zählt hier
+der letzte Einsatz vom 01.–20.06. bei mindestens 50 bisherigen Spielen. Das ursprüngliche
+Fenster für die Enden ist im Issue nicht genau angegeben.
+
+| Tour, Stand | Neu 2024 | 2025 | 2026 | Davon ≥5 Spiele 2026 | Enden 2024 / 2025 / 2026 |
+|---|---:|---:|---:|---:|---|
+| ATP vorher | 401 | 408 | 2.013 | 412 | 18 / 23 / 19 |
+| ATP nachher | 403 | 408 | 2.295 | 504 | 18 / 23 / 21 |
+| WTA vorher | 678 | 247 | 861 | 145 | 25 / 30 / 33 |
+| WTA nachher | 679 | 247 | 1.083 | 203 | 25 / 30 / 37 |
+
+Vorher 678.352, nachher 678.215 Partien. Im Ausgangsbestand finden sich für 67 der neuen
+ATP- und 57 der neuen WTA-Namen überhaupt ältere Kandidaten. Das sind mögliche Treffer.
+8 bzw. 1 Name kommen im Fenster ausschließlich in ausgeschlossenen Partien vor.
+Bei 300 ATP- und 183 WTA-Schreibweisen lieferte die alte Vollnamen-Suche über den
+Namensschlüssel eine andere, weder normalisierungsgleiche noch rotierte Schreibweise.
+Davon bestehen 204 bzw. 107 nicht einmal `_same_player`. Darunter können Spitznamen sein.
+Der Filter entfernt 376 Junioren-, 15 Doppel- und 8 Show-Märkte mit Sieger und bekannter Tour.
+
+**Ziel aus #41 verfehlt.** Die strengere Regel verhindert falsche Verknüpfungen, trennt auch
+echte Varianten und lässt mehr Namen offen. Nach dem Umbau haben 231 neue ATP- und 202 neue
+WTA-Namen einen älteren Kandidaten, davon 96 bzw. 94 sogar mit denselben sortierten Namensteilen.
+Eine bestätigte Identität folgt daraus allein nicht. Es gibt keinen Beleg für weniger fehlende Prognosen
+im eingefrorenen Paper-Log. Ein Teil des Sprungs könnte an zusätzlichen Qualifikationsrunden
+liegen. ATP ITF im selben Zeitraum vor der Korrektur 10.138 Matches 2025 und 19.240 im Jahr
+2026, davon 18.847 ohne Rundenangabe. Von 1.954 neuen Namen mit ITF-Auftritt 2026 erscheinen
+1.700 erstmals im ITF sonntags oder montags. Den tatsächlichen Rundenmix prüft #160.
+
+**Kontrolle der zeitlichen Trennung.** Vergleich aller 65 CSV-Felder in Reihenfolge
+(`csv.reader`, Turnierbeginn vor 2025) mit dem Aufbau von #46 ohne spätere Märkte.
+Bei `cf2e4ed` weichen 1.448 Felder in 882 Zeilen ab, darunter 502 Namens- und
+521 Geburtsdatumsfelder. Nach der Korrektur sind alle 548.139 Zeilen von 2015–2024
+identisch mit dem marktfreien Kontrollbestand. Ein Dev-Vergleich gegen den alten Aufbau
+mit rückwirkenden Markt-Aliasen würde Informationen aus 2025–2026 in die Basis übernehmen.
+Daher kein Fit gegen diese Basis, kein Holdout-Test und keine Aussage über den Log Loss.
+
+**Zuordnung in #28.** Auf gespeicherten Prognosen vom 27.10.2026 über
+`timing.eligible_history` und `timing.link_predictions` je Tour 9.694 von 10.410 zuvor tourlosen
+Polymarket-ITF-Märkten einer Tour zugeordnet und 9.511 mit einem Match verknüpft.
+Im Ergebnisimport zusätzlich 9.428 Märkte mit Sieger vor dem Duplikatabgleich.
+[Monatsfenster und Kontrolle mit ausgeblendeter Tour](https://github.com/DanielD0304/tennis-market-efficiency/issues/28#issuecomment-7915306598).
+Keine Ertragsauswertung und keine Änderung der M4-Entscheidung.
+
 ### Zusätzliche Quellenspalten (#46)
 
 Am 21.12.2026 je ein Neuaufbau mit `python -m src.update_data --full` ab 2015 in getrennten Worktrees

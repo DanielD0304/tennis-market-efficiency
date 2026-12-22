@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from .sources import build as build_mod
 from .sources import espn, markets, sackmann, tml, tuk
 from .sources.common import DATA_DIR, LEVELS, MATCHES_PATH, TOURS, write_matches
+from .sources.market_names import TourIndex, known_day
 
 # Erstes Jahr von data/matches.csv. Eine längere Historie (--first-year vor FIRST_YEAR, #53) geht in eigene Dateien
 # (history_paths): build() kanonisiert Namen über alle geladenen Zeilen (NameRegistry, Alias-Gruppen, Stimmen für
@@ -115,7 +116,14 @@ def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEV
         log(f"  {len(loaded)} Tage geladen, {len(rows)} Matches")
 
     log("[Märkte] Polymarket/Kalshi als Ergebnisquelle ...")
-    market_rows = [r for r in markets.load(levels, log=log) if r['tour'] in tours]
+    tour_index = None
+    if set(tours) == {'atp', 'wta'} and 'itf' in levels and os.path.isfile(
+            os.path.join(markets.HISTORY_DIR, 'polymarket.parquet')):
+        tour_index = TourIndex()
+        for rows in (sack_rows, tml_rows, espn_rows):
+            for r in rows:
+                tour_index.add(r['tour'], known_day(r), r['winner_name'], r['loser_name'])
+    market_rows = [r for r in markets.load(levels, log=log, tour_index=tour_index) if r['tour'] in tours]
     rows, stats = build_mod.build(sack_rows, tuk_rows, espn_rows, players, market_rows, tml_rows)
     rows = [r for r in rows if (r.get('level') or 'main') in levels]  # Level aus dem Turniernamen (ESPN, Märkte)
     write_matches(rows, path=matches_path)
@@ -148,7 +156,7 @@ def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEV
     # im Datensatz und verfälschen Elo und Features ihrer Gegner (Issue #40)
     for tour, name, n in stats.get('unresolved_names', []):
         log(f"WARNUNG: Kurzform ohne Zuordnung, steht als eigener Spieler im Datensatz: {name} ({tour}, {n} Matches). "
-            f"Bitte in sources/build.MANUAL_ALIASES eintragen.")
+            f"Bitte in src/sources/aliases.csv eintragen.")
     if stats.get('tuk_unmatched_names'):
         log(f"tennis-data-Zeilen vor dem Sackmann-Ende ohne Gegenstück (Quoten fehlen dort): {stats.get('tuk_unmatched', 0)}, "
             "am häufigsten " + ", ".join(f"{name} ({tour}, {n})" for tour, name, n in stats['tuk_unmatched_names'][:8]))

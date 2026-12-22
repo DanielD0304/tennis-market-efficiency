@@ -452,7 +452,8 @@ Sackmann-Ende gibt es für ein Match oft keine zweite Quelle, an der sich eine S
 - Führt eine Quelle einen Spieler unter anderem Vornamen (`Osorio M.` für Camila Osorio, `Catherine McNally` für
   `Caty Mcnally`), belegt dasselbe Match den Zusammenhang: gleiches Zeitfenster, gleiches Ergebnis über mindestens
   zwei Sätze, der Gegner stimmt, der Nachname auch (`MatchIndex.find_by_score`, Zähler `score_matches`).
-- Was sich so nicht klären lässt, kommt in `build.MANUAL_ALIASES`.
+- Für belegte Sonderfälle wie Namenswechsel gibt es `src/sources/aliases.csv`. Jede Zeile enthält
+  Schreibweise, Zielname, Tour und Begründung.
 - Kurzformen ohne Zuordnung werden nicht still zu Spielern: `update_data` gibt eine Warnung aus und schreibt sie als
   `unresolved_names` nach `data/update_state.json`. `tuk_unmatched` zählt die tennis-data-Zeilen vor dem Sackmann-Ende
   ohne Gegenstück (ihre Quoten fehlen im Datensatz), `tuk_unmatched_names` nennt die häufigsten Namen.
@@ -460,6 +461,34 @@ Sackmann-Ende gibt es für ein Match oft keine zweite Quelle, an der sich eine S
 Bis November 2026 (Issue #40) galten Kürzel mit mehr als zwei Buchstaben als volle Namen. `Wang Xin.` fand deshalb nie
 zu ihrem Match: Vor dem Sackmann-Ende fehlten die Quoten, danach stand jedes Match doppelt im Datensatz, einmal mit
 einer Spielerin ohne Historie, und genau diese Zeile trug die Quote.
+
+**Markt-Namen (#41).** `python -m src.sources.identity_audit` legt `data/identity_audit.csv` an.
+Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `--cutoff YYYYMMDD`
+ändern Eingabedatei und Stichtag (Standard 01.06.2026). Eine Zeile je neuem Namen und möglichem
+älteren Spieler derselben Tour, auch eine Zeile ohne Treffer. Kleine Schreibunterschiede,
+`_same_player` und umgestellte Namensteile dienen der Suche. Überlappungen, Geburtsdaten und
+spätere Einsätze sind Prüfhilfen. Das Modell liest diese Datei nie.
+
+Beim Import verwirft `markets.pro_singles` erkennbare Doppel-, Junioren- und Show-Partien.
+`market_names.resolve_markets` verarbeitet den übrigen Spielplan tageweise. Für eine Zuordnung
+muss genau ein passender Kandidat in den zwölf Monaten davor aktiv gewesen sein. Volle Namen
+mit denselben Bestandteilen haben Vorrang. Beim Archiv kommen auch ein ausgelassener Zweitname
+oder eine durch eine zweite Quelle bestätigte Schreibweise infrage. Für diesen zweiten Fall müssen Tag,
+Turniername, Gegner, die ersten beiden Buchstaben des Vornamens und der letzte Namensteil
+(mindestens vier Zeichen) übereinstimmen. Getrennte Meldungen an unterschiedlichen Turnieren am
+selben Tag sperren die Zuordnung. Meldet eine Quelle beide mit verschiedenen Gegnern oder
+spielen sie gegeneinander, gilt das auch für spätere Termine.
+Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
+bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
+`market_names` in `update_state.json` protokolliert je Abweichung Tour, Eingabe, bisherige
+Registry-Zuordnung, Ziel vor dem Duplikatabgleich und Zahl der Namensvorkommen.
+
+Bei Polymarket-ITF ohne Tour (#28) müssen beide vollen Namen anhand früherer Einsätze
+eindeutig zur selben Tour gehören. Beide Touren müssen geladen sein. Der Build nutzt dafür
+Sackmann, TML und ESPN, bei bloßem Turnierstart erst nach dem 16-Tage-Fenster.
+Der historische Prognoseabgleich in `timing.eligible_history` nutzt die vorliegenden früheren
+Prognosezeilen. Die Abdeckung beider Verfahren kann daher abweichen. Weder ein registrierter
+Name noch eine verknüpfte Prognose garantiert eine richtige Identität.
 
 Matches aus tennis-data und ESPN haben keine Aufschlag-Stats. Die ATP-Seite selbst blockt automatisierte Abrufe (Cloudflare) und
 wird deshalb nicht genutzt.

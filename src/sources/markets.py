@@ -14,6 +14,7 @@ Duplikate (dasselbe Match bei beiden Venues oder schon aus Sackmann/ESPN bekannt
 build.MatchIndex, dieses Modul liefert nur die Rohzeilen.
 """
 import os
+import re
 
 from .common import DATA_DIR, yyyymmdd
 
@@ -21,24 +22,43 @@ HISTORY_DIR = os.path.join(DATA_DIR, "odds", "history")
 VENUES = ('kalshi', 'polymarket')  # Reihenfolge = Priorität bei Duplikaten
 # Sackmann-Code für tourney_level je Level (Haupttour: aus dem Turniernamen, siehe build.py)
 LEVEL_CODES = {'challenger': 'C', 'itf': 'ITF'}
+JUNIOR = re.compile(r'\b(?:juniors?|boys|girls|u[- ]?1[2468])\b', re.I)
+DOUBLES = re.compile(r'\b(?:doubles?|mixed)\b', re.I)
+SHOW = re.compile(r'\b(?:exhibitions?|show(?:match)?s?|six kings slam|laver cup|ultimate tennis showdown|uts)\b', re.I)
+TEAM = re.compile(r'[/&+]')
 
 
-def market_rows(df, venue):
+def pro_singles(tourney, a, b):
+    """Keine Rundentitel wie 'Next Gen' oder 'Qualifying' pauschal aussortieren."""
+    return (not any(pattern.search(str(tourney)) for pattern in (JUNIOR, DOUBLES, SHOW)) and
+            all(isinstance(n, str) and n.strip() and not TEAM.search(n) for n in (a, b)))
+
+
+def market_rows(df, venue, tour_index=None):
     """DataFrame der Historie einer Venue -> Liste von Match-Dicts (nur Märkte mit Sieger und Tour)."""
     rows = []
-    for r in df.to_dict('records'):
-        if r.get('winner') not in ('a', 'b') or r.get('tour') not in ('atp', 'wta') or not r.get('start_time_utc'):
+    if df.empty:
+        return rows
+    for r in df.dropna(subset=['start_time_utc', 'winner']).to_dict('records'):
+        if r.get('winner') not in ('a', 'b') or not r.get('start_time_utc'):
             continue
-        a, b = str(r['player_a']).strip(), str(r['player_b']).strip()
-        if not a or not b or a == b:
+        if not pro_singles(r.get('tourney'), r.get('player_a'), r.get('player_b')):
+            continue
+        a, b = r['player_a'].strip(), r['player_b'].strip()
+        if a == b:
             continue
         winner, loser = (a, b) if r['winner'] == 'a' else (b, a)
         day = yyyymmdd(r['start_time_utc'])
         level = r.get('level')
+        tour = r.get('tour')
+        if tour not in ('atp', 'wta') and venue == 'polymarket' and level == 'itf' and tour_index:
+            tour = tour_index.resolve(a, b, day)
+        if tour not in ('atp', 'wta'):
+            continue
         if not isinstance(level, str) or not level:
             level = None  # auch NaN aus dem Parquet: build.py bestimmt das Level über den Turniernamen
         rows.append({
-            'tour': r['tour'], 'level': level, 'tourney_id': f"{venue}-{r.get('tourney') or day}",
+            'tour': tour, 'level': level, 'tourney_id': f"{venue}-{r.get('tourney') or day}",
             'tourney_name': r.get('tourney') or '', 'tourney_level': LEVEL_CODES.get(level, ''),
             'tourney_date': day, 'match_date': day, 'round': '', 'best_of': 3,
             'winner_name': winner, 'loser_name': loser, 'score': '', 'status': 'completed',
@@ -47,7 +67,7 @@ def market_rows(df, venue):
     return rows
 
 
-def load(levels=('main', 'challenger', 'itf'), root=HISTORY_DIR, venues=VENUES, log=print):
+def load(levels=('main', 'challenger', 'itf'), root=HISTORY_DIR, venues=VENUES, log=print, tour_index=None):
     """Alle Markt-Matches der Level aus den Historie-Dateien. Ohne pandas oder Dateien: leere Liste."""
     try:
         import pandas as pd
@@ -58,7 +78,8 @@ def load(levels=('main', 'challenger', 'itf'), root=HISTORY_DIR, venues=VENUES, 
         path = os.path.join(root, f"{venue}.parquet")
         if not os.path.exists(path):
             continue
-        rows = [r for r in market_rows(pd.read_parquet(path), venue) if r['level'] is None or r['level'] in levels]
+        rows = [r for r in market_rows(pd.read_parquet(path), venue, tour_index)
+                if r['level'] is None or r['level'] in levels]
         log(f"  {venue}: {len(rows)} abgerechnete Matches mit Sieger als Ergebnisquelle")
         out += rows
     return out
