@@ -21,13 +21,13 @@ Preis (Pinnacle, sonst Betfair Exchange), im Walk-forward.
 | Kennzahl | Stand | nach M1 | nach M2 |
 |---|---|---|---|
 | Gap ATP-Haupttour (2024–2026) | [`BASELINE.md`](BASELINE.md#atp-haupttour-mit-scharfem-preis) | höchstens 0,008 | höchstens 0,006 |
-| Gap WTA-Haupttour (2024–2026) | [`BASELINE.md`](BASELINE.md#wta) | höchstens 0,009 | höchstens 0,007 |
+| Gap WTA-Haupttour (2024–2026) | [`BASELINE.md`](BASELINE.md#wta-haupttour-mit-scharfem-preis) | höchstens 0,009 | höchstens 0,007 |
 | Log Loss ATP, alle Level (2024–2026) | [`BASELINE.md`](BASELINE.md#atp-alle-level) | | höchstens 0,568 |
 | Forward-Ledger | zurückgestellt (Entscheidung vom 27.11.2026) | | erst nach einem GO im Backtest |
 
 Die Zielwerte sind Hypothesen. Den Markt zu erreichen ist unwahrscheinlich. Der Stand steht nur in `BASELINE.md`
-(ATP je Jahr 2020–2026, WTA bisher nur 2025–2026). Die Werte, auf denen die Ziele am 15.11.2026 aufsetzten, stehen
-dort unter „Diagnose vom 15.11.2026“.
+(beide Touren je Jahr 2020–2026, der Zeitraum 2024–2026 für beide im WTA-Abschnitt). Die Werte, auf denen die Ziele am
+15.11.2026 aufsetzten, stehen dort unter „Diagnose vom 15.11.2026“.
 
 ## Was die Analyse vom 15.11.2026 ergeben hat
 
