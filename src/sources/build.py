@@ -12,7 +12,8 @@ ATP und WTA werden getrennt zusammengeführt: Matches und Namen werden nie über
 verknüpft (gleicher Nachname bei Herren und Damen ist nicht derselbe Spieler).
 
 Gleiche Matches werden über ein Zeitfenster (Sackmann kennt nur das Turnier-Startdatum, die
-anderen das echte Matchdatum) und gemeinsame Namensbestandteile beider Spieler erkannt. Aus jedem
+anderen das echte Matchdatum) und gemeinsame Namensbestandteile beider Spieler erkannt. Trifft dieselbe
+Paarung im Fenster mehrfach aufeinander, entscheiden Ergebnis, Runde und Turnier (_match_rank). Aus jedem
 erkannten Duplikat lernen wir, dass zwei Schreibweisen derselbe Spieler sind ('Wu Yibing' =
 'Yibing Wu', 'Mpetshi G.' = 'Giovanni Mpetshi Perricard'), und vereinheitlichen am Ende alle Namen.
 """
@@ -247,39 +248,111 @@ def _set_games(score):
     return tuple((int(w), int(l)) for w, l in re.findall(r"(\d+)-(\d+)", text))
 
 
+MARKET_SOURCES = ('kalshi', 'polymarket')
+# Der Start desselben Turniers liegt je nach Quelle meist höchstens 3 Tage auseinander, bei ESPN mit der Qualifikation
+# bis zu 7. Das nächste Turnier beginnt nach etwa einer Woche, deshalb zählt der größere Abstand nur mit gemeinsamem
+# Namenswort.
+EVENT_DAYS, NAMED_EVENT_DAYS = 4, 7
+# Üblicher Spieltag einer Runde, gezählt ab dem Turnierstart (Turnier über eine Woche)
+ROUND_DAY = {'Q1': -1, 'Q2': -1, 'Q3': 0, 'Q4': 0, 'R128': 1, 'R64': 1, 'R32': 1, 'R16': 3, 'QF': 4, 'SF': 5, 'F': 6}
+
+
+def _known_day(row):
+    """Echter Spieltag oder None, wenn die Zeile nur den Turnierstart kennt."""
+    day = row.get('match_date')
+    return None if not day or (row['source'] in STAT_SOURCES and day == row['tourney_date']) else _date(day)
+
+
+def _shared_word(row, other):
+    """Gemeinsames Wort in Turniername oder Ort?"""
+    a, b = (_level_words(r.get('tourney_name') or '', r.get('location') or '') for r in (row, other))
+    return bool(a & b)
+
+
+def _same_result(row, other, same_order):
+    """Gleiche Games je Satz aus Sicht beider Spieler? None: unbekannt (Märkte kennen nur den Sieger)."""
+    if not row.get('score') or not other.get('score'):
+        return None if same_order else False
+    a, b = (tuple(s for s in _set_games(r['score']) if s != (0, 0)) for r in (row, other))  # '6-3 0-0 RET' = '6-3 RET'
+    return a == (b if same_order else tuple((y, x) for x, y in b)) and (same_order or bool(a))
+
+
+def _match_rank(row, other, same_order):
+    """
+    Wie gut passt ein Match derselben Paarung aus dem Zeitfenster (#83)? Kleiner ist besser, None: Es ist ein anderes
+    Match. Dieselbe Paarung spielt oft binnen zwei Wochen noch einmal, das Zeitfenster einer Zeile mit bloßem
+    Turnierstart reicht dann über beide Matches.
+    Drei Belege zählen: Ergebnis, Runde und Turnier. Einer darf abweichen (Tippfehler im Spielstand, andere Zählung der
+    Runden, 'French Open' und 'Roland Garros'), zwei nicht. Märkte kennen weder Spielstand noch Runde, dafür den
+    Spieltag: Weicht er mehr als zwei Tage von einem bekannten ab, ist es ein anderes Match. Kennt das andere Match nur
+    den Turnierstart, zählt der Abstand zum üblichen Tag der Runde: Das Finale am Sonntag gehört zur alten Woche, auch
+    wenn das nächste Turnier am selben Ort schon am Montag beginnt.
+    """
+    if row['source'] == other['source'] and row['source'] not in MARKET_SOURCES \
+            and any(row.get(c) != other.get(c) for c in ('tourney_id', 'round')):
+        return None  # innerhalb einer Quelle sind andere Runde oder anderes Turnier ein anderes Match
+    word = _shared_word(row, other)
+    if row['source'] in MARKET_SOURCES:
+        known = _known_day(other)
+        days = (_date(row['match_date'] or row['tourney_date']) - (known or _date(other['tourney_date']))).days
+        if abs(days) > 2 if known else not word and abs(days) > NAMED_EVENT_DAYS:
+            return None
+        event, apart = word, abs(days if known else days - ROUND_DAY.get(other.get('round'), 0))
+    else:
+        apart = abs((_date(row['tourney_date']) - _date(other['tourney_date'])).days)
+        event = apart <= EVENT_DAYS or (word and apart <= NAMED_EVENT_DAYS)
+    same_round = row['round'] == other['round'] if row.get('round') and other.get('round') else None
+    evidence = (_same_result(row, other, same_order), same_round, event)
+    if evidence.count(False) >= 2:
+        return None
+    return evidence.count(False), -evidence.count(True), apart
+
+
 def _weeks(lo, hi):
     return range(lo.toordinal() // 7, hi.toordinal() // 7 + 1)
 
 
 class MatchIndex:
-    """Findet dasselbe Match aus einer anderen Quelle (Zeitfenster + beide Spieler passen)."""
+    """Findet dasselbe Match aus einer anderen Quelle (Zeitfenster + beide Spieler passen, _match_rank)."""
 
     def __init__(self):
         self.buckets = defaultdict(list)  # (Nachname, Woche) -> Matches
+        self.size = 0
 
     def add(self, row):
         lo, hi = _window(row)
+        self.size += 1
         for key in _surnames(row['winner_name']) | _surnames(row['loser_name']):
             for week in _weeks(lo, hi):
-                self.buckets[(key, week)].append((row, lo, hi))
+                self.buckets[(key, week)].append((self.size, row, lo, hi))
+
+    def _in_window(self, row, keys):
+        """Matches mit einem der Nachnamen im Zeitfenster, in der Reihenfolge der Aufnahme (die Schlüssel sind Mengen)."""
+        lo, hi = _window(row)
+        found = {n: other for key in keys for week in _weeks(lo, hi)
+                 for n, other, olo, ohi in self.buckets.get((key, week), ()) if lo <= ohi and olo <= hi}
+        return sorted(found.items())
 
     def find(self, row, accept=None):
-        """-> (anderes Match, gleiche Reihenfolge?) oder (None, None). accept(anderes Match): zusätzliche Bedingung."""
-        lo, hi = _window(row)
+        """
+        -> (anderes Match, gleiche Reihenfolge?) oder (None, None). Bei mehreren Matches derselben Paarung im Fenster
+        das mit den meisten Belegen. accept(anderes Match): zusätzliche Bedingung.
+        """
         w, l = row['winner_name'], row['loser_name']
-        seen = set()
-        candidates = (c for key in _surnames(w) for week in _weeks(lo, hi) for c in self.buckets.get((key, week), []))
-        for other, olo, ohi in candidates:
-            if id(other) in seen or not (lo <= ohi and olo <= hi):
+        best = None
+        for n, other in self._in_window(row, _surnames(w)):
+            if _same_player(w, other['winner_name']) and _same_player(l, other['loser_name']):
+                same_order = True
+            elif _same_player(w, other['loser_name']) and _same_player(l, other['winner_name']):
+                same_order = False
+            else:
                 continue
-            seen.add(id(other))
             if accept is not None and not accept(other):
                 continue
-            if _same_player(w, other['winner_name']) and _same_player(l, other['loser_name']):
-                return other, True
-            if _same_player(w, other['loser_name']) and _same_player(l, other['winner_name']):
-                return other, False
-        return None, None
+            rank = _match_rank(row, other, same_order)
+            if rank is not None and (best is None or (rank, n) < best[0]):
+                best = (rank, n), other, same_order
+        return best[1:] if best else (None, None)
 
     def find_by_score(self, row):
         """
@@ -291,21 +364,17 @@ class MatchIndex:
         sets = _set_games(row.get('score'))
         if len(sets) < 2:
             return None
-        lo, hi = _window(row)
         w, l = row['winner_name'], row['loser_name']
-        seen = set()
-        for key in _surnames(w) | _surnames(l):
-            for week in _weeks(lo, hi):
-                for other, olo, ohi in self.buckets.get((key, week), []):
-                    if id(other) in seen or not (lo <= ohi and olo <= hi):
-                        continue
-                    seen.add(id(other))
-                    if _set_games(other.get('score')) != sets:
-                        continue
-                    ow, ol = other['winner_name'], other['loser_name']
-                    if (_same_player(w, ow) and _same_surname(l, ol)) or (_same_surname(w, ow) and _same_player(l, ol)):
-                        return other
-        return None
+        best = None
+        for n, other in self._in_window(row, _surnames(w) | _surnames(l)):
+            if _set_games(other.get('score')) != sets:
+                continue
+            ow, ol = other['winner_name'], other['loser_name']
+            if (_same_player(w, ow) and _same_surname(l, ol)) or (_same_surname(w, ow) and _same_player(l, ol)):
+                rank = _match_rank(row, other, True)
+                if rank is not None and (best is None or (rank, n) < best[0]):
+                    best = (rank, n), other
+        return best[1] if best else None
 
 
 def _tourney_lookup(rows, field, valid, default):
@@ -559,18 +628,15 @@ def build(sackmann_rows, tuk_rows, espn_rows, players=None, market_rows=(), tml_
     return out, {**stats, **lists}
 
 
-MARKET_SOURCES = ('kalshi', 'polymarket')
-
-
 def _same_event(market, other):
     """
     Gehört eine Markt-Zeile zu diesem Match und nicht zu einer Neuauflage derselben Paarung in der Woche danach? Kennt
     das andere Match seinen Spieltag, entscheidet der Tag, sonst ein gemeinsames Wort in Turniername oder Ort.
     """
-    day = other.get('match_date')
-    if day and not (other['source'] in STAT_SOURCES and day == other['tourney_date']):
-        return abs((_date(day) - _date(market['match_date'])).days) <= 2
-    return bool(_level_words(market['tourney_name']) & _level_words(other['tourney_name'], other.get('location') or ''))
+    known = _known_day(other)
+    if known:
+        return abs((known - _date(market['match_date'])).days) <= 2
+    return _shared_word(market, other)
 
 
 def _drop_market_duplicates(rows, stats):
