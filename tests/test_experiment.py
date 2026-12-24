@@ -123,6 +123,7 @@ def test_decide_accepts_clear_improvement():
     ({'itf': (0.002, 0.001, 0.003)}, '3'),                  # ITF signifikant schlechter
     ({'challenger': (0.002, 0.0005, 0.003)}, '3'),
     ({'main': (-0.0003, -0.0005, -0.0001, '12/16')}, '4'),  # unter der Rauschgrenze
+    ({'main': (-0.00062, -0.0011, -0.0001, '12/16')}, '4'),  # über der alten Grenze 0,0005, unter 0,0007 (#84)
 ])
 def test_decide_rejects(kwargs, rule):
     decision, failed = experiment.decide(_table(**kwargs), 'gbdt:seed=1')
@@ -135,6 +136,8 @@ def test_decide_rule_boundaries_and_prerun():
     decision, _ = experiment.decide(_table(main=(-0.002, -0.003, -0.001, '8/12'), itf=(0.001, -0.0005, 0.002)),
                                     'gbdt:seed=1')
     assert decision.startswith('angenommen')
+    # knapp über der Rauschgrenze reicht (#84)
+    assert experiment.decide(_table(main=(-0.00083, -0.0015, -0.0002, '14/16')), 'gbdt:seed=1')[1] == []
     # ohne Quartals-Refit nur ein Vorlauf
     assert experiment.decide(_table(), 'gbdt:seed=1', refit='year')[0].startswith('Vorlauf: angenommen')
     assert experiment.decide(_table(main=(0.001, 0, 0.002)), 'gbdt:seed=1', refit='year')[0] == 'Vorlauf: verworfen'
