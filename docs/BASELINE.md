@@ -228,7 +228,8 @@ auseinander, wenn nur der Seed anders ist.
 - **Maßgeblich für Punkt 4 der Annahmeregel** ist die Haupttour mit allen Matches, und zwar die Tour mit dem größeren
   Wert ([vor der Messung festgelegt](https://github.com/DanielD0304/tennis-market-efficiency/issues/84#issuecomment-7957178699)).
   Das ist ATP mit 0,00065, also mehr als die Grenze von 0,0005. Auf ATP liegen 22 % der Seed-Paare weiter als 0,0005
-  auseinander, auf WTA 7 %. Aufgerundet auf 0,0001 ergibt das **0,0007** als Vorschlag für die neue Grenze.
+  auseinander, auf WTA 7 %. Aufgerundet auf 0,0001 ergibt das **0,0007**,
+  die Grenze seit dem 24.12.2026 ([`ROADMAP.md`](ROADMAP.md#entscheidungen)).
 - Die Messung ist vermutlich eine vorsichtige Obergrenze. Entschieden wird auf 2021–2024 mit Refit je Quartal, also mit 16 Fits
   statt 2 und rund doppelt so vielen Matches. Das einzige Seed-Paar dort (#37, ATP, Modell ohne Gruppen) lag 0,0001
   auseinander. Ein Paar reicht nicht, um die Grenze danach zu setzen.

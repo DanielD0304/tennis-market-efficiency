@@ -94,7 +94,7 @@ So setzt der Befehl die Annahmeregel um (`experiment.decide`): Punkt 1, 2 und 4 
 (nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die KI in Punkt 1 und 3 aus dem
 Block-Bootstrap, die Quartale in Punkt 2 sind die
 Quartale der Haupttour, „zwei Drittel" heißt mindestens 2/3 (z.B. 8 von 12). Punkt 3 prüft Challenger und ITF der
-gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0005 (aus #36, neu gemessen in #84).
+gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0007 (seit 24.12.2026, #84; vorher 0,0005 aus #36).
 Punkt 5 prüft niemand automatisch: Erfüllt eine Variante 1 bis 4, steht „angenommen, wenn live verfügbar (Punkt 5)"
 im Log.
 
@@ -115,12 +115,13 @@ unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als
 
 **Rauschgrenze** (#84, [`BASELINE.md`](BASELINE.md#rauschgrenze)): Standardmodell mit zehn Seeds, 2025–2026, jährlicher
 Refit, Haupttour mit allen Matches. ATP: σ 0,00027, 95-%-KI [0,00019, 0,00049], 95 % der Seed-Paare liegen
-höchstens 0,00065 auseinander. WTA: σ 0,00018 [0,00013, 0,00033], höchstens 0,00050. Die Grenze von
-0,0005 ist damit für ATP zu niedrig, vorgeschlagen sind 0,0007.
+höchstens 0,00065 auseinander. WTA: σ 0,00018 [0,00013, 0,00033], höchstens 0,00050. Die alte Grenze
+von 0,0005 war damit für ATP zu niedrig. Seit dem 24.12.2026 gelten 0,0007 ([`ROADMAP.md`](ROADMAP.md#entscheidungen)).
+Log-Zeilen bis dahin sind mit 0,0005 entschieden und bleiben so stehen.
 
-Einzeln angenommen und unter oder knapp über dieser Messung, markiert seit #84:
+Mit der alten Grenze einzeln angenommen und unter oder knapp über der neuen, markiert seit #84:
 
-| Variante | Issue | Haupttour | Bei einer Grenze von 0,0007 | Heute |
+| Variante | Issue | Haupttour | Mit der Grenze 0,0007 | Heute |
 |---|---|---:|---|---|
 | ATP `gbdt.speed` | #54 | −0,00062 | **fällt durch** | gilt seit 19.12.2026 nur als Hinweis (gegen `serve` + `elox` gemessen) |
 | ATP `gbdt.matchup` | #54 | −0,00083 | besteht knapp | nur Hinweis, später in der Kombination verworfen (#68) |
