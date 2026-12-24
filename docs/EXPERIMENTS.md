@@ -94,7 +94,7 @@ So setzt der Befehl die Annahmeregel um (`experiment.decide`): Punkt 1, 2 und 4 
 (nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die KI in Punkt 1 und 3 aus dem
 Block-Bootstrap, die Quartale in Punkt 2 sind die
 Quartale der Haupttour, „zwei Drittel" heißt mindestens 2/3 (z.B. 8 von 12). Punkt 3 prüft Challenger und ITF der
-gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0005 (untere Grenze aus #36).
+gemessenen Tour, Punkt 4 verlangt eine Verbesserung von mindestens `NOISE_LL` = 0,0005 (aus #36, neu gemessen in #84).
 Punkt 5 prüft niemand automatisch: Erfüllt eine Variante 1 bis 4, steht „angenommen, wenn live verfügbar (Punkt 5)"
 im Log.
 
@@ -106,13 +106,28 @@ Eine Variante wird nur übernommen, wenn alle Punkte gelten:
    (Block-Bootstrap über Turnier × Woche, seit #85; die Schwelle selbst ist unverändert).
 2. Die Variante ist in mindestens zwei Dritteln der Quartale besser.
 3. Kein Level wird signifikant schlechter (Challenger, ITF, jeweils beide Touren).
-4. Die Differenz liegt über der Rauschgrenze (Streuung über Seeds, wird mit #36 gemessen und hier eingetragen).
+4. Die Differenz liegt über der Rauschgrenze (Streuung über Seeds, Messung unten und in
+   [`BASELINE.md`](BASELINE.md#rauschgrenze)).
 5. Die Features sind live verfügbar. Ein Feature, das im Betrieb fehlt, zählt nicht.
 
 Gilt 1 bis 4 nur für eine Tour, wird die Variante nur dort übernommen. Mehrere kleine Änderungen, die einzeln
 unter der Rauschgrenze liegen, werden nicht gebündelt durchgewinkt, sondern als Bündel neu gemessen.
 
-**Rauschgrenze** (#36, `docs/BASELINE.md`): gbdt mit drei Seeds, ATP 2025–2026, jährlicher Refit: Standardabweichung 0,00027 auf der Haupttour mit scharfem Preis (Spannweite 0,00054), 0,00008 über alle Level (Spannweite 0,00014); WTA 0,00026 (0,00051) und 0,00015 (0,00027). Eine Verbesserung auf der Haupttour unter etwa 0,0005 bis 0,0008 ist vom Seed nicht zu unterscheiden.
+**Rauschgrenze** (#84, [`BASELINE.md`](BASELINE.md#rauschgrenze)): Standardmodell mit zehn Seeds, 2025–2026, jährlicher
+Refit, Haupttour mit allen Matches. ATP: σ 0,00027, 95-%-KI [0,00019, 0,00049], 95 % der Seed-Paare liegen
+höchstens 0,00065 auseinander. WTA: σ 0,00018 [0,00013, 0,00033], höchstens 0,00050. Die Grenze von
+0,0005 ist damit für ATP zu niedrig, vorgeschlagen sind 0,0007.
+
+Einzeln angenommen und unter oder knapp über dieser Messung, markiert seit #84:
+
+| Variante | Issue | Haupttour | Bei einer Grenze von 0,0007 | Heute |
+|---|---|---:|---|---|
+| ATP `gbdt.speed` | #54 | −0,00062 | **fällt durch** | gilt seit 19.12.2026 nur als Hinweis (gegen `serve` + `elox` gemessen) |
+| ATP `gbdt.matchup` | #54 | −0,00083 | besteht knapp | nur Hinweis, später in der Kombination verworfen (#68) |
+| ATP `gbdt.context` | #51 | −0,00092 | besteht knapp | nur Hinweis, wie `speed` |
+| ATP `marktfehler` | #162 | −0,00094 | besteht knapp | nur Kandidat bis zum einmaligen Test auf dem Holdout; anderes Modell, sein Seed-Rauschen ist nicht gemessen |
+
+Am Standardmodell ändert das nichts: ATP wurde als Kombination mit −0,0032 angenommen, WTA mit −0,0047 (#68).
 
 **Laufzeit eines Experiments**: immer als **CPU-Zeit plus Spitzenspeicher** angeben, nicht als Uhrzeit. Die Uhrzeit
 hängt davon ab, ob der Rechner schläft, auslagert oder ein zweiter Lauf parallel rechnet; der Runner und der Backtest

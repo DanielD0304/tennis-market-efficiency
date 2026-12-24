@@ -59,7 +59,7 @@ DEV = (2021, 2024)
 # Seit #86 ab 01.01.2027 (2025–2026 ist verbraucht). Das Ende legt docs/ROADMAP.md vor dem ersten Blick fest
 HOLDOUT = (2027, 2027)
 WINDOWS = {'dev': DEV, 'holdout': HOLDOUT}
-# Punkt 4 der Annahmeregel: Rauschgrenze aus #36 (Streuung über Seeds auf der Haupttour, docs/BASELINE.md). Eine
+# Punkt 4 der Annahmeregel: Rauschgrenze aus #36 (Streuung über Seeds, neu gemessen in #84, docs/BASELINE.md). Eine
 # Verbesserung der Haupttour um weniger als diesen Betrag ist vom Seed nicht zu unterscheiden.
 NOISE_LL = 0.0005
 # Level, die nach Punkt 3 nicht signifikant schlechter werden dürfen

@@ -189,7 +189,7 @@ Stands gebaut. „alt" ist `main` vor beiden PRs (912c878), „nur PR 72" der St
 | WTA | beide | 4.757 | 0,5854 | 0,6003 | +0,0148 | [+0,0105, +0,0191] |
 
 - **#76 (Leck)** vergrößert den Gap auf denselben Daten um 0,0007 (ATP) bzw. 0,0005 (WTA). Das ist die erwartete
-  Richtung: Das Leck hatte dem Modell geholfen. Bei ATP liegt das knapp über der Spannweite der Seeds (0,00054), bei
+  Richtung: Das Leck hatte dem Modell geholfen. Bei ATP liegt das knapp über der Spannweite der drei Seeds aus #36 (0,00054), bei
   WTA genau darauf (0,00051), dort also nicht vom Zufall zu unterscheiden. Über alle Level ändert sich gbdt kaum (ATP 0,5765 → 0,5767).
 - **#40 (Namen)** bringt 2.164 Matches mehr mit Quote (55.311 → 57.475) und WTA 141 Haupttour-Matches mehr in der
   Stichprobe gegen den Markt. Der Gap steigt um 0,0007 (ATP) bzw. 0,0017 (WTA), weil sich die Stichprobe ändert, nicht
@@ -202,15 +202,41 @@ Ergebnis: Beide Fixes machen die Zahlen ehrlicher, nicht besser. Das Modell war 
 
 ## Rauschgrenze
 
-gbdt mit Seed 0, 1, 2 auf denselben Fenstern (2025–2026, jährlicher Refit, Stand „beide"):
+Gemessen am 22. und 24.12.2026 (#84): Standardmodell `gbdt` je Tour (Stand M2, Vorgeschichte ab 2005) mit den Seeds
+0 bis 9, sonst alles gleich. 2025–2026, jährlicher Refit, Code `2d33a44`, `matches.csv` SHA-256 `ec05a37a3d94`,
+`matches_from2005.csv` `9d56ec5e4829`.
 
-| Tour | Haupttour mit scharfem Preis | alle Level |
-|---|---|---|
-| ATP (4.985 / 74.931 Matches) | Standardabweichung 0,00027, Spannweite 0,00054 | Standardabweichung 0,00008, Spannweite 0,00014 |
-| WTA (4.757 / 54.425 Matches) | Standardabweichung 0,00026, Spannweite 0,00051 | Standardabweichung 0,00015, Spannweite 0,00027 |
+```bash
+python -m src.evaluation.noise --tour atp --seeds 10
+python -m src.evaluation.noise --tour wta --seeds 10
+python -m src.evaluation.noise --tour all --report     # nur die Tabelle
+```
 
-Eine Variante, die auf der Haupttour weniger als etwa 0,0005 bis 0,0008 gewinnt, ist vom Zufall des Seeds nicht zu
-unterscheiden. Über alle Level ist die Grenze rund fünfmal kleiner.
+| Tour | Auswahl | n | Seeds | σ | 95-%-KI für σ | Spannweite | 95 % der Seed-Paare höchstens |
+|---|---|---:|---:|---:|---|---:|---:|
+| ATP | Haupttour | 8.310 | 10 | 0,00027 | [0,00019, 0,00049] | 0,00067 | **0,00065** |
+| ATP | Haupttour scharf | 4.985 | 10 | 0,00035 | [0,00024, 0,00064] | 0,00105 | 0,00089 |
+| ATP | alle Level | 74.885 | 10 | 0,00012 | [0,00008, 0,00021] | 0,00034 | 0,00032 |
+| WTA | Haupttour | 7.961 | 10 | 0,00018 | [0,00013, 0,00033] | 0,00058 | **0,00050** |
+| WTA | Haupttour scharf | 4.757 | 10 | 0,00026 | [0,00018, 0,00048] | 0,00084 | 0,00069 |
+| WTA | alle Level | 54.378 | 10 | 0,00017 | [0,00012, 0,00031] | 0,00052 | 0,00043 |
+
+σ ist die Standardabweichung des Log Loss über die Seeds, das KI rechnet mit Chi-Quadrat (9 Freiheitsgrade). Die letzte
+Spalte ist das 95-%-Quantil der Beträge aller 45 paarweisen Differenzen: So weit liegen zwei Läufe desselben Modells
+auseinander, wenn nur der Seed anders ist.
+
+- **Maßgeblich für Punkt 4 der Annahmeregel** ist die Haupttour mit allen Matches, und zwar die Tour mit dem größeren
+  Wert ([vor der Messung festgelegt](https://github.com/DanielD0304/tennis-market-efficiency/issues/84#issuecomment-7957178699)).
+  Das ist ATP mit 0,00065, also mehr als die Grenze von 0,0005. Auf ATP liegen 22 % der Seed-Paare weiter als 0,0005
+  auseinander, auf WTA 7 %. Aufgerundet auf 0,0001 ergibt das **0,0007** als Vorschlag für die neue Grenze.
+- Die Messung ist vermutlich eine vorsichtige Obergrenze. Entschieden wird auf 2021–2024 mit Refit je Quartal, also mit 16 Fits
+  statt 2 und rund doppelt so vielen Matches. Das einzige Seed-Paar dort (#37, ATP, Modell ohne Gruppen) lag 0,0001
+  auseinander. Ein Paar reicht nicht, um die Grenze danach zu setzen.
+- Vorher (#36) standen hier drei Seeds des Modells ohne Gruppen: Haupttour mit scharfem Preis σ 0,00027 (ATP) und
+  0,00026 (WTA), alle Level 0,00008 und 0,00015. Auf ATP ist σ jetzt höher, die Intervalle überlappen aber deutlich.
+
+Laufzeit: ATP 685 CPU-Minuten, WTA 877 (nach einem Neustart des Rechners fortgesetzt, die Feature-Tabelle wurde zweimal
+gebaut), Spitzenspeicher 4,4 GB. Auf WTA 2016 stimmen Seed 0 und 1 bitgleich mit dem normalen Backtest überein.
 
 ## Block-KI (#85)
 
@@ -256,7 +282,7 @@ gbdt − Markt je Jahr, naiv gegen Turnier × Woche (67 bis 88 Cluster je Jahr, 
 | 2026 | [+0,0007, +0,0133] | [+0,0001, +0,0138] | 1,08 | [+0,0114, +0,0228] | [+0,0114, +0,0226] | 0,99 |
 
 Varianten gegen gbdt (`metrics.compare_to_base`, Grundlage der Annahmeregel): gbdt mit Seed 1 und 2 gegen Seed 0 aus der
-Rauschgrenze oben (`data/bench/out/cmp_neu_*.parquet`, `seed1_*`, `seed2_*`, 2025–2026, jährlicher Refit). Faktor
+Rauschgrenze aus #36 (`data/bench/out/cmp_neu_*.parquet`, `seed1_*`, `seed2_*`, 2025–2026, jährlicher Refit). Faktor
 Turnier × Woche über alle Scopes (alle, main, challenger, itf, main scharf) und beide Seeds: ATP 0,97 bis 1,07, WTA
 0,92 bis 1,03; Spieler-Woche ATP 0,93 bis 1,09, WTA 0,91 bis 1,06. Dieses Fenster war damals der Holdout (bis #86), gemessen wurde
 nur die Breite des Intervalls, nichts am Modell oder an der Regel danach gewählt.
