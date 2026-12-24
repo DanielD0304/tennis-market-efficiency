@@ -489,6 +489,13 @@ Bis November 2026 (Issue #40) galten Kürzel mit mehr als zwei Buchstaben als vo
 zu ihrem Match: Vor dem Sackmann-Ende fehlten die Quoten, danach stand jedes Match doppelt im Datensatz, einmal mit
 einer Spielerin ohne Historie, und genau diese Zeile trug die Quote.
 
+Markt-Zeilen (Kalshi, Polymarket) laufen seit dem 24.12.2026 ein zweites Mal durch den Abgleich, wenn die Namen
+vereinheitlicht sind (`build._drop_market_duplicates`, Zähler `renamed_duplicates`). Vorher standen Matches doppelt im
+Datensatz, wenn zwei Quellen denselben Spieler anders schrieben (`Mimi Xu` und `Mingge Xu`) oder die Schreibweisen
+des Siegers keinen gemeinsamen Nachnamen hatten (`Juan Martin` und `Juan Cruz Martin Manzano`). Damit eine
+Neuauflage derselben Paarung in der Woche danach erhalten bleibt, muss der Spieltag passen oder, wo nur der
+Turnierstart bekannt ist, der Turniername. Der erste Abgleich prüft das noch nicht (#83).
+
 **Markt-Namen (#41).** `python -m src.sources.identity_audit` legt `data/identity_audit.csv` an.
 Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `--cutoff YYYYMMDD`
 ändern Eingabedatei und Stichtag (Standard 01.06.2026). Eine Zeile je neuem Namen und möglichem

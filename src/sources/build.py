@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from ..names import candidate_keys, given_prefix
 from .common import ENTRY_SOURCE_COLUMNS, LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
@@ -263,8 +263,8 @@ class MatchIndex:
             for week in _weeks(lo, hi):
                 self.buckets[(key, week)].append((row, lo, hi))
 
-    def find(self, row):
-        """-> (anderes Match, gleiche Reihenfolge?) oder (None, None)."""
+    def find(self, row, accept=None):
+        """-> (anderes Match, gleiche Reihenfolge?) oder (None, None). accept(anderes Match): zusätzliche Bedingung."""
         lo, hi = _window(row)
         w, l = row['winner_name'], row['loser_name']
         seen = set()
@@ -273,6 +273,8 @@ class MatchIndex:
             if id(other) in seen or not (lo <= ohi and olo <= hi):
                 continue
             seen.add(id(other))
+            if accept is not None and not accept(other):
+                continue
             if _same_player(w, other['winner_name']) and _same_player(l, other['loser_name']):
                 return other, True
             if _same_player(w, other['loser_name']) and _same_player(l, other['winner_name']):
@@ -558,6 +560,49 @@ def build(sackmann_rows, tuk_rows, espn_rows, players=None, market_rows=(), tml_
 
 
 MARKET_SOURCES = ('kalshi', 'polymarket')
+
+
+def _same_event(market, other):
+    """
+    Gehört eine Markt-Zeile zu diesem Match und nicht zu einer Neuauflage derselben Paarung in der Woche danach? Kennt
+    das andere Match seinen Spieltag, entscheidet der Tag, sonst ein gemeinsames Wort in Turniername oder Ort.
+    """
+    day = other.get('match_date')
+    if day and not (other['source'] in STAT_SOURCES and day == other['tourney_date']):
+        return abs((_date(day) - _date(market['match_date'])).days) <= 2
+    return bool(_level_words(market['tourney_name']) & _level_words(other['tourney_name'], other.get('location') or ''))
+
+
+def _drop_market_duplicates(rows, stats):
+    """
+    Zweiter Abgleich der Markt-Zeilen, mit den endgültigen Namen (#40). Der erste läuft, bevor die Schreibweisen
+    vereinheitlicht sind ('Mimi Xu' und 'Mingge Xu' stehen dann als zwei Matches im Datensatz), und er sucht nur über
+    den Nachnamen des Siegers ('Juan Martin' findet 'Juan Cruz Martin Manzano' nicht). Hier zählen beide Nachnamen.
+    Entfernt nur Markt-Zeilen (ohne Spielstand und Quote) und verknüpft keine Namen. rows in der Reihenfolge der
+    Quellen: Die erste Zeile eines Matches bleibt.
+    """
+    first = min((_window(r)[0] for r in rows if r['source'] in MARKET_SOURCES), default=None)
+    if first is None:
+        return rows
+    index, out = MatchIndex(), []
+    for r in rows:
+        if r['source'] in MARKET_SOURCES:
+            same_event = partial(_same_event, r)
+            other = (index.find(r, same_event)[0]
+                     or index.find({**r, 'winner_name': r['loser_name'], 'loser_name': r['winner_name']}, same_event)[0])
+            if other is not None:
+                if other['source'] in STAT_SOURCES:
+                    _copy_details(r, other)
+                stats[r['source']] -= 1
+                for key in ('duplicates', f"{r['source']}_duplicates", 'renamed_duplicates'):
+                    stats[key] += 1
+                continue
+        out.append(r)
+        if _window(r)[1] >= first:
+            index.add(r)
+    return out
+
+
 # Listen aus _build_tour, denen build die Tour voranstellt.
 LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names')
 # Quellen ohne Untergrund, Turnierstufe und Ranking: ergänzt aus den anderen Quellen
@@ -667,6 +712,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         r['winner_name'] = rename.get(r['winner_name'], r['winner_name'])
         r['loser_name'] = rename.get(r['loser_name'], r['loser_name'])
     stats['renamed_players'] = len(rename)
+    out = _drop_market_duplicates(out, stats)
     stats['market_names'] = decisions
     # Kurzformen, die sich keinem Spieler zuordnen ließen, stehen jetzt als eigene Spieler ohne Historie im Datensatz.
     # Das darf nicht still passieren: update_data meldet sie und schreibt sie nach data/update_state.json.

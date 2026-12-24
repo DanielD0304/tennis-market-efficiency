@@ -178,3 +178,44 @@ def test_pro_singles_filter(venue):
     for name in ('A / B', 'A & B', None, float('nan')):
         assert not markets.market_rows(h.assign(player_b=name), venue)
     assert markets.market_rows(h.assign(tourney='Next Gen ATP Finals'), venue)
+
+
+def _market_build(sack, tml, rows):
+    return build.build(sack, [], [], market_rows=rows, tml_rows=tml)
+
+
+def test_market_duplicate_found_after_names_are_unified():
+    """TML lehrt 'Mimi Vex' = 'Mingge Vex'. Die Markt-Zeile unter dem Archivnamen ist danach dasselbe Match (#40)."""
+    score = '6-4 6-3'
+    sack = [match_row('sackmann', 'Mingge Vex', 'Rene Birk', '20260601', 's', 'M15 Alpha', level='itf', round='R32', score=score)]
+    tml = [match_row('tml', 'Mimi Vex', 'Rene Birk', '20260601', 't', 'M15 Alpha', level='itf', round='R32', score=score),
+           match_row('tml', 'Alma Reed', 'Mimi Vex', '20260713', 't', 'Delta', round='R32', score='6-1 6-1')]
+    rows, stats = _market_build(sack, tml, [fixture('Alma Reed', 'Mingge Vex', '20260713', event='ATP Delta'),
+                                            fixture('Alma Reed', 'Mingge Vex', '20260713', 'polymarket', 'Delta Open')])
+    assert [(r['source'], r['winner_name'], r['loser_name']) for r in rows] == [
+        ('sackmann', 'Mingge Vex', 'Rene Birk'), ('tml', 'Alma Reed', 'Mingge Vex')]
+    assert stats['renamed_duplicates'] == 1 and stats['duplicates'] == 2  # Polymarket fiel schon gegen Kalshi weg
+    assert [stats.get(k, 0) for k in ('kalshi', 'polymarket', 'kalshi_duplicates', 'polymarket_duplicates')] == [0, 0, 1, 1]
+
+
+@pytest.mark.parametrize('winner_short', [True, False])
+def test_market_duplicate_without_common_surname(winner_short):
+    """'Juan Marlin' und 'Juan Cruz Marlin Lozano' haben keinen gemeinsamen Nachnamen, der Gegner verbindet sie (#40)."""
+    def pair(name):
+        return (name, 'Alma Reed') if winner_short else ('Alma Reed', name)
+    tml = [match_row('tml', *pair('Juan Cruz Marlin Lozano'), '20260713', 't', 'Delta', round='R32', score='6-1 6-1')]
+    rows, _ = _market_build([archive('Rosa Lind')], tml, [fixture(*pair('Juan Marlin'), '20260714', event='ATP Delta')])
+    assert [r['source'] for r in rows] == ['sackmann', 'tml']
+    assert 'Juan Marlin' not in {n for r in rows for n in (r['winner_name'], r['loser_name'])}
+
+
+def test_rematch_at_next_event_stays():
+    """Kennt das Archiv nur den Turnierstart, trennt der Turniername das Match von der Neuauflage zwei Wochen später."""
+    sack = [match_row('sackmann', 'Maria Fernanda Holm Garcia', 'Alma Reed', '20260601', 's', 'W15 Brasilia', level='itf',
+                      round='R32', score='6-0 6-2')]
+    rows, stats = _market_build(sack, [], [fixture('Maria Holm', day='20260603', event='W15 Brasilia'),
+                                           fixture('Maria Holm', day='20260616', event='W15 Luque'),
+                                           fixture('Maria Holm', day='20260616', source='polymarket', event='ITF Luque')])
+    assert [(r['source'], r['tourney_name'], r['match_date']) for r in rows] == [
+        ('sackmann', 'W15 Brasilia', '20260603'), ('kalshi', 'W15 Luque', '20260616')]
+    assert stats['renamed_duplicates'] == 1
