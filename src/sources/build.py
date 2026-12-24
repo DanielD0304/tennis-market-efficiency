@@ -30,6 +30,7 @@ from ..names import candidate_keys, given_prefix
 from .common import ENTRY_SOURCE_COLUMNS, LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
 from .market_names import (is_full as _is_full, manual_aliases, resolve_markets,
                            rotations as _rotations, tokens as _tokens)
+from .markets import MAX_MOVE
 from .places import tourney_country
 
 VALID_SURFACES = ('Hard', 'Clay', 'Grass', 'Carpet')
@@ -270,7 +271,12 @@ def _shared_word(row, other):
 
 
 def _same_result(row, other, same_order):
-    """Gleiche Games je Satz aus Sicht beider Spieler? None: unbekannt (Märkte kennen nur den Sieger)."""
+    """
+    Gleiche Games je Satz aus Sicht beider Spieler? None: unbekannt. Märkte kennen nur den Sieger, Zeilen ganz ohne
+    Feld 'score' (Vorhersagen, Quoten in src/odds und src/evaluation) nicht einmal den: Ihre Reihenfolge ist beliebig.
+    """
+    if 'score' not in row or 'score' not in other:
+        return None
     if not row.get('score') or not other.get('score'):
         return None if same_order else False
     a, b = (tuple(s for s in _set_games(r['score']) if s != (0, 0)) for r in (row, other))  # '6-3 0-0 RET' = '6-3 RET'
@@ -291,11 +297,11 @@ def _match_rank(row, other, same_order):
     if row['source'] == other['source'] and row['source'] not in MARKET_SOURCES \
             and any(row.get(c) != other.get(c) for c in ('tourney_id', 'round')):
         return None  # innerhalb einer Quelle sind andere Runde oder anderes Turnier ein anderes Match
-    word = _shared_word(row, other)
-    if row['source'] in MARKET_SOURCES:
+    word = _shared_word(row, other) if row.get('tourney_name') else None
+    if row['source'] in MARKET_SOURCES or 'score' not in row:  # kennt den Spieltag, aber keinen Turnierstart
         known = _known_day(other)
         days = (_date(row['match_date'] or row['tourney_date']) - (known or _date(other['tourney_date']))).days
-        if abs(days) > 2 if known else not word and abs(days) > NAMED_EVENT_DAYS:
+        if abs(days) > 2 if known else word is False and abs(days) > NAMED_EVENT_DAYS:
             return None
         event, apart = word, abs(days if known else days - ROUND_DAY.get(other.get('round'), 0))
     else:
@@ -669,8 +675,45 @@ def _drop_market_duplicates(rows, stats):
     return out
 
 
+# Ab diesem Abstand der Siegchance widersprechen beide Märkte einer Quote. 99,5 % von 4.429 Matches liegen unter 0,053,
+# zwischen 0,11 und 0,18 liegt keines (24.12.2026, #83)
+MAX_PRICE_GAP = 0.15
+
+
+def _drop_contradicted_odds(evidence, stats):
+    """
+    Falsche Quoten in der Quelle leeren (#83): tennis-data trägt vereinzelt vertauschte oder fremde Quoten ein ('Bergs -
+    Alcaraz' mit 1,06 für Bergs). Belegt ist das nur, wenn Kalshi und Polymarket vor Spielbeginn übereinstimmen und beide
+    weit von der Quote entfernt sind. Geleert wird unabhängig vom Ergebnis und vom Modell. Märkte gibt es erst ab 2025,
+    ältere Quoten bleiben ungeprüft.
+    evidence: [(Match, Venue, Preis des Siegers vor Beginn)]
+    """
+    prices = defaultdict(dict)
+    matches = {}
+    for match, venue, price in evidence:
+        matches[id(match)] = match
+        prices[id(match)][venue] = price
+    dropped = []
+    for key, match in matches.items():
+        found = [prices[key].get(v) for v in MARKET_SOURCES]
+        if None in found or max(found) - min(found) > MAX_MOVE:
+            continue
+        # Alle Quoten einer Zeile stammen aus einer Quelle, der Durchschnitt der Anbieter ist am häufigsten gefüllt
+        pair = next((p for p in (('AvgW', 'AvgL'), *ODDS_PAIRS) if (_odd(match.get(p[0])) or 0) > 1
+                     and (_odd(match.get(p[1])) or 0) > 1), None)
+        if pair is None:
+            continue
+        w, l = 1 / _odd(match[pair[0]]), 1 / _odd(match[pair[1]])
+        if abs(w / (w + l) - sum(found) / len(found)) > MAX_PRICE_GAP:
+            for c in ODDS_COLUMNS:
+                match[c] = None
+            dropped.append([match['match_date'], match['tourney_name'], match['winner_name'], match['loser_name']])
+    stats['odds_contradicted'] = len(dropped)
+    return dropped
+
+
 # Listen aus _build_tour, denen build die Tour voranstellt.
-LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names')
+LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names', 'contradicted_odds')
 # Quellen ohne Untergrund, Turnierstufe und Ranking: ergänzt aus den anderen Quellen
 NO_DETAILS = ('espn',) + MARKET_SOURCES
 
@@ -707,6 +750,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     aliases = Aliases()
     abbr_votes = defaultdict(Counter)  # Kurzform -> {voller Name: Anzahl Duplikate}
     stats = Counter(sackmann=len(out), tml=0, tuk=0, espn=0, duplicates=0, score_matches=0, tuk_unmatched=0)
+    evidence = []  # Preise der Märkte zu Matches mit Quote (_drop_contradicted_odds)
     tuk_unmatched = Counter()  # Name -> tennis-data-Zeilen vor dem Stichtag ohne Gegenstück (ihre Quoten gehen verloren)
     for kind, rows in (('tml', tml_rows), ('tuk', tuk_rows), ('espn', espn_rows), ('market', market_rows)):
         for r in rows:
@@ -738,6 +782,8 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                         abbr_votes[b][a] += 1
                 if source == 'tuk' and other.get('B365W') in (None, ""):
                     _copy_odds(r, other, same_order)
+                if kind == 'market' and same_order and r.get('winner_price') is not None:
+                    evidence.append((other, source, r['winner_price']))
                 if other['source'] in STAT_SOURCES:
                     _copy_details(r, other)
                 if source == 'tml' and _copy_stats(r, other, same_order):
@@ -779,6 +825,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         r['loser_name'] = rename.get(r['loser_name'], r['loser_name'])
     stats['renamed_players'] = len(rename)
     out = _drop_market_duplicates(out, stats)
+    stats['contradicted_odds'] = _drop_contradicted_odds(evidence, stats)
     stats['market_names'] = decisions
     # Kurzformen, die sich keinem Spieler zuordnen ließen, stehen jetzt als eigene Spieler ohne Historie im Datensatz.
     # Das darf nicht still passieren: update_data meldet sie und schreibt sie nach data/update_state.json.

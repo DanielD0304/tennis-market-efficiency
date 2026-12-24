@@ -1,6 +1,7 @@
 """
-Neuauflagen (#83): Dieselbe Paarung spielt binnen 16 Tagen noch einmal. Quoten, Stats und Spieltag gehören zum richtigen
-der beiden Matches. Alle Zeilen sind erfunden.
+Quoten am falschen Match (#83). Dieselbe Paarung spielt binnen 16 Tagen noch einmal: Quoten, Stats und Spieltag gehören
+zum richtigen der beiden Matches. Und falsche Quoten in der Quelle: geleert, wenn beide Märkte widersprechen.
+Alle Zeilen sind erfunden.
 """
 import os
 import subprocess
@@ -8,7 +9,7 @@ import sys
 
 import pytest
 
-from src.sources import build
+from src.sources import build, markets
 from tests._rows import match_row
 
 A, B = 'Ann Alpha', 'Bea Beta'
@@ -163,3 +164,70 @@ def test_result_does_not_depend_on_hash_order():
     runs = [subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True,
                              env={**os.environ, 'PYTHONHASHSEED': str(seed)}) for seed in range(6)]
     assert {p.communicate(timeout=60)[0].strip() for p in runs} == {'Juan Cruz Manzano'}
+
+
+# ---------------------------------------------------------------- Zeilen ohne Sieger (src/odds, src/evaluation)
+
+def _event(day, a=A, b=B, **kw):
+    return {'source': 'odds', 'winner_name': a, 'loser_name': b, 'match_date': day, 'tourney_date': day, **kw}
+
+
+def test_rows_without_result_use_the_day_not_the_player_order():
+    """Vorhersagen und Quoten kennen keinen Sieger: Bei zwei Matches im Fenster gewinnt der nähere Tag."""
+    index = build.MatchIndex()
+    index.add(_event('20260914', _i=1))
+    index.add(_event('20260916', B, A, _i=2))
+    assert [index.find(_event(d))[0]['_i'] for d in ('20260914', '20260916')] == [1, 2]
+    assert index.find(_event('20260916'))[1] is False
+
+
+def test_odds_snapshot_finds_the_archive_match_in_the_second_week():
+    """Ohne Turniername bleibt das ganze Fenster eines Grand Slams offen, ein bekannter Spieltag muss passen."""
+    index = build.MatchIndex()
+    index.add(_sack(A, B, '20260525', 'QF', '6-4 6-4', 'Roland Garros'))
+    assert index.find(_event('20260603'))[0] is not None
+    index = build.MatchIndex()
+    index.add(_sack(A, B, '20260525', 'R128', '6-4 6-4', 'Roland Garros') | {'match_date': '20260526'})
+    assert index.find(_event('20260603'))[0] is None
+
+
+# ---------------------------------------------------------------- Falsche Quoten in der Quelle
+
+def _priced(kalshi, polymarket, odds=(1.06, 10.0)):
+    tuk = [{**_tuk(A, B, '20240601', '20240605', 'R32', '7-5 7-6', 'Rosenheim'), 'B365W': odds[0], 'B365L': odds[1],
+            'PSW': None, 'PSL': None, 'AvgW': odds[0], 'AvgL': odds[1]}]
+    market = [_market(v, A, B, '20240605', 'Rosenheim', winner_price=p)
+              for v, p in (('kalshi', kalshi), ('polymarket', polymarket)) if p is not False]
+    rows, stats = _build(sack=[_sack(A, B, '20240603', 'R32', '7-5 7-6(4)', 'Rosenheim')], tuk=tuk, market=market)
+    return rows[0], stats
+
+
+def test_odds_are_dropped_when_both_markets_contradict():
+    row, stats = _priced(0.08, 0.09)
+    assert all(row.get(c) in (None, "") for c in build.ODDS_COLUMNS)
+    assert stats['odds_contradicted'] == 1
+    assert stats['contradicted_odds'] == [['atp', '20240605', 'Rosenheim', A, B]]
+
+
+@pytest.mark.parametrize("kalshi, polymarket", [(0.08, False), (0.08, None), (0.08, 0.9), (0.85, 0.86), (0.78, 0.78)],
+                         ids=['nur ein Markt', 'ein Markt ohne Preis', 'Märkte uneinig', 'passt', 'knapp unter der Grenze'])
+def test_odds_stay_without_clear_evidence(kalshi, polymarket):
+    row, stats = _priced(kalshi, polymarket)
+    assert row['B365W'] == 1.06 and stats['odds_contradicted'] == 0
+
+
+@pytest.mark.parametrize("change, price", [
+    ({}, 0.4), ({'volume': 100}, None), ({'t6h_price_a': 0.6}, None), ({'t6h_price_a': float('nan')}, None),
+    ({'t1h_price_a': 0.5, 't6h_price_a': 0.5}, None)], ids=['stabil', 'dünn', 'bewegt', 'ohne 6 h', 'Platzhalter'])
+def test_pre_match_price_needs_volume_and_stability(change, price):
+    row = {'t1h_price_a': 0.4, 't6h_price_a': 0.42, 'volume': 90_000, **change}
+    assert markets.pre_match_price(row) == price
+    assert markets.pre_match_price({}) is None
+
+
+def test_market_rows_carry_the_price_of_the_winner():
+    import pandas as pd
+    base = {'player_a': A, 'player_b': B, 'start_time_utc': pd.Timestamp('2026-09-14 10:00', tz='UTC'), 'tour': 'atp',
+            'level': 'main', 'tourney': 'ATP Rosenheim', 't1h_price_a': 0.4, 't6h_price_a': 0.41, 'volume': 90_000}
+    rows = markets.market_rows(pd.DataFrame([{**base, 'event_id': '1', 'winner': 'a'}, {**base, 'event_id': '2', 'winner': 'b'}]), 'kalshi')
+    assert [(r['winner_name'], round(r['winner_price'], 2)) for r in rows] == [(A, 0.4), (B, 0.6)]
