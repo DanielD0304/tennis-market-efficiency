@@ -37,7 +37,7 @@ Gap stehen in [`BASELINE.md`](BASELINE.md#diagnose-vom-15112026).
 | Befund | Zahl | Issue |
 |---|---|---|
 | Die Tabelle in der README war veraltet (PR #10, vor Challenger/ITF-Daten, Power-Marge, `refit_all` und TML) | erledigt, neue Baseline in `BASELINE.md` | #36 |
-| Phantom-Spieler aus tennis-data-Kürzeln (`Wang Xin.`, `Osorio M.`) | fünf Namen tragen einen großen Teil des WTA-Gaps; Namensabgleich mit PR #72 umgesetzt, Wirkung in `BASELINE.md` | #40 |
+| Phantom-Spieler aus tennis-data-Kürzeln (`Wang Xin.`, `Osorio M.`) | fünf Namen tragen einen großen Teil des WTA-Gaps; Namensabgleich mit PR #72 umgesetzt, Wirkung in `BASELINE.md`; 42 übrige doppelte Markt-Zeilen am 24.12.2026 entfernt (`EXPERIMENTS.md`) | #40 |
 | Neue ITF-Namen und veränderte Abdeckung | Im [Audit vom 21.12.2026](EXPERIMENTS.md#markt-namen-und-itf-touren-41-28) finden sich vor der Korrektur für nur 67 von 2.013 neuen ATP-Namen plausible ältere Kandidaten. Den Anstieg anhand der erfassten Runden prüfen. | #41, #160 |
 | Scores fehlen seit dem Sackmann-Ende | ITF 0 %, ATP-Challenger 60 bis 65 %, WTA-Haupttour 55 bis 70 %. Ohne Score rechnet `features.py` mit 50 % Game-Anteil | #42, #44 |
 | Ränge veralten | ITF: Rang für beide Spieler nur noch bei 38 bis 66 % | #45 |

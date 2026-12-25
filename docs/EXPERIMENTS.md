@@ -483,6 +483,29 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Doppelte Markt-Zeilen (#40)
+
+Datenprüfung vom 24.12.2026: Neubau ohne Netz aus denselben Rohdaten wie bei #41 (`src.update_data.update(full=True)`,
+Downloads deaktiviert), vorher `1c1d9c9` (in `src/sources` gleich `main` vom 24.12.), nachher mit dem zweiten Abgleich
+der Markt-Zeilen. SHA-256 der CSV `ea4cf1389724` und `fd62b621a974`.
+
+| | vorher | nachher |
+|---|---:|---:|
+| Matches | 678.215 | 678.173 |
+| davon mit Quote | 57.716 | 57.716 |
+| Paare mit gleichem Tag, gleichem Gegner und verträglichem Namen seit 01/2026 | 116 | 82 |
+| davon mit einer Markt-Zeile | 34 | 0 |
+
+- Weg sind 42 Zeilen, alle aus Kalshi (8) oder Polymarket (34) und alle ab Juni 2026. Zu jeder gibt es im neuen Stand
+  das Gegenstück, einzeln geprüft. 6 Matches bekommen dabei ihren echten Spieltag, 1 Kalshi-Zeile einen anderen Rang.
+- Der Neubau ist nicht exakt wiederholbar: Zwei Läufe mit gleichem Code, aber anderem `PYTHONHASHSEED` unterscheiden
+  sich in 2 Zeilen ab Juni 2026, weil `MatchIndex.find` in der Reihenfolge einer Menge sucht (#83). Die Zahlen darüber
+  zur Wirkung stammen deshalb aus einem Vergleich mit gleichem Startwert (Daten ab 2025).
+- Die übrigen 82 Paare sind echte Neuauflagen: beide aus Sackmann, mit verschiedenem Ergebnis.
+- Vor Juni 2026 ist jede Zeile gleich. Das Dev-Fenster 2021–2024 und die Annahmen darauf ändern sich also nicht. Ein
+  Walk-forward wurde deshalb nicht gerechnet: 42 von 678.173 Zeilen liegen weit unter dem, was die Rauschgrenze zeigt.
+- Nicht erfasst: Matches, deren Spieltag schon falsch im Datensatz steht (gefunden: Genua, 21.09.2026). Ursache ist #83.
+
 ### Markt-Namen und ITF-Touren (#41, #28)
 
 Datenprüfung vom 21.12.2026. Getrennte Worktrees auf Basis von `cf2e4ed` und `129f2c1`.

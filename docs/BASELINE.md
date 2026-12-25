@@ -194,6 +194,11 @@ Stands gebaut. „alt" ist `main` vor beiden PRs (912c878), „nur PR 72" der St
 - **#40 (Namen)** bringt 2.164 Matches mehr mit Quote (55.311 → 57.475) und WTA 141 Haupttour-Matches mehr in der
   Stichprobe gegen den Markt. Der Gap steigt um 0,0007 (ATP) bzw. 0,0017 (WTA), weil sich die Stichprobe ändert, nicht
   weil das Modell schlechter wird: Über alle Level bleibt gbdt gleich (WTA 0,5571 → 0,5566).
+- Für 2026 allein, am 24.12.2026 aus denselben Vorhersagen gerechnet („alt“ → „nur PR 72“, gbdt − Markt): WTA +0,0142
+  [+0,0075, +0,0206] → +0,0146 [+0,0087, +0,0199] bei 2.312 → 2.360 Matches, ATP +0,0053 [−0,0013, +0,0119] → +0,0061
+  [−0,0002, +0,0126] bei 2.452 → 2.454. Befehl, mit den lokalen Dateien `cmp_alt_<tour>.parquet` und
+  `cmp_pr72_<tour>.parquet` aus `data/bench/out/`:
+  `d = pd.read_parquet(datei); metrics.significance_vs_market(d[(d['level'] == 'main') & (d['year'] == 2026)], ['market', 'elo2', 'gbdt'])`
 - Die in #40 erwartete Verbesserung des WTA-Gaps (0,018 → 0,012) tritt nicht ein. Die 0,018 stammten aus Vorhersagen
   eines älteren Modells. Das heutige gbdt nutzt den Rang aus der tennis-data-Zeile und kam mit den Phantom-Spielern
   schon zurecht.
