@@ -531,14 +531,23 @@ Spieler zugeordnet, wenn es genau einen Kandidaten gibt:
   Leerzeichen, gilt keine Zeitgrenze.
 - **Dasselbe Match bei zwei Quellen:** gleicher Tag und gleicher Gegner, und jede Quelle führt nur einen Spieler gegen ihn.
   Fehlt ein Namensteil oder sind der Nachname und die ersten beiden Buchstaben des Vornamens gleich, genügt ein Match.
-  Ist nur irgendein Namensteil gleich („Petr“ und „Pyotr Nesterov“), muss es an zwei Tagen so sein.
+  Ist nur irgendein Namensteil gleich („Petr“ und „Pyotr Nesterov“), muss es an zwei Tagen so sein. Der Gegner gilt auch
+  dann als gleich, wenn seine beiden Schreibweisen schon verknüpft sind.
 - Wie die Quellen das Turnier nennen, spielt bei demselben Match keine Rolle („M15 Getxo“ und „ITF Getxo“, „ATP Umag“ und
   „Croatia Open“). Nur zwei ITF-Turniere mit verschiedenen Orten bleiben ein Widerspruch.
 - Kennt das Archiv keine der beiden Schreibweisen, bleibt die zuerst gesehene.
 
-Steht der Kandidat am selben Tag in einem anderen Match, wird an diesem Tag nicht zugeordnet. Meldet eine Quelle beide mit
-verschiedenen Gegnern oder spielen sie gegeneinander, gilt das auch für spätere Termine. Namen mit Initialen
-(„J.J. Wolf“) löst keine Regel auf, sie stehen bei Bedarf in `src/sources/aliases.csv`.
+Steht der Kandidat am selben Tag in einem anderen Match, wird an diesem Tag nicht zugeordnet, außer die Namen unterscheiden
+sich nur in der Schreibung. Führt **eine** Quelle beide am selben Tag an verschiedenen Turnieren gegen verschiedene Gegner
+oder spielen sie gegeneinander, gilt das auch für spätere Termine. Stehen beide mit verschiedenem Geburtsdatum in der
+Spielerliste, sind es zwei Personen. Führt das Archiv einen Spieler in zwei Schreibungen („Hee Rae Im“, „Heerae Im“),
+bekommen auch die Markt-Zeilen die eine, die der Datensatz verwendet.
+
+Die Regel ändert nur Markt-Zeilen und wirkt nur nach vorn. Schreibweisen aus TML und ESPN, Namen mit Initialen
+(„J.J. Wolf“), Namenswechsel und Zuordnungen, die sich erst spät bestätigen, stehen deshalb in `src/sources/aliases.csv`.
+Die Tabelle gilt für alle Quellen und Jahre und wird zuerst angewendet. Aufgenommen wird eine Schreibweise, wenn an
+mindestens drei Tagen dasselbe Match mit demselben Sieger unter beiden Namen vorkommt oder das Geburtsdatum passt, und
+wenn nichts widerspricht. Die Spalte `note` nennt den Beleg.
 Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
 bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
 `market_names` in `update_state.json` protokolliert je Abweichung Tour, Eingabe, bisherige
