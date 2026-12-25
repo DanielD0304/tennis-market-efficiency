@@ -651,17 +651,18 @@ Mal im Datensatz. In den Zeilen mit „erster Auftritt“ fehlt die ITF-Qualifik
   ITF-Qualifikation gespielt, 607 der 943 bei der WTA.
 - Das Ziel aus #41 (höchstens das 1,3-Fache der Vorjahre) bleibt nach seinem eigenen Maß verfehlt.
 - **Offen:** der Anstieg bei den Challengern. Bei der ATP treten 91 dieser Namen erstmals an einem Sonntag auf, also in der
-  Challenger-Qualifikation, die das Archiv auch früher führte. Mit der ITF-Abdeckung ist das nicht erklärt. Bei der WTA sind
-  37 der 72 aus dem Billie Jean King Cup.
+  Challenger-Qualifikation, die das Archiv auch früher führte. Mit der ITF-Abdeckung ist das nicht erklärt (#176). Bei der WTA
+  sind 37 der 72 aus dem Billie Jean King Cup (#177).
 
 **Grenzen.**
 - Der Turnierbaum benutzt spätere Matches. Die Klasse taugt nur für die Rückschau und nicht als Merkmal.
 - „Doppelt?“ ist ein Verdacht (zwei Quellen, ein Spieler gleich, der andere ähnlich). Unter zwei ganz verschiedenen Namen bleibt
   ein Match unerkannt, bekannt ist eins (Kayseri, Kostenko/Diatlova, siehe #41).
-- 24 Matches bei Polymarket („ITF M15 Hurghada 6 Men“, 24. und 25.08.2026) sind Damen-Matches und zählen hier als ATP.
+- 24 Matches bei Polymarket („ITF M15 Hurghada 6 Men“, 24. und 25.08.2026) sind Damen-Matches und zählen hier als ATP
+  (#177).
 - Auch das Hauptfeld ist nicht deckungsgleich: Zeilen aus Märkten haben keine Scores (#44) und seltener Ränge (#45).
 - Seit Juni 2026 stehen Qualifikationsspiele im Datensatz, die es bei ATP-ITF davor nie gab. Das betrifft Elo und die Zahl
-  bisheriger Matches. Ob es den Gap ändert, ist nicht gemessen.
+  bisheriger Matches. Ob es den Gap ändert, ist nicht gemessen (#175).
 
 Aufwand: 83 CPU-Sekunden, Spitzenspeicher 695 MB.
 
