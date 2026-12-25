@@ -571,6 +571,66 @@ der Markt-Zeilen. SHA-256 der CSV `ea4cf1389724` und `fd62b621a974`.
 - Nicht erfasst: Matches, deren Spieltag schon falsch im Datensatz steht (gefunden: Genua, 21.09.2026). Ursache war #83, die
   Dublette ist dort behoben.
 
+### Markt-Namen über dasselbe Match (#41)
+
+Datenprüfung vom 25.12.2026, Nachtrag zum nächsten Abschnitt. Zwei Neubauten ohne Netz aus denselben Rohdaten
+(`src.update_data.update(full=True)` ab 2015, `PYTHONHASHSEED=0`), vorher `e6482eb` (Stand nach #83), nachher `8f29fe2`.
+Auf beiden `python -m src.sources.identity_audit --matches <csv> --cutoff 20260601 --output <freier-pfad>`.
+
+**Ursache.** Von 190 am 22.12.2026 geprüften getrennten Schreibweisen waren 110 nur gesperrt, weil Kalshi und Polymarket
+dasselbe Turnier verschieden nennen („M15 Bastad“, „ITF M15 Båstad Men“). Das galt als Widerspruch. Jetzt ist dasselbe
+Match bei zwei Quellen der Beleg (Regel in `DETAILS.md`), dazu kommen 48 neue Einträge in `src/sources/aliases.csv`.
+
+**Kontrolle am Sieger**, den die Regel nicht kennt. Gezählt sind Tage, an denen Kalshi und Polymarket gegen denselben Gegner
+genau je einen Spieler führen, aber verschieden geschrieben:
+
+| Abweichung der Namen | Paare ATP + WTA | verschiedene Sieger |
+|---|---:|---:|
+| nur Schreibung, Reihenfolge, fehlender Namensteil oder gleicher Nachname | 3.230 | 0 |
+| nur irgendein gemeinsamer Namensteil (die Regel verlangt dafür zwei Tage) | 155 | 2 |
+| kein gemeinsamer Namensteil (meist zwei verschiedene Spieler) | 193 | 97 |
+
+**Wirkung auf die Daten:**
+
+| | ATP vorher | ATP nachher | WTA vorher | WTA nachher |
+|---|---:|---:|---:|---:|
+| Neue Namen 01.06.–15.11.2026 | 2.293 | 2.152 | 1.082 | 943 |
+| davon mit mindestens 5 Matches | 503 | 438 | 204 | 152 |
+| neue Namen im selben Zeitraum 2024 / 2025 | 403 / 408 | | 679 / 247 | |
+| Historien (≥ 50 Matches) mit Ende 01.–20.06.2026 | 21 | 18 | 37 | 34 |
+| dieselbe Zahl 2024 / 2025 | 18 / 23 | | 25 / 30 | |
+| Etablierte Spieler, die nach dem 07.06.2026 fehlen (¹) | 27 | 20 | 33 | 22 |
+| dieselbe Zahl 2025 | 17 | | 20 | |
+| Verdacht auf doppelt geführte Matches (²) | 157 | 28 | 64 | 22 |
+
+(¹) Mindestens 50 Matches insgesamt, mindestens 10 vom 01.01. bis 07.06., keines vom 08.06. bis 15.11. (²) Gleicher Gegner,
+gleicher Ausgang, höchstens ein Tag Abstand, passender Turniername, eine Zeile aus einem Markt, gemeinsamer Namensteil.
+
+- 678.369 Partien vorher, 678.158 nachher. Zu jeder der 369 entfallenen Zeilen gibt es ein Gegenstück. Bei 153 davon
+  (Sackmann und TML) ist es dasselbe Match, jetzt mit dem echten Spieltag statt des Turnierstarts.
+- **Vor 2025 ist jede Zeile gleich**, das Dev-Fenster 2021–2024 und die Annahmen darauf bleiben also bestehen. 2025 ändern
+  sich vier Zeilen (drei Spieltage, einmal kommen Quoten dazu).
+- Kein Blick in die Zukunft: Lässt man alle Zeilen nach einem Stichtag weg, tauscht Sieger und Verlierer oder mischt die
+  Reihenfolge, bleibt jede Zuordnung gleich (118.351 Markt-Zeilen, Stichtage 31.05., 03.07. und 10.09.2026).
+- Eine Gegenprüfung aller 238 umbenannten Paare des ersten Stands fand keine nachgewiesene Verwechslung zweier Personen im
+  Datensatz, aber ein falsches Ziel (Amr Elsayed, per Alias behoben) und fünf Paare, die sich lokal nicht klären lassen.
+
+**Ziel aus #41 weiter verfehlt.** Höchstens das 1,3-Fache der Vorjahre wären bei den ATP-Namen rund 530. Schreibweisen
+erklären den Rest nicht: 2.052 der 2.152 ATP- und 917 der 943 WTA-Namen stehen in keiner Reihenfolge der Namensteile in der
+Spielerliste von Sackmann. Ob es Spieler aus Qualifikationen sind, die vorher nicht erfasst waren, prüft #160.
+
+Offen: 33 Schreibweisen ohne ausreichenden Beleg, die meisten mit nur ein oder zwei gemeinsamen Matches, eine mit völlig
+anderem Namen (Kateryna Diatlova / Lyubov Kostenko, vier gemeinsame Matches). Eigene Issues: #170 (Rang aus der
+Zukunft), #171 (Spieler, die das Archiv doppelt führt), #172 (Stammdaten von Namensvettern).
+
+**Marktvergleich.** Auf dem Dev-Fenster ist kein Walk-forward gerechnet, weil sich dort keine Zeile ändert. Das gilt auch für
+die lange Historie ab 2005: Die neuen Aliase treffen dort nur Zeilen aus 2026, „J J Wolf“ steht schon in der richtigen
+Schreibweise. Ein Bericht für 2026 vorher und nachher (jährlicher Refit) dient nur der Einordnung und steht nach Abschluss in
+#41. Betroffen sind auf der Haupttour seit Juni 2026 484 von 3.436 Matches (ATP 219, WTA 265), in denen mindestens ein Spieler
+jetzt eine andere Vorgeschichte hat.
+
+Aufwand des Neubaus: 649 CPU-Sekunden, Spitzenspeicher 4,0 GB.
+
 ### Markt-Namen und ITF-Touren (#41, #28)
 
 Datenprüfung vom 21.12.2026. Getrennte Worktrees auf Basis von `cf2e4ed` und `129f2c1`.
