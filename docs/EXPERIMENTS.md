@@ -611,7 +611,9 @@ Unklarer Anteil je Monat 2026:
 „Round of 32“ oder „Round of 16“, die Bezeichnung allein trennt also nicht. Den Unterschied macht der Turnierbaum rückwärts ab
 dem Viertelfinale (Regeln in `src/sources/round_audit.py`). Zeilen nur von Polymarket folgen dem nächsten Match des Siegers.
 
-**Prüfung 1, Archiv** (Kalshi-Matches ab April 2026 aus Turnieren, die Sackmann nachweislich führt):
+**Prüfung 1, Archiv.** Verglichen sind 217 Turniere vom 13.04. bis 07.06.2026, von denen das Archiv mindestens 20 Matches
+mit gleichen Namen führt. Den Zeitraum begrenzen die Quellen: ITF gibt es bei Kalshi erst ab dem 11.04.2026, das Archiv endet
+mit den Turnieren vom 01.06.2026. Das Modul gibt Zahl und Zeitraum mit aus.
 
 | abgeleitet | im Archiv mit derselben Runde | mit anderer Runde | nicht gefunden |
 |---|---:|---:|---:|

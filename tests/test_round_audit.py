@@ -258,14 +258,15 @@ def test_doubles_reach_the_archive_which_only_knows_the_start():
 def test_check_counts_hits_gaps_and_contradictions():
     events, truth = tournament()
     archive = [line(e['winner'], e['loser'], '20260803', 'sackmann', round_=real) for e, real in zip(events, truth) if real]
-    seen, wrong = ra.check(ra.classify([dict(e) for e in events]), archive)
+    seen, wrong, compared = ra.check(ra.classify([dict(e) for e in events]), archive)
+    assert len(compared) == 55 and {e['ausgabe'] for e in compared} == {1}
     assert not wrong and seen[ra.QUALI, '', ''] == 24 and seen[ra.MAIN, 'R32', 'R32'] == 16 and sum(seen.values()) == 55
     archive[0]['round'] = 'R16'
     archive.append(line(events[0]['winner'], events[0]['loser'], '20260803', 'sackmann', round_='R32'))
-    _, wrong = ra.check(ra.classify([dict(e) for e in events]), archive)
+    _, wrong, _ = ra.check(ra.classify([dict(e) for e in events]), archive)
     assert sorted(k for _, k in wrong) == ['R16', 'R32']
-    seen, _ = ra.check(ra.classify([dict(e) for e in events]), archive[:5])
-    assert not seen, 'fünf Treffer belegen nicht, dass das Archiv dieses Turnier führt'
+    seen, _, compared = ra.check(ra.classify([dict(e) for e in events]), archive[:5])
+    assert not seen and not compared, 'fünf Treffer belegen nicht, dass das Archiv dieses Turnier führt'
     other = [dict(r, tourney_name='M25 Alpha') for r in archive]
     assert not ra.check(ra.classify([dict(e) for e in events]), other)[0], 'anderes Turnier am selben Ort'
 

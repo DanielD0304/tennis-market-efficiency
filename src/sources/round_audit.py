@@ -269,8 +269,8 @@ def _tier(name):
 
 def check(events, archive):
     """
-    Klasse und Runde gegen das Archiv: Counter (klasse, runde, Archiv-Runde oder '' = dort nicht gefunden) und die
-    Widersprüche. Nur Ausgaben, die das Archiv nachweislich führt. Es enthält 2025 und 2026 keine ITF-Qualifikation.
+    Klasse und Runde gegen das Archiv: Counter (klasse, runde, Archiv-Runde oder '' = dort nicht gefunden), die
+    Widersprüche und die verglichenen Matches. Nur Ausgaben, die das Archiv nachweislich führt. Es enthält 2025 und 2026 keine ITF-Qualifikation.
     """
     known, hits = defaultdict(list), Counter()
     for r in archive:
@@ -284,7 +284,7 @@ def check(events, archive):
         hits[e['ausgabe']] += len(rounds) == 1
     pairs = [(e, k) for e, k in zip(events, found) if hits[e['ausgabe']] >= ARCHIVED]
     wrong = [(e, k) for e, k in pairs if k and (e['klasse'] == QUALI or e['runde'] not in ('', k))]
-    return Counter((e['klasse'], e['runde'], k) for e, k in pairs), wrong
+    return Counter((e['klasse'], e['runde'], k) for e, k in pairs), wrong, [e for e, _ in pairs]
 
 
 def check_rule(events, share=0.1, seed=160):
@@ -370,8 +370,11 @@ def main(argv=None):
     df.loc[itf & df['round'].str.startswith('Q') & ~known, 'klasse'] = QUALI
     df.loc[out.index, 'klasse'] = out['klasse']
 
-    seen, wrong = check(events, df[itf & (df['source'] == 'sackmann') & (df['tag'] >= '20260301')].to_dict('records'))
-    print('Prüfung am Archiv (Klasse, abgeleitete Runde, Runde im Archiv):')
+    # Den Zeitraum begrenzen die Quellen: Kalshi führt ITF erst ab April 2026, das Archiv endet Anfang Juni 2026
+    seen, wrong, compared = check(events, df[itf & (df['source'] == 'sackmann') & (df['tag'] >= '20260301')].to_dict('records'))
+    days = [_day(e) for e in compared]
+    print(f"Prüfung am Archiv, {len({e['ausgabe'] for e in compared})} Turniere von {min(days, default='-')} bis "
+          f"{max(days, default='-')} (Klasse, abgeleitete Runde, Runde im Archiv):")
     for k, n in sorted(seen.items()):
         print(f"  {k[0]} | {k[1] or '-'} | {k[2] or 'nicht gefunden'}: {n}")
     print(f'  Widersprüche: {len(wrong)} von {sum(n for k, n in seen.items() if k[2] and k[0] != UNCLEAR)} gefundenen')
