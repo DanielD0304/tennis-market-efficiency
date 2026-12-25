@@ -121,8 +121,11 @@ class TourIndex:
         return None
 
 
-def resolve_markets(reference, markets, registry):
+def resolve_markets(reference, markets, registry, people=()):
     """Pro Tour und Tag. Gleich geschriebene Namen bleiben erhalten. Nur neue Namen auf alte umleiten.
+
+    people: Namen aus der Spielerliste. Stehen dort beide Schreibweisen, sind es zwei Personen ('Pedro Rodrigues' und
+    'Pedro Rodrigues Longobardi'), auch wenn eine Quelle die eine wie die andere nennt.
 
     Die alte Initial-Regel läuft nur zum Vergleich mit. Pro abweichender Entscheidung die Anzahl der
     betroffenen Namensvorkommen für update_state.json ausgeben. Keine rückwirkenden Alias-Gruppen bilden.
@@ -145,6 +148,7 @@ def resolve_markets(reference, markets, registry):
     first, last, archive, report = {}, {}, set(), Counter()
     index, middle, confirmed = defaultdict(set), defaultdict(set), defaultdict(set)
     conflicts, met = set(), defaultdict(set)
+    people = {"".join(tokens(name)) for name in people}
 
     def remember(name, day):
         if name not in last:
@@ -181,14 +185,30 @@ def resolve_markets(reference, markets, registry):
                 fixtures[tuple(sorted(tokens(opponent)))][r['source']].add(name)
         start = str(int(day[:4]) - 1) + day[4:]
 
+        def same_opponent(a, b):
+            return tokens(a) == tokens(b) or is_variant(a, b) or b in confirmed[a] or a in confirmed[b]
+
         def same_match(name, other):
             """Melden zwei Quellen beide Schreibweisen gegen denselben Gegner? Kein Sieger, kein Spielstand."""
-            return any(source != venue and is_variant(a, b) and not different_places(event, label)
+            return any(source != venue and not different_places(event, label) and same_opponent(a, b)
                        for source, a, event in plan[name] for venue, b, label in plan[other])
+
+        def clash(name, other):
+            """
+            Führt eine Quelle beide heute an verschiedenen Turnieren und gegen verschiedene Gegner? Nur innerhalb einer
+            Quelle sind die Bezeichnungen der Turniere vergleichbar.
+            """
+            for source in providers[name] & providers[other]:
+                x, y = ([(a, event) for s, a, event in plan[n] if s == source] for n in (name, other))
+                if {e for _, e in x}.isdisjoint(e for _, e in y) and not any(
+                        same_opponent(a, b) for a, _ in x for b, _ in y):
+                    return True
+            return False
 
         # Ein ähnlicher Name genügt nur, wenn jede der beiden Quellen genau einen Spieler gegen diesen Gegner führt.
         # Ist nur ein Namensteil gleich, muss das an zwei Tagen so sein: Bei einem einzigen gemeinsamen Match waren
         # falsche Paare dabei. Zwei Namen aus dem Archiv bleiben immer getrennt (Geschwister).
+        found = []
         for sources in fixtures.values():
             single = [next(iter(names)) for names in sources.values() if len(names) == 1]
             for name in single:
@@ -201,7 +221,9 @@ def resolve_markets(reference, markets, registry):
                     if ((is_variant(name, other) or len(met[name, other]) > 1)
                             and (last.get(other, '') >= start if other in archive
                                  else seniority(other, day) < seniority(name, day))):
-                        confirmed[name].add(other)
+                        found.append((name, other))
+        for name, other in found:  # erst am Ende, sonst hinge das Ergebnis an der Reihenfolge der Zeilen
+            confirmed[name].add(other)
 
         def known_as(name):
             """Der eine Spieler, für den diese Schreibweise steht, oder None (unbekannt oder mehrdeutig)."""
@@ -219,6 +241,10 @@ def resolve_markets(reference, markets, registry):
             candidates = anchors or {n for n in confirmed.get(name, ()) if n not in archive} or active
             return next(iter(candidates)) if len(candidates) == 1 else None
 
+        def two_people(name, other):
+            return (not same_spelling(name, other) and "".join(tokens(name)) in people
+                    and "".join(tokens(other)) in people)
+
         mapped = {}
         for name in {n for r in rows for n in (r['winner_name'], r['loser_name'])}:
             mapped[name] = name
@@ -227,15 +253,13 @@ def resolve_markets(reference, markets, registry):
             candidate = known_as(name)
             if candidate and candidate not in archive:  # selbst nur eine Schreibweise eines Archivnamens?
                 candidate = known_as(candidate) or candidate
-            if candidate:
+            if candidate and not two_people(name, candidate):
                 # Ein Konflikt setzt voraus, dass auch der Kandidat an diesem Tag in einem anderen Match gemeldet ist.
+                # Ein unklarer Abgleich zwischen Anbietern sperrt lediglich den aktuellen Tag. Unterscheidet sich nur die
+                # Schreibung, sperrt er nicht: Gleich geschriebene Namen werden dort auch nicht geprüft.
                 different_events = (candidate in events and len(events[name] | events[candidate]) > 1
-                                    and not same_match(name, candidate))
-                # Nur innerhalb einer Quelle sind verschiedene Turnierbezeichnungen vergleichbar.
-                # Ein unklarer Abgleich zwischen Anbietern sperrt lediglich den aktuellen Tag.
-                conflict = (different_events and not providers[name].isdisjoint(providers[candidate])
-                            and opponents[name].isdisjoint(opponents[candidate]))
-                if candidate in opponents[name] or conflict:
+                                    and not same_spelling(name, candidate) and not same_match(name, candidate))
+                if candidate in opponents[name] or clash(name, candidate):
                     conflicts.add((name, candidate))
                 if not different_events and (name, candidate) not in conflicts:
                     mapped[name] = candidate

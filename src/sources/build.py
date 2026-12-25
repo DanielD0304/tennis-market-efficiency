@@ -733,11 +733,18 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     for r in market_rows:
         for side in ('winner_name', 'loser_name'):
             r[side] = manual.get((tour, r[side]), r[side])
-    decisions = resolve_markets(reference, market_rows, registry)
+    decisions = resolve_markets(reference, market_rows, registry, [p['name'] for p in players])
     for r in reference:
         for side in ('winner_name', 'loser_name'):
             r[side] = registry.canonical(manual.get((tour, r[side]), r[side]))
     del reference
+    # Führt das Archiv einen Spieler in zwei Schreibungen ('Hee Rae Im', 'Heerae Im'), steht er jetzt überall unter einer.
+    # Die Markt-Zeilen ziehen nach, aber nur bei denselben Buchstaben. Wer gemeint ist, entscheidet resolve_markets.
+    for r in market_rows:
+        for side in ('winner_name', 'loser_name'):
+            name = registry.canonical(r[side])
+            if _norm(name) and _norm(name) == _norm(r[side]):
+                r[side] = name
 
     cutoff = max((r['tourney_date'] for r in sackmann_rows), default="00000000")
     sack_count = Counter(n for r in sackmann_rows for n in (r['winner_name'], r['loser_name']))

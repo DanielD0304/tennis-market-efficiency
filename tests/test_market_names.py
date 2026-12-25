@@ -16,11 +16,11 @@ def archive(a, day='20260415'):
     return fixture(a, 'Rene Birk', day, 'sackmann')
 
 
-def resolve(ref, rows):
+def resolve(ref, rows, people=()):
     reg = build.NameRegistry()
     for r in ref:
         reg.add_full(r['winner_name'], reference=True)
-    return resolve_markets(ref, rows, reg)
+    return resolve_markets(ref, rows, reg, people)
 
 
 def test_old_weak_mapping_audited_but_not_applied():
@@ -95,12 +95,92 @@ def test_observed_conflict_blocks_later_links_without_rewriting_the_past():
     assert [r['winner_name'] for r in rows] == ['Lina de Vega', 'Lina De Vega', 'Lina de Vega', 'Lina De Vega']
 
 
-def test_different_provider_labels_alone_cannot_permanently_block_a_name():
-    rows = [fixture('Lina De Vega'),
-            fixture('Lina de Vega', 'Andrea Mills', source='polymarket', event='ITF Delta'),
-            fixture('Lina De Vega', day='20260617')]
-    resolve([archive('Lina de Vega')], rows)
-    assert [r['winner_name'] for r in rows] == ['Lina De Vega', 'Lina de Vega', 'Lina de Vega']
+@pytest.mark.parametrize('name,known,blocked', [('Vega Lina', 'Lina Vega', True), ('Lina De Vega', 'Lina de Vega', False)])
+def test_different_provider_labels_alone_cannot_permanently_block_a_name(name, known, blocked):
+    """Unterscheidet sich nur die Schreibung, sperren sie auch den Tag nicht."""
+    rows = [fixture(name), fixture(known, 'Andrea Mills', source='polymarket', event='ITF Delta'),
+            fixture(name, day='20260617')]
+    resolve([archive(known)], rows)
+    assert [r['winner_name'] for r in rows] == [name if blocked else known, known, known]
+
+
+def test_conflict_compares_labels_only_within_one_source():
+    """Polymarket führt beide Schreibweisen am selben Turnier. Dass Kalshi es anders nennt, ist kein Konflikt."""
+    rows = [fixture('Vega Lina', 'Ada Blue', source='polymarket', event='Delta'),
+            fixture('Lina Vega', 'Andrea Mills', source='polymarket', event='Delta'),
+            fixture('Lina Vega', 'Andrea Mills', event='ATP Challenger Delta'),
+            fixture('Vega Lina', day='20260617')]
+    resolve([archive('Lina Vega')], rows)
+    assert rows[-1]['winner_name'] == 'Lina Vega'
+
+
+def test_one_source_with_both_names_at_two_events_wins_over_the_same_match():
+    """Kalshi führt Liana und Lina am selben Tag an zwei Orten. Dann hilft auch dasselbe Match bei Polymarket nicht."""
+    rows = [fixture('Liana Baxter'), fixture('Lina Baxter', 'Ada Blue', event='M15 Alpha'),
+            fixture('Lina Baxter', source='polymarket', event='ITF Delta'), fixture('Liana Baxter', day='20260620')]
+    resolve([archive('Lina Baxter')], rows)
+    assert [r['winner_name'] for r in rows] == ['Liana Baxter', 'Lina Baxter', 'Lina Baxter', 'Liana Baxter']
+
+
+@pytest.mark.parametrize('first', [False, True])
+def test_opponent_already_linked_counts_as_the_same_opponent(first):
+    """'Elmo Moeller' und 'Elmo Moller' ähneln sich zu wenig. Sind sie schon verknüpft, ist es derselbe Gegner."""
+    def day(d, a, b):
+        return [fixture(a, 'Elmo Moeller', d), fixture(b, 'Elmo Moller', d, 'polymarket', 'ITF Delta')]
+
+    before = day('20260610', 'Ada Blue', 'Ada Blue') + day('20260611', 'Andrea Mills', 'Andrea Mills')
+    rows = (before if first else []) + day('20260615', 'Vega Lina', 'Lina Vega')
+    resolve([archive('Lina Vega'), archive('Elmo Moller')], rows)
+    assert rows[-2]['winner_name'] == ('Lina Vega' if first else 'Vega Lina')
+
+
+def test_two_entries_in_the_player_list_are_two_people():
+    """Polymarket kürzt 'Pablo Rios Longo' zu 'Pablo Rios'. So heißt aber ein anderer Spieler der Liste."""
+    def rows():
+        return [fixture('Pablo Rios Longo'), fixture('Pablo Rios', source='polymarket', event='ITF Delta')]
+
+    known, both = rows(), rows()
+    resolve([archive('Pablo Rios')], known, ['Pablo Rios'])
+    resolve([archive('Pablo Rios')], both, ['Pablo Rios', 'Pablo Rios Longo'])
+    assert known[0]['winner_name'] == 'Pablo Rios' and both[0]['winner_name'] == 'Pablo Rios Longo'
+
+
+def test_winner_does_not_influence_the_names():
+    """Kein Blick auf das Ergebnis: Sieger und Verlierer in jeder Zeile vertauscht ergibt dieselbe Zuordnung."""
+    def rows():
+        return [fixture('Liana Baxter', 'Alma Reed'), fixture('Alma Reed', 'Lina Baxter', source='polymarket', event='ITF Delta'),
+                fixture('Ada Blue', 'Vega Lina'), fixture('Lina Vega', 'Ada Blue', source='polymarket', event='ITF Delta'),
+                fixture('Andrea Mills', 'Liana Baxter', '20260616'), fixture('Vega Lina', 'Andrea Mills', '20260617')]
+
+    ref = [archive('Lina Baxter'), archive('Lina Vega'), fixture('Rene Birk', 'Lina Vega', '20260615', 'tml')]
+    turned = [{**r, 'winner_name': r['loser_name'], 'loser_name': r['winner_name']} for r in rows()]
+    plain = rows()
+    resolve(ref, plain)
+    resolve([{**r, 'winner_name': r['loser_name'], 'loser_name': r['winner_name']} for r in ref], turned)
+    assert [(r['winner_name'], r['loser_name']) for r in plain] == [(r['loser_name'], r['winner_name']) for r in turned]
+    assert plain[0]['winner_name'] == 'Lina Baxter' and plain[2]['loser_name'] == 'Lina Vega'
+
+
+@pytest.mark.parametrize('day,name', [('20260615', 'Vega Lina'), ('20260616', 'Lina Vega')])
+def test_reference_row_of_the_same_day_is_not_known_yet(day, name):
+    """Ein Match vom selben Tag macht einen Namen erst ab dem nächsten Tag bekannt."""
+    rows = [fixture('Vega Lina', day=day)]
+    resolve([{**fixture('Lina Vega', 'Rene Birk', '20260615', 'tml'), 'tourney_date': '20260614'}], rows)
+    assert rows[0]['winner_name'] == name
+
+
+def test_reference_source_with_match_day_confirms_like_a_second_venue():
+    rows = [fixture('Liana Baxter')]
+    tml = {**fixture('Lina Baxter', source='tml', event='Delta'), 'tourney_date': '20260614'}
+    resolve([archive('Lina Baxter'), tml], rows)
+    assert rows[0]['winner_name'] == 'Lina Baxter'
+
+
+def test_market_rows_follow_an_archive_with_two_spellings():
+    """Das Archiv führt 'Hee Rae Baxter' und 'Heerae Baxter', der Datensatz nur eine davon. Andere Buchstaben bleiben."""
+    rows, _ = build.build([archive('Hee Rae Baxter', '20250415'), archive('Heerae Baxter')], [], [],
+                          market_rows=[fixture('Heerae Baxter', 'Ada Blue'), fixture('Heera Baxter', 'Andrea Mills')])
+    assert [r['winner_name'] for r in rows] == ['Hee Rae Baxter', 'Hee Rae Baxter', 'Hee Rae Baxter', 'Heera Baxter']
 
 
 @pytest.mark.parametrize('opponent', ['Alma Reed', 'ALMA REED', 'Reed Alma', 'Alma Jane Reed'])
