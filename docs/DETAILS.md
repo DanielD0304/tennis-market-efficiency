@@ -516,6 +516,12 @@ höchstens 5 Punkte anders, mindestens 50.000 Umsatz) und die Quote mehr als 15 
 spielen dabei keine Rolle. Zähler `odds_contradicted`, die Matches stehen als `contradicted_odds` in
 `data/update_state.json`. Das geht erst ab Herbst 2025, ältere Quoten bleiben ungeprüft.
 
+**ITF-Runden (#160).** Markt-Zeilen haben keine Runde (`round` leer). `python -m src.odds.rounds` lädt einmalig die
+Regeltexte der ITF-Märkte von Kalshi nach `data/odds/history/kalshi_rounds.parquet`. `python -m src.sources.round_audit` teilt
+damit die ITF-Matches ab Juni 2026 in Hauptfeld, Qualifikation, unklar und „doppelt?“ und schreibt `data/round_audit.csv`
+(Spalten `klasse`, `runde`, `beleg`, `label`). Die Klasse folgt aus dem weiteren Turnierverlauf und ist deshalb nur für die
+Rückschau gedacht. Weder der Build noch das Modell liest eine der beiden Dateien.
+
 **Markt-Namen (#41).** `python -m src.sources.identity_audit` legt `data/identity_audit.csv` an.
 Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `--cutoff YYYYMMDD`
 ändern Eingabedatei und Stichtag (Standard 01.06.2026). Eine Zeile je neuem Namen und möglichem
@@ -961,6 +967,7 @@ Historische Preise abgerechneter Tennis-Match-Märkte von Polymarket (Gamma-API,
 ```bash
 python -m src.odds.history                          # beide Venues nachladen, nur neue Märkte (erster Lauf ~1-2 h)
 python -m src.odds.history --levels main,challenger # Kalshi ohne ITF (geteilte IP)
+python -m src.odds.rounds                           # ITF-Runden aus den Regeltexten von Kalshi (einmalig, #160)
 python -m src.odds.report                           # Log Loss / Kalibrierung der PM-Closing-Preise
 ```
 
