@@ -124,8 +124,8 @@ class TourIndex:
 def resolve_markets(reference, markets, registry, people=()):
     """Pro Tour und Tag. Gleich geschriebene Namen bleiben erhalten. Nur neue Namen auf alte umleiten.
 
-    people: Namen aus der Spielerliste. Stehen dort beide Schreibweisen, sind es zwei Personen ('Pedro Rodrigues' und
-    'Pedro Rodrigues Longobardi'), auch wenn eine Quelle die eine wie die andere nennt.
+    people: (Name, Geburtsdatum) aus der Spielerliste. Stehen dort beide Schreibweisen mit verschiedenem Geburtsdatum, sind
+    es zwei Personen ('Pedro Rodrigues' und 'Pedro Rodrigues Longobardi'), auch wenn eine Quelle beide gleich nennt.
 
     Die alte Initial-Regel läuft nur zum Vergleich mit. Pro abweichender Entscheidung die Anzahl der
     betroffenen Namensvorkommen für update_state.json ausgeben. Keine rückwirkenden Alias-Gruppen bilden.
@@ -148,7 +148,10 @@ def resolve_markets(reference, markets, registry, people=()):
     first, last, archive, report = {}, {}, set(), Counter()
     index, middle, confirmed = defaultdict(set), defaultdict(set), defaultdict(set)
     conflicts, met = set(), defaultdict(set)
-    people = {"".join(tokens(name)) for name in people}
+    born = defaultdict(set)
+    for name, dob in people:
+        if dob:
+            born["".join(tokens(name))].add(dob)
 
     def remember(name, day):
         if name not in last:
@@ -242,8 +245,8 @@ def resolve_markets(reference, markets, registry, people=()):
             return next(iter(candidates)) if len(candidates) == 1 else None
 
         def two_people(name, other):
-            return (not same_spelling(name, other) and "".join(tokens(name)) in people
-                    and "".join(tokens(other)) in people)
+            x, y = (born.get("".join(tokens(n)), ()) for n in (name, other))
+            return bool(x and y) and x.isdisjoint(y)
 
         mapped = {}
         for name in {n for r in rows for n in (r['winner_name'], r['loser_name'])}:

@@ -134,15 +134,15 @@ def test_opponent_already_linked_counts_as_the_same_opponent(first):
     assert rows[-2]['winner_name'] == ('Lina Vega' if first else 'Vega Lina')
 
 
-def test_two_entries_in_the_player_list_are_two_people():
-    """Polymarket kürzt 'Pablo Rios Longo' zu 'Pablo Rios'. So heißt aber ein anderer Spieler der Liste."""
-    def rows():
-        return [fixture('Pablo Rios Longo'), fixture('Pablo Rios', source='polymarket', event='ITF Delta')]
-
-    known, both = rows(), rows()
-    resolve([archive('Pablo Rios')], known, ['Pablo Rios'])
-    resolve([archive('Pablo Rios')], both, ['Pablo Rios', 'Pablo Rios Longo'])
-    assert known[0]['winner_name'] == 'Pablo Rios' and both[0]['winner_name'] == 'Pablo Rios Longo'
+@pytest.mark.parametrize('dob,two', [('20080617', True), ('20060405', False), ('', False), (None, False)])
+def test_two_birth_dates_in_the_player_list_are_two_people(dob, two):
+    """
+    Polymarket kürzt 'Pablo Rios Longo' zu 'Pablo Rios'. So heißt aber ein anderer Spieler der Liste. Ohne zweites
+    Geburtsdatum ist das offen: Die Liste führt manche Spieler doppelt.
+    """
+    rows = [fixture('Pablo Rios Longo'), fixture('Pablo Rios', source='polymarket', event='ITF Delta')]
+    resolve([archive('Pablo Rios')], rows, [('Pablo Rios', '20060405'), ('Pablo Rios Longo', dob)])
+    assert rows[0]['winner_name'] == ('Pablo Rios Longo' if two else 'Pablo Rios')
 
 
 def test_winner_does_not_influence_the_names():
@@ -294,6 +294,14 @@ def test_second_source_corroborates_variant_only_forward_and_not_two_archive_pla
 def test_manual_aliases_scoped_to_tour():
     assert manual_aliases()['wta', 'Sanders S.'] == 'Storm Hunter'
     assert ('atp', 'Sanders S.') not in manual_aliases()
+
+
+def test_market_name_never_points_to_an_alias():
+    """TML führt 'Jeffrey John Wolf', die Tabelle nennt ihn 'J J Wolf'. Eine dritte Schreibweise muss dort landen."""
+    tml = {**fixture('Jeffrey John Wolf', 'Ada Blue', '20260630', 'tml', 'Delta'), 'score': '6-4 6-4', 'round': 'R32'}
+    rows, _ = build.build([archive('J J Wolf'), archive('Rene Birk')], [], [], tml_rows=[tml],
+                          market_rows=[fixture('JEFFREY John Wolf', 'Andrea Mills', '20260720')])
+    assert {r['winner_name'] for r in rows if r['winner_name'] != 'Rene Birk'} == {'J J Wolf'}
 
 
 def test_manual_alias_reaches_market_rows_before_the_comparison():

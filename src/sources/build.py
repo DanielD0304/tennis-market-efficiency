@@ -25,6 +25,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from functools import lru_cache, partial
+from itertools import chain
 
 from ..names import candidate_keys, given_prefix
 from .common import ENTRY_SOURCE_COLUMNS, LEVELS, ODDS_COLUMNS, ODDS_PAIRS, STAT_COLUMNS
@@ -730,13 +731,17 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     reference = sackmann_rows + tml_rows + tuk_rows + espn_rows
     tour = reference[0].get('tour') or 'atp'
     manual = manual_aliases()
-    for r in market_rows:
+
+    def alias(name):
+        return manual.get((tour, name), name)
+
+    for r in chain(reference, market_rows):  # überall zuerst, damit kein Markt-Name mehr auf einen Alias zeigt
         for side in ('winner_name', 'loser_name'):
-            r[side] = manual.get((tour, r[side]), r[side])
-    decisions = resolve_markets(reference, market_rows, registry, [p['name'] for p in players])
+            r[side] = alias(r[side])
+    decisions = resolve_markets(reference, market_rows, registry, [(p['name'], p.get('dob')) for p in players])
     for r in reference:
         for side in ('winner_name', 'loser_name'):
-            r[side] = registry.canonical(manual.get((tour, r[side]), r[side]))
+            r[side] = alias(registry.canonical(r[side]))
     del reference
     # Führt das Archiv einen Spieler in zwei Schreibungen ('Hee Rae Im', 'Heerae Im'), steht er jetzt überall unter einer.
     # Die Markt-Zeilen ziehen nach, aber nur bei denselben Buchstaben. Wer gemeint ist, entscheidet resolve_markets.
@@ -744,7 +749,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         for side in ('winner_name', 'loser_name'):
             name = registry.canonical(r[side])
             if _norm(name) and _norm(name) == _norm(r[side]):
-                r[side] = name
+                r[side] = alias(name)
 
     cutoff = max((r['tourney_date'] for r in sackmann_rows), default="00000000")
     sack_count = Counter(n for r in sackmann_rows for n in (r['winner_name'], r['loser_name']))
