@@ -483,6 +483,70 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Quoten am falschen Match (#83)
+
+Datenprüfung vom 24. und 25.12.2026. Neubau ohne Netz aus denselben Rohdaten wie bei #40 (Stand vorher `fd62b621a974`,
+nachher `7c10abd8e2f2`). Die Regel steht in `DETAILS.md` unter „Neuauflagen“, die Wirkung auf den Gap in
+[`BASELINE.md`](BASELINE.md#wirkung-von-83).
+
+**Ursache.** Das Zeitfenster zu Sackmann reicht 16 Tage. Spielte dieselbe Paarung darin zweimal, nahm der Abgleich das
+erste Match. Beispiel: Li – Stephens spielten in Auckland (Start 30.12.2024) und eine Woche später in Hobart. Auckland
+trug den Spieltag aus Hobart, Hobart hatte keine Quote. Von den tennis-data-Zeilen mit mehreren Kandidaten (ATP 719,
+WTA 477) landeten 468 und 285 am falschen Match.
+
+| | ATP vorher | ATP nachher | WTA vorher | WTA nachher |
+|---|---:|---:|---:|---:|
+| Matches mit Bet365-Quote seit 2015 | 29.575 | 30.008 | 27.900 | 28.188 |
+| Haupttour 2021–2024 mit scharfem Preis | 10.390 | 10.536 | 9.649 | 9.764 |
+| Spätere Runde an einem früheren Tag | 219 | 1 | 115 | 0 |
+| Spieltag über 15 Tage nach Turnierstart | 18 | 5 | 17 | 0 |
+
+- **Unabhängige Kontrolle:** Der Weltranglistenplatz aus tennis-data dient der Regel nicht. Er stimmt bei neuen
+  Zuordnungen für beide Spieler in 98,2 % (ATP, 455) und 95,7 % (WTA, 279) der Fälle mit Sackmann überein, bei
+  unveränderten in 98,2 % und 96,8 %, bei aufgelösten in 29 % (38 Fälle).
+- tennis-data führt keine Qualifikation. Vorher trugen trotzdem 40 Qualifikationsspiele der Haupttour eine Quote, jetzt
+  keines.
+- Haupttour 2021–2024: 282 Matches bekommen eine Quote (ATP 160, WTA 122), 20 verlieren eine falsche, bei 4 wechselt
+  sie. Vor Juni 2026 kommt keine Zeile hinzu und keine fällt weg, dort ändern sich nur Quoten und Spieltage.
+- Ab Juni 2026 kommen 207 Matches hinzu, die bisher als Duplikat der ersten Begegnung wegfielen, 11 Duplikate gehen.
+- Übrig bleibt ein Fall mit falscher Reihenfolge (Challenger Neapel, 24.03.2026). Die 5 späten Spieltage sind die US
+  Open 2026, deren Start dort ab der Qualifikation zählt.
+- Der Neubau ist wiederholbar: `PYTHONHASHSEED` 0 und 3 ergeben auf beiden Touren dieselben Zeilen in derselben
+  Reihenfolge. Die Bauzeit ist unverändert (rund 150 CPU-Sekunden für ATP, 130 für WTA).
+
+**Falsche Quoten in der Quelle.** Die beiden Beispiele aus dem Issue (Tour Finals 14.11.2025, Shanghai 12.10.2026) stehen
+schon in der Datei von tennis-data falsch. Verglichen mit Kalshi und Polymarket eine Stunde vor Beginn (4.429 Matches ab
+29.09.2025, beide Märkte stabil und einig) liegt der Abstand der Siegchance im Median bei 0,007 und in 99,5 % der Fälle
+unter 0,053. Bei 7 Matches sind es mehr als 0,15, ihre Quoten werden geleert:
+
+| Match | Siegchance laut tennis-data | Kalshi und Polymarket |
+|---|---:|---:|
+| Tour Finals RR, 14.11.2025: Auger-Aliassime – Zverev | 0,81 | 0,39 |
+| Madrid R32, 25.04.2026: Osaka – Kalinina | 0,97 | 0,58 |
+| Madrid R64, 26.04.2026: Tsitsipas – Bublik | 0,82 | 0,37 |
+| Madrid QF, 29.04.2026: Fils – Lehecka | 0,80 | 0,62 |
+| Madrid QF, 30.04.2026: Zverev – Cobolli | 0,90 | 0,68 |
+| Wimbledon SF, 10.07.2026: Zverev – Fery | 0,16 | 0,86 |
+| Shanghai R32, 12.10.2026: Bergs – Alcaraz | 0,92 | 0,08 |
+
+Angegeben ist die Chance des späteren Siegers. Bis auf diese 7 Zeilen gleicht der endgültige Stand dem gemessenen.
+
+- **Richtung:** In 6 der 7 Fälle gibt tennis-data dem späteren Sieger eine zu hohe Chance. Solche Quoten lassen den Markt
+  besser aussehen, als er war. Auf den Vorhersagen aus „Wirkung von #40 und #76“ (2025–2026) sinkt der ATP-Gap ohne die
+  3 betroffenen Matches mit scharfem Preis von +0,00920 auf +0,00895, WTA bleibt gleich.
+- **Grenze:** Vor Herbst 2025 fehlt ein unabhängiger Preis. Dort können vergleichbare Fehler stehen, bei gleicher
+  Häufigkeit ein bis zwei je 1.000 Matches. Die Abweichung vom eigenen Modell taugt nicht als Beleg, weil das dem Modell
+  helfen würde.
+- **Späte Kurse:** tennis-data hat keinen Zeitstempel. 6.119 Preise der Betfair Exchange weichen höchstens 0,067 vom
+  Durchschnitt derselben Zeile ab, Betfair allein ist also nicht auffällig. Spätkurse, die alle Anbieter einer Zeile
+  betreffen, fallen so nicht auf. Die vier Fälle aus Madrid 2026 sehen danach aus, belegt ist es nicht.
+- **Gleiche Quoten bei zwei Matches eines Turniers:** Jede tennis-data-Zeile hängt an höchstens einem Match und umgekehrt.
+  Gleiche Quoten von Pinnacle, Bet365 und das gleiche Maximum haben seit 2015 trotzdem 28 ATP- und 16 WTA-Paare. Das ist
+  fast immer Zufall durch gerundete Quoten. Mit gemeinsamem Spieler sind es 5 und 1, auf ATP mehr als erwartet
+  (1,1 statt 0,3 je 10.000 Paare). Darunter sind die Tour Finals 2025 und zwei Fälle im Dev-Fenster, bei denen auch der
+  Durchschnitt gleich ist (Giron, Melbourne 2021; Maria, Rabat 2023). Welches der beiden Matches dort die fremde Quote
+  trägt, ist nicht belegbar, sie bleiben stehen.
+
 ### Doppelte Markt-Zeilen (#40)
 
 Datenprüfung vom 24.12.2026: Neubau ohne Netz aus denselben Rohdaten wie bei #41 (`src.update_data.update(full=True)`,
@@ -499,12 +563,13 @@ der Markt-Zeilen. SHA-256 der CSV `ea4cf1389724` und `fd62b621a974`.
 - Weg sind 42 Zeilen, alle aus Kalshi (8) oder Polymarket (34) und alle ab Juni 2026. Zu jeder gibt es im neuen Stand
   das Gegenstück, einzeln geprüft. 6 Matches bekommen dabei ihren echten Spieltag, 1 Kalshi-Zeile einen anderen Rang.
 - Der Neubau ist nicht exakt wiederholbar: Zwei Läufe mit gleichem Code, aber anderem `PYTHONHASHSEED` unterscheiden
-  sich in 2 Zeilen ab Juni 2026, weil `MatchIndex.find` in der Reihenfolge einer Menge sucht (#83). Die Zahlen darüber
-  zur Wirkung stammen deshalb aus einem Vergleich mit gleichem Startwert (Daten ab 2025).
+  sich in 2 Zeilen ab Juni 2026, weil `MatchIndex.find` in der Reihenfolge einer Menge sucht (behoben mit #83). Die Zahlen
+  darüber zur Wirkung stammen deshalb aus einem Vergleich mit gleichem Startwert (Daten ab 2025).
 - Die übrigen 82 Paare sind echte Neuauflagen: beide aus Sackmann, mit verschiedenem Ergebnis.
 - Vor Juni 2026 ist jede Zeile gleich. Das Dev-Fenster 2021–2024 und die Annahmen darauf ändern sich also nicht. Ein
   Walk-forward wurde deshalb nicht gerechnet: 42 von 678.173 Zeilen liegen weit unter dem, was die Rauschgrenze zeigt.
-- Nicht erfasst: Matches, deren Spieltag schon falsch im Datensatz steht (gefunden: Genua, 21.09.2026). Ursache ist #83.
+- Nicht erfasst: Matches, deren Spieltag schon falsch im Datensatz steht (gefunden: Genua, 21.09.2026). Ursache war #83, die
+  Dublette ist dort behoben.
 
 ### Markt-Namen und ITF-Touren (#41, #28)
 
