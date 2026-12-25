@@ -615,6 +615,11 @@ gleicher Ausgang, höchstens ein Tag Abstand, passender Turniername, eine Zeile 
 - Eine Gegenprüfung aller 238 umbenannten Paare des ersten Stands fand keine nachgewiesene Verwechslung zweier Personen im
   Datensatz, aber ein falsches Ziel (Amr Elsayed, per Alias behoben) und fünf Paare, die sich lokal nicht klären lassen.
 
+**Aliase aus dem Rückblick.** Die Notiz vom 21.12.2026 in #41 rät von einer im Rückblick erzeugten Aliasliste ab. Die 48
+Einträge sind so entstanden, weil die Regel nur nach vorn wirkt und Schreibweisen aus TML und ESPN nicht erreicht. Sie legen
+fest, wer jemand ist, nicht wie ein Match ausging. Der Sieger diente nur dazu, Kandidaten auszuschließen. Live stünde eine
+solche Zuordnung aber erst fest, nachdem jemand sie eingetragen hat. Betroffen sind nur Zeilen ab 2025, nicht das Dev-Fenster.
+
 **Ziel aus #41 weiter verfehlt.** Höchstens das 1,3-Fache der Vorjahre wären bei den ATP-Namen rund 530. Schreibweisen
 erklären den Rest nicht: 2.052 der 2.152 ATP- und 917 der 943 WTA-Namen stehen in keiner Reihenfolge der Namensteile in der
 Spielerliste von Sackmann. Ob es Spieler aus Qualifikationen sind, die vorher nicht erfasst waren, prüft #160.
