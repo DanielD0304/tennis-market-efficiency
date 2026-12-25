@@ -202,6 +202,7 @@ def resolve_markets(reference, markets, registry):
                             and (last.get(other, '') >= start if other in archive
                                  else seniority(other, day) < seniority(name, day))):
                         confirmed[name].add(other)
+
         def known_as(name):
             """Der eine Spieler, für den diese Schreibweise steht, oder None (unbekannt oder mehrdeutig)."""
             similar = {n for k in keys(name) for n in index.get(k, ())}

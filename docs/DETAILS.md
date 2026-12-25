@@ -524,14 +524,21 @@ Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `-
 spätere Einsätze sind Prüfhilfen. Das Modell liest diese Datei nie.
 
 Beim Import verwirft `markets.pro_singles` erkennbare Doppel-, Junioren- und Show-Partien.
-`market_names.resolve_markets` verarbeitet den übrigen Spielplan tageweise. Für eine Zuordnung
-muss genau ein passender Kandidat in den zwölf Monaten davor aktiv gewesen sein. Volle Namen
-mit denselben Bestandteilen haben Vorrang. Beim Archiv kommen auch ein ausgelassener Zweitname
-oder eine durch eine zweite Quelle bestätigte Schreibweise infrage. Für diesen zweiten Fall müssen Tag,
-Turniername, Gegner, die ersten beiden Buchstaben des Vornamens und der letzte Namensteil
-(mindestens vier Zeichen) übereinstimmen. Getrennte Meldungen an unterschiedlichen Turnieren am
-selben Tag sperren die Zuordnung. Meldet eine Quelle beide mit verschiedenen Gegnern oder
-spielen sie gegeneinander, gilt das auch für spätere Termine.
+`market_names.resolve_markets` verarbeitet den übrigen Spielplan tageweise. Ein unbekannter Name wird einem bekannten
+Spieler zugeordnet, wenn es genau einen Kandidaten gibt:
+- **Gleiche Namensteile** in anderer Reihenfolge oder Trennung oder ein ausgelassener Zweitname: Der Kandidat muss in den
+  zwölf Monaten davor aktiv gewesen sein. Unterscheiden sich nur Groß-/Kleinschreibung, Akzente, Bindestriche oder
+  Leerzeichen, gilt keine Zeitgrenze.
+- **Dasselbe Match bei zwei Quellen:** gleicher Tag und gleicher Gegner, und jede Quelle führt nur einen Spieler gegen ihn.
+  Fehlt ein Namensteil oder sind der Nachname und die ersten beiden Buchstaben des Vornamens gleich, genügt ein Match.
+  Ist nur irgendein Namensteil gleich („Petr“ und „Pyotr Nesterov“), muss es an zwei Tagen so sein.
+- Wie die Quellen das Turnier nennen, spielt bei demselben Match keine Rolle („M15 Getxo“ und „ITF Getxo“, „ATP Umag“ und
+  „Croatia Open“). Nur zwei ITF-Turniere mit verschiedenen Orten bleiben ein Widerspruch.
+- Kennt das Archiv keine der beiden Schreibweisen, bleibt die zuerst gesehene.
+
+Steht der Kandidat am selben Tag in einem anderen Match, wird an diesem Tag nicht zugeordnet. Meldet eine Quelle beide mit
+verschiedenen Gegnern oder spielen sie gegeneinander, gilt das auch für spätere Termine. Namen mit Initialen
+(„J.J. Wolf“) löst keine Regel auf, sie stehen bei Bedarf in `src/sources/aliases.csv`.
 Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
 bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
 `market_names` in `update_state.json` protokolliert je Abweichung Tour, Eingabe, bisherige
