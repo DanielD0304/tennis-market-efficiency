@@ -12,13 +12,18 @@ from ..names import _ascii, MAX_ABBREVIATION
 
 @lru_cache(maxsize=1)
 def manual_aliases():
+    """
+    (Tour, Schreibweise) -> (Zielname, erstes Jahr) aus aliases.csv. Der Alias gilt für Turniere ab diesem Jahr, '' heißt
+    in allen Jahren. Ein Alias ohne `since` kann das Dev-Fenster ändern und braucht vorher eine Messung (#41).
+    """
     table = {}
     with Path(__file__).with_name('aliases.csv').open(encoding='utf-8', newline='') as f:
         for r in csv.DictReader(f):
             key = r['tour'], r['alias']
-            if key in table or key[0] not in ('atp', 'wta') or not all((key[1], r['canonical'], r['note'])):
+            if (key in table or key[0] not in ('atp', 'wta') or not all((key[1], r['canonical'], r['note']))
+                    or not re.fullmatch(r'(20\d\d)?', r['since'])):
                 raise ValueError(f'Ungültiger Alias in aliases.csv: {key}')
-            table[key] = r['canonical']
+            table[key] = r['canonical'], r['since']
     return table
 
 

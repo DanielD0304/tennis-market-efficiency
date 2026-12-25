@@ -732,16 +732,17 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     tour = reference[0].get('tour') or 'atp'
     manual = manual_aliases()
 
-    def alias(name):
-        return manual.get((tour, name), name)
+    def alias(row, name):
+        target, since = manual.get((tour, name), (name, ''))
+        return target if row['tourney_date'][:4] >= since else name
 
     for r in chain(reference, market_rows):  # überall zuerst, damit kein Markt-Name mehr auf einen Alias zeigt
         for side in ('winner_name', 'loser_name'):
-            r[side] = alias(r[side])
+            r[side] = alias(r, r[side])
     decisions = resolve_markets(reference, market_rows, registry, [(p['name'], p.get('dob')) for p in players])
     for r in reference:
         for side in ('winner_name', 'loser_name'):
-            r[side] = alias(registry.canonical(r[side]))
+            r[side] = alias(r, registry.canonical(r[side]))
     del reference
     # Führt das Archiv einen Spieler in zwei Schreibungen ('Hee Rae Im', 'Heerae Im'), steht er jetzt überall unter einer.
     # Die Markt-Zeilen ziehen nach, aber nur bei denselben Buchstaben. Wer gemeint ist, entscheidet resolve_markets.
@@ -749,7 +750,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         for side in ('winner_name', 'loser_name'):
             name = registry.canonical(r[side])
             if _norm(name) and _norm(name) == _norm(r[side]):
-                r[side] = alias(name)
+                r[side] = alias(r, name)
 
     cutoff = max((r['tourney_date'] for r in sackmann_rows), default="00000000")
     sack_count = Counter(n for r in sackmann_rows for n in (r['winner_name'], r['loser_name']))

@@ -617,8 +617,13 @@ gleicher Ausgang, höchstens ein Tag Abstand, passender Turniername, eine Zeile 
 
 **Aliase aus dem Rückblick.** Die Notiz vom 21.12.2026 in #41 rät von einer im Rückblick erzeugten Aliasliste ab. Die 48
 Einträge sind so entstanden, weil die Regel nur nach vorn wirkt und Schreibweisen aus TML und ESPN nicht erreicht. Sie legen
-fest, wer jemand ist, nicht wie ein Match ausging. Der Sieger diente nur dazu, Kandidaten auszuschließen. Live stünde eine
-solche Zuordnung aber erst fest, nachdem jemand sie eingetragen hat. Betroffen sind nur Zeilen ab 2025, nicht das Dev-Fenster.
+fest, wer jemand ist, nicht wie ein Match ausging. Live stünde eine solche Zuordnung aber erst fest, nachdem jemand sie
+eingetragen hat. Die Auswahl hat auch die Sieger verglichen, anders als die Regel: 45 von 79 Vorschlägen wurden aufgenommen,
+bei ihnen nennen die Quellen in 558 gemeinsamen Matches denselben Sieger und in einem verschiedene (Dimitris Azoidis, gleiches
+Geburtsdatum). Wegen des Siegers fiel kein Vorschlag heraus. Über die Aliase entscheidet Daniel (`ROADMAP.md`).
+
+Seit dem Review gelten die 48 Aliase im Code erst ab 2025 (`since`). Auf allen 825.670 Quellzeilen liefert diese Fassung
+dieselben Namen wie `8f29fe2`, die Zahlen hier gelten also weiter. Vor 2025 trifft keiner von ihnen eine Zeile.
 
 **Ziel aus #41 weiter verfehlt.** Höchstens das 1,3-Fache der Vorjahre wären bei den ATP-Namen rund 530. Schreibweisen
 erklären den Rest nicht: 2.052 der 2.152 ATP- und 917 der 943 WTA-Namen stehen in keiner Reihenfolge der Namensteile in der

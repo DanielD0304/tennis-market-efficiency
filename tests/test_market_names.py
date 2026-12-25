@@ -292,8 +292,39 @@ def test_second_source_corroborates_variant_only_forward_and_not_two_archive_pla
 
 
 def test_manual_aliases_scoped_to_tour():
-    assert manual_aliases()['wta', 'Sanders S.'] == 'Storm Hunter'
+    assert manual_aliases()['wta', 'Sanders S.'] == ('Storm Hunter', '')
     assert ('atp', 'Sanders S.') not in manual_aliases()
+
+
+def test_new_aliases_cannot_change_the_dev_window():
+    """
+    Nur diese sechs Aliase gelten in allen Jahren, sie stecken schon in den Daten hinter allen Messungen. Ein weiterer
+    ohne `since` ab 2025 ändert womöglich 2021–2024: erst nach docs/EXPERIMENTS.md messen, dann hier aufnehmen (#41).
+    """
+    assert {k for k, (_, since) in manual_aliases().items() if since < '2025'} == {
+        ('atp', 'Barrios M.'), ('atp', 'Schwaerzler J.J.'), ('wta', 'Gavrilova D.'), ('wta', 'Kozlova K.'),
+        ('wta', 'Kuzmova V.'), ('wta', 'Sanders S.')}
+
+
+@pytest.mark.parametrize('source', ['sackmann', 'tml'])
+def test_alias_leaves_rows_before_its_first_year(source, monkeypatch):
+    """Dieselbe Schreibweise in allen Quellen: 2024 bleibt sie stehen, ab 2025 gilt der Zielname."""
+    def rows():
+        kw = {'level': 'itf', 'round': 'R32', 'score': '6-4 6-4'}
+        old = [match_row(source, 'Mila Cole', 'Rene Birk', day, 't' + day, 'M15 Alpha', **kw) for day in ('20240610', '20241230')]
+        new = [match_row(source, 'Mila Cole', 'Rene Birk', '20250106', 'neu', 'M15 Alpha', **kw)]
+        first = [match_row('sackmann', 'Tessa Vane', 'Rene Birk', '20240108', 's', 'M15 Alpha', **kw)]
+        market = [fixture('Mila Cole', 'Ada Blue', '20250620')]
+        sack, tml = (first + old + new, []) if source == 'sackmann' else (first, old + new)
+        return {r['tourney_date']: r['winner_name'] for r in _market_build(sack, tml, market)[0]}
+
+    monkeypatch.setattr(build, 'manual_aliases', dict)
+    without = rows()
+    monkeypatch.setattr(build, 'manual_aliases', lambda: {('atp', 'Mila Cole'): ('Tessa Vane', '2025')})
+    with_alias = rows()
+    before = {d: n for d, n in without.items() if d < '2025'}
+    assert before == {d: n for d, n in with_alias.items() if d < '2025'} and before['20240610'] == 'Mila Cole'
+    assert {n for d, n in with_alias.items() if d >= '2025'} == {'Tessa Vane'}
 
 
 def test_market_name_never_points_to_an_alias():

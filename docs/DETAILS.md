@@ -480,7 +480,7 @@ Sackmann-Ende gibt es für ein Match oft keine zweite Quelle, an der sich eine S
   `Caty Mcnally`), belegt dasselbe Match den Zusammenhang: gleiches Zeitfenster, gleiches Ergebnis über mindestens
   zwei Sätze, der Gegner stimmt, der Nachname auch (`MatchIndex.find_by_score`, Zähler `score_matches`).
 - Für belegte Sonderfälle wie Namenswechsel gibt es `src/sources/aliases.csv`. Jede Zeile enthält
-  Schreibweise, Zielname, Tour und Begründung.
+  Schreibweise, Zielname, Tour, erstes Jahr (`since`) und Begründung.
 - Kurzformen ohne Zuordnung werden nicht still zu Spielern: `update_data` gibt eine Warnung aus und schreibt sie als
   `unresolved_names` nach `data/update_state.json`. `tuk_unmatched` zählt die tennis-data-Zeilen vor dem Sackmann-Ende
   ohne Gegenstück (ihre Quoten fehlen im Datensatz), `tuk_unmatched_names` nennt die häufigsten Namen.
@@ -545,9 +545,14 @@ bekommen auch die Markt-Zeilen die eine, die der Datensatz verwendet.
 
 Die Regel ändert nur Markt-Zeilen und wirkt nur nach vorn. Schreibweisen aus TML und ESPN, Namen mit Initialen
 („J.J. Wolf“), Namenswechsel und Zuordnungen, die sich erst spät bestätigen, stehen deshalb in `src/sources/aliases.csv`.
-Die Tabelle gilt für alle Quellen und Jahre und wird zuerst angewendet. Aufgenommen wird eine Schreibweise, wenn an
-mindestens drei Tagen dasselbe Match mit demselben Sieger unter beiden Namen vorkommt oder das Geburtsdatum passt, und
-wenn nichts widerspricht. Die Spalte `note` nennt den Beleg.
+Die Tabelle gilt für alle Quellen und wird zuerst angewendet. Ein Alias mit `since` wirkt erst auf Turniere ab diesem Jahr,
+neue Einträge stehen auf 2025. So können sie das Dev-Fenster 2021–2024 nicht ändern, ein Test lehnt weitere Einträge ohne
+diese Grenze ab. Wer sie weglassen will, misst vorher nach `EXPERIMENTS.md`.
+
+Aufgenommen wurde eine Schreibweise, wenn an mindestens drei Tagen dasselbe Match unter beiden Namen vorkommt oder das
+Geburtsdatum passt, und wenn höchstens ein Zehntel dieser Matches verschiedene Sieger nennt. Ob solche Aliase aus dem
+Rückblick bleiben, entscheidet Daniel (`ROADMAP.md`, 25.12.2026). Die Spalte `note` nennt den Beleg.
+
 Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
 bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
 `market_names` in `update_state.json` protokolliert je Abweichung Tour, Eingabe, bisherige
