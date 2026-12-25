@@ -480,7 +480,7 @@ Sackmann-Ende gibt es für ein Match oft keine zweite Quelle, an der sich eine S
   `Caty Mcnally`), belegt dasselbe Match den Zusammenhang: gleiches Zeitfenster, gleiches Ergebnis über mindestens
   zwei Sätze, der Gegner stimmt, der Nachname auch (`MatchIndex.find_by_score`, Zähler `score_matches`).
 - Für belegte Sonderfälle wie Namenswechsel gibt es `src/sources/aliases.csv`. Jede Zeile enthält
-  Schreibweise, Zielname, Tour und Begründung.
+  Schreibweise, Zielname, Tour, erstes Jahr (`since`) und Begründung.
 - Kurzformen ohne Zuordnung werden nicht still zu Spielern: `update_data` gibt eine Warnung aus und schreibt sie als
   `unresolved_names` nach `data/update_state.json`. `tuk_unmatched` zählt die tennis-data-Zeilen vor dem Sackmann-Ende
   ohne Gegenstück (ihre Quoten fehlen im Datensatz), `tuk_unmatched_names` nennt die häufigsten Namen.
@@ -524,14 +524,35 @@ Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `-
 spätere Einsätze sind Prüfhilfen. Das Modell liest diese Datei nie.
 
 Beim Import verwirft `markets.pro_singles` erkennbare Doppel-, Junioren- und Show-Partien.
-`market_names.resolve_markets` verarbeitet den übrigen Spielplan tageweise. Für eine Zuordnung
-muss genau ein passender Kandidat in den zwölf Monaten davor aktiv gewesen sein. Volle Namen
-mit denselben Bestandteilen haben Vorrang. Beim Archiv kommen auch ein ausgelassener Zweitname
-oder eine durch eine zweite Quelle bestätigte Schreibweise infrage. Für diesen zweiten Fall müssen Tag,
-Turniername, Gegner, die ersten beiden Buchstaben des Vornamens und der letzte Namensteil
-(mindestens vier Zeichen) übereinstimmen. Getrennte Meldungen an unterschiedlichen Turnieren am
-selben Tag sperren die Zuordnung. Meldet eine Quelle beide mit verschiedenen Gegnern oder
-spielen sie gegeneinander, gilt das auch für spätere Termine.
+`market_names.resolve_markets` verarbeitet den übrigen Spielplan tageweise. Ein unbekannter Name wird einem bekannten
+Spieler zugeordnet, wenn es genau einen Kandidaten gibt:
+- **Gleiche Namensteile** in anderer Reihenfolge oder Trennung oder ein ausgelassener Zweitname: Der Kandidat muss in den
+  zwölf Monaten davor aktiv gewesen sein. Unterscheiden sich nur Groß-/Kleinschreibung, Akzente, Bindestriche oder
+  Leerzeichen, gilt keine Zeitgrenze.
+- **Dasselbe Match bei zwei Quellen:** gleicher Tag und gleicher Gegner, und jede Quelle führt nur einen Spieler gegen ihn.
+  Fehlt ein Namensteil oder sind der Nachname und die ersten beiden Buchstaben des Vornamens gleich, genügt ein Match.
+  Ist nur irgendein Namensteil gleich („Petr“ und „Pyotr Nesterov“), muss es an zwei Tagen so sein. Der Gegner gilt auch
+  dann als gleich, wenn seine beiden Schreibweisen schon verknüpft sind.
+- Wie die Quellen das Turnier nennen, spielt bei demselben Match keine Rolle („M15 Getxo“ und „ITF Getxo“, „ATP Umag“ und
+  „Croatia Open“). Nur zwei ITF-Turniere mit verschiedenen Orten bleiben ein Widerspruch.
+- Kennt das Archiv keine der beiden Schreibweisen, bleibt die zuerst gesehene.
+
+Steht der Kandidat am selben Tag in einem anderen Match, wird an diesem Tag nicht zugeordnet, außer die Namen unterscheiden
+sich nur in der Schreibung. Führt **eine** Quelle beide am selben Tag an verschiedenen Turnieren gegen verschiedene Gegner
+oder spielen sie gegeneinander, gilt das auch für spätere Termine. Stehen beide mit verschiedenem Geburtsdatum in der
+Spielerliste, sind es zwei Personen. Führt das Archiv einen Spieler in zwei Schreibungen („Hee Rae Im“, „Heerae Im“),
+bekommen auch die Markt-Zeilen die eine, die der Datensatz verwendet.
+
+Die Regel ändert nur Markt-Zeilen und wirkt nur nach vorn. Schreibweisen aus TML und ESPN, Namen mit Initialen
+(„J.J. Wolf“), Namenswechsel und Zuordnungen, die sich erst spät bestätigen, stehen deshalb in `src/sources/aliases.csv`.
+Die Tabelle gilt für alle Quellen und wird zuerst angewendet. Ein Alias mit `since` wirkt erst auf Turniere ab diesem Jahr,
+neue Einträge stehen auf 2025. So können sie das Dev-Fenster 2021–2024 nicht ändern, ein Test lehnt weitere Einträge ohne
+diese Grenze ab. Wer sie weglassen will, misst vorher nach `EXPERIMENTS.md`.
+
+Aufgenommen wurde eine Schreibweise, wenn an mindestens drei Tagen dasselbe Match unter beiden Namen vorkommt oder das
+Geburtsdatum passt, und wenn höchstens ein Zehntel dieser Matches verschiedene Sieger nennt. Solche Aliase aus dem
+Rückblick sind erlaubt (Entscheidung vom 25.12.2026, `ROADMAP.md`). Die Spalte `note` nennt den Beleg.
+
 Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
 bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
 `market_names` in `update_state.json` protokolliert je Abweichung Tour, Eingabe, bisherige
