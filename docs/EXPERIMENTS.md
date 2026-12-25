@@ -620,7 +620,7 @@ Einträge sind so entstanden, weil die Regel nur nach vorn wirkt und Schreibweis
 fest, wer jemand ist, nicht wie ein Match ausging. Live stünde eine solche Zuordnung aber erst fest, nachdem jemand sie
 eingetragen hat. Die Auswahl hat auch die Sieger verglichen, anders als die Regel: 45 von 79 Vorschlägen wurden aufgenommen,
 bei ihnen nennen die Quellen in 558 gemeinsamen Matches denselben Sieger und in einem verschiedene (Dimitris Azoidis, gleiches
-Geburtsdatum). Wegen des Siegers fiel kein Vorschlag heraus. Über die Aliase entscheidet Daniel (`ROADMAP.md`).
+Geburtsdatum). Wegen des Siegers fiel kein Vorschlag heraus. Daniel hat die Aliase am 25.12.2026 bestätigt (`ROADMAP.md`).
 
 Seit dem Review gelten die 48 Aliase im Code erst ab 2025 (`since`). Auf allen 825.670 Quellzeilen liefert diese Fassung
 dieselben Namen wie `8f29fe2`, die Zahlen hier gelten also weiter. Vor 2025 trifft keiner von ihnen eine Zeile.

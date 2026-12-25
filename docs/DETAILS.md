@@ -550,8 +550,8 @@ neue Einträge stehen auf 2025. So können sie das Dev-Fenster 2021–2024 nicht
 diese Grenze ab. Wer sie weglassen will, misst vorher nach `EXPERIMENTS.md`.
 
 Aufgenommen wurde eine Schreibweise, wenn an mindestens drei Tagen dasselbe Match unter beiden Namen vorkommt oder das
-Geburtsdatum passt, und wenn höchstens ein Zehntel dieser Matches verschiedene Sieger nennt. Ob solche Aliase aus dem
-Rückblick bleiben, entscheidet Daniel (`ROADMAP.md`, 25.12.2026). Die Spalte `note` nennt den Beleg.
+Geburtsdatum passt, und wenn höchstens ein Zehntel dieser Matches verschiedene Sieger nennt. Solche Aliase aus dem
+Rückblick sind erlaubt (Entscheidung vom 25.12.2026, `ROADMAP.md`). Die Spalte `note` nennt den Beleg.
 
 Kein späterer Konflikt ändert die Vergangenheit. Zwei bereits bekannte Archivnamen
 bleiben getrennt. Marktduplikate dürfen keine rückwirkenden Alias-Gruppen mehr bilden.
