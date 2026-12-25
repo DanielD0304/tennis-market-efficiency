@@ -635,9 +635,24 @@ Zukunft), #171 (Spieler, die das Archiv doppelt führt), #172 (Stammdaten von Na
 
 **Marktvergleich.** Auf dem Dev-Fenster ist kein Walk-forward gerechnet, weil sich dort keine Zeile ändert. Das gilt auch für
 die lange Historie ab 2005: Die neuen Aliase treffen dort nur Zeilen aus 2026, „J J Wolf“ steht schon in der richtigen
-Schreibweise. Ein Bericht für 2026 vorher und nachher (jährlicher Refit) dient nur der Einordnung und steht nach Abschluss in
-#41. Betroffen sind auf der Haupttour seit Juni 2026 484 von 3.436 Matches (ATP 219, WTA 265), in denen mindestens ein Spieler
-jetzt eine andere Vorgeschichte hat.
+Schreibweise. Betroffen sind auf der Haupttour seit Juni 2026 484 von 3.436 Matches (ATP 219, WTA 265), in denen mindestens
+ein Spieler jetzt eine andere Vorgeschichte hat.
+
+Zur Einordnung ein Bericht für 2026 (Code `3b9c9f8`, Haupttour mit scharfem Preis, jährlicher Refit). 2026 ist verbraucht
+(#86), davon hängt keine Entscheidung ab. Je Datenstand und Tour einmal
+`python -m src.evaluation.backtest --start 2026 --end 2026 --tour <tour> --models market,elo2,gbdt --level all --gbdt-refit year --no-refresh`:
+
+| | n | Gap vorher | Gap nachher | Differenz je Match | 95-%-KI |
+|---|---:|---:|---:|---:|---|
+| ATP 2026 | 2.473 | +0,0063 | +0,0064 | +0,0001 | [−0,0001, +0,0003] |
+| davon ab Juni | 1.297 | +0,0065 | +0,0067 | +0,0002 | [−0,0001, +0,0006] |
+| WTA 2026 | 2.390 | +0,0084 | +0,0082 | −0,0002 | [−0,0011, +0,0008] |
+| davon ab Juni | 1.275 | +0,0082 | +0,0080 | −0,0002 | [−0,0017, +0,0013] |
+
+**Kein messbarer Effekt auf den Gap.** Alle Differenzen liegen unter der Rauschgrenze von 0,0007, und alle Intervalle enthalten
+null. Verglichen sind nur Matches, die in beiden Ständen gleich heißen (je Tour fehlt eins), das Intervall ist ein
+Block-Bootstrap über Turniere. Auf der ATP sind die Prognosen bis Mai identisch. Auf der WTA ändern sich fast alle leicht,
+weil vier Zeilen aus 2025 im Training anders sind. Aufwand je Lauf 125 bis 179 CPU-Minuten, Spitzenspeicher 4,5 GB.
 
 Aufwand des Neubaus: 649 CPU-Sekunden, Spitzenspeicher 4,0 GB.
 
