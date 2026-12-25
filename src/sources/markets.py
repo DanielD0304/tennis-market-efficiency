@@ -28,6 +28,22 @@ SHOW = re.compile(r'\b(?:exhibitions?|show(?:match)?s?|six kings slam|laver cup|
 TEAM = re.compile(r'[/&+]')
 
 
+# Ein Preis zählt nur als Beleg, wenn genug gehandelt wurde und er sich in den Stunden vor Beginn kaum bewegt hat
+MIN_VOLUME, MAX_MOVE = 50_000, 0.05
+
+
+def pre_match_price(r):
+    """
+    Preis von player_a eine Stunde vor Beginn, None ohne belastbaren Preis (zu wenig Umsatz, kein Preis sechs Stunden
+    vorher oder Bewegung über MAX_MOVE, 0,5 = Platzhalter eines leeren Orderbuchs). Nur zur Prüfung der Quoten in build.py.
+    """
+    late, early, volume = (r.get(c) for c in ('t1h_price_a', 't6h_price_a', 'volume'))
+    if any(v is None or v != v for v in (late, early, volume)):
+        return None
+    ok = volume >= MIN_VOLUME and abs(late - early) <= MAX_MOVE and 0 < late < 1 and late != 0.5
+    return float(late) if ok else None
+
+
 def pro_singles(tourney, a, b):
     """Keine Rundentitel wie 'Next Gen' oder 'Qualifying' pauschal aussortieren."""
     return (not any(pattern.search(str(tourney)) for pattern in (JUNIOR, DOUBLES, SHOW)) and
@@ -57,12 +73,14 @@ def market_rows(df, venue, tour_index=None):
             continue
         if not isinstance(level, str) or not level:
             level = None  # auch NaN aus dem Parquet: build.py bestimmt das Level über den Turniernamen
+        price = pre_match_price(r)
         rows.append({
             'tour': tour, 'level': level, 'tourney_id': f"{venue}-{r.get('tourney') or day}",
             'tourney_name': r.get('tourney') or '', 'tourney_level': LEVEL_CODES.get(level, ''),
             'tourney_date': day, 'match_date': day, 'round': '', 'best_of': 3,
             'winner_name': winner, 'loser_name': loser, 'score': '', 'status': 'completed',
             'source': venue, 'market_id': str(r['event_id']),
+            'winner_price': price if price is None or r['winner'] == 'a' else 1 - price,
         })
     return rows
 

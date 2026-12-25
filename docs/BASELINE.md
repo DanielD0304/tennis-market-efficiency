@@ -7,7 +7,9 @@ Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), Ziele in [`ROADM
 Feature-Gruppen (`feature_groups.DEFAULT_GROUPS`, seit der Kombination M2 vom 19.12.2026: ATP `activity` + `context` +
 `speed`, WTA `serve` + `elox` + `activity`, Punkt 5 geprüft, siehe `ROADMAP.md`); das alte Modell heißt jetzt
 `gbdt.plain:history=2015`. Wer die Zahlen unten nachrechnet, verwendet dieses Modell und den Stack
-`stack_elo2+gbdt.plain:history=2015`. Eine neue Baseline mit dem Standardmodell steht aus.
+`stack_elo2+gbdt.plain:history=2015`. Eine neue Baseline mit dem Standardmodell steht aus. Sie kommt nach den übrigen
+Datenkorrekturen aus M1. Die Zahlen unten stammen auch von vor der Korrektur der Quoten
+([#83](#wirkung-von-83)).
 
 Seit #123 verwenden Backtest und Experiment-Runner für `gbdt` dieselbe Vorgeschichte wie das Live-Training
 (`feature_groups.DEFAULT_HISTORY`, ab 2005). Das Kürzel `plain` entfernt nur die Zusatzgruppen.
@@ -204,6 +206,33 @@ Stands gebaut. „alt" ist `main` vor beiden PRs (912c878), „nur PR 72" der St
   schon zurecht.
 
 Ergebnis: Beide Fixes machen die Zahlen ehrlicher, nicht besser. Das Modell war vorher leicht zu gut dargestellt.
+
+## Wirkung von #83
+
+Dieselbe Paarung zweimal binnen 16 Tagen: Bisher fehlte dem zweiten Match die Quote oder sie hing am falschen. Gemessen am
+25.12.2026 auf dem Dev-Fenster 2021–2024, Standardmodell `gbdt`, jährlicher Refit, beide Stände mit demselben Code
+(`f2d0a37`). SHA-256 der `matches.csv` vorher `fd62b621a974`, nachher `7c10abd8e2f2`. Rohdaten und
+`matches_from2005.csv` sind gleich.
+
+```bash
+python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --models market,elo2,gbdt --level all --gbdt-refit year --no-refresh --out data/wf_atp.parquet
+```
+
+| Tour | Stand | Haupttour-Matches | Markt | gbdt | Gap gbdt − Markt | 95-%-KI |
+|---|---|---:|---:|---:|---:|---|
+| ATP | vorher | 10.295 | 0,5846 | 0,5943 | +0,0097 | [+0,0070, +0,0125] |
+| ATP | nachher | 10.437 | 0,5854 | 0,5948 | +0,0094 | [+0,0066, +0,0123] |
+| WTA | vorher | 9.527 | 0,5861 | 0,5915 | +0,0054 | [+0,0027, +0,0082] |
+| WTA | nachher | 9.637 | 0,5866 | 0,5923 | +0,0056 | [+0,0029, +0,0086] |
+
+- Der Gap ändert sich um −0,0002 (ATP) und +0,0002 (WTA). Beides liegt unter der Rauschgrenze von 0,0007 (Abschnitt
+  „Rauschgrenze“). Die Korrektur macht die Stichprobe vollständiger, der Befund bleibt gleich.
+- Auf den Matches, die beide Stände enthalten, bleibt der Gap fast stehen: ATP 0,0095 → 0,0095 (10.281), WTA
+  0,0054 → 0,0055 (9.521).
+- Falsch zugeordnete Quoten sind selten, aber teuer: Die 14 ATP-Matches, die ihre Quote verlieren, hatten im Mittel
+  einen Gap von +0,13, die 6 der WTA +0,05. Neu dabei sind 156 (Gap +0,007) und 116 Matches (+0,019).
+- Kein Quartals-Refit und damit keine neue Baseline. Die Trainingszeilen vor 2015 (`matches_from2005.csv`) stammen in
+  beiden Ständen noch aus dem alten Abgleich. Je Lauf 109 bis 118 CPU-Minuten, Spitze 3,9 GB.
 
 ## Rauschgrenze
 

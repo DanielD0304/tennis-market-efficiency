@@ -494,7 +494,27 @@ vereinheitlicht sind (`build._drop_market_duplicates`, Zähler `renamed_duplicat
 Datensatz, wenn zwei Quellen denselben Spieler anders schrieben (`Mimi Xu` und `Mingge Xu`) oder die Schreibweisen
 des Siegers keinen gemeinsamen Nachnamen hatten (`Juan Martin` und `Juan Cruz Martin Manzano`). Damit eine
 Neuauflage derselben Paarung in der Woche danach erhalten bleibt, muss der Spieltag passen oder, wo nur der
-Turnierstart bekannt ist, der Turniername. Der erste Abgleich prüft das noch nicht (#83).
+Turnierstart bekannt ist, der Turniername.
+
+**Neuauflagen (#83).** Sackmann kennt nur den Turnierstart, das Zeitfenster reicht deshalb 16 Tage weit. Spielt dieselbe
+Paarung darin noch einmal, nahm der Abgleich bis zum 24.12.2026 das erste Match im Fenster. `build._match_rank`
+vergleicht jetzt alle Kandidaten:
+- Drei Belege zählen: Ergebnis (Games je Satz), Runde und Turnier (Start höchstens 4 Tage auseinander, mit gemeinsamem
+  Namenswort 7). Widersprechen zwei davon, ist es ein anderes Match, auch wenn es der einzige Kandidat ist. Einer darf
+  abweichen, etwa durch einen Tippfehler im Spielstand oder eine andere Zählung der Runden.
+- Innerhalb einer Quelle sind andere Runde oder anderes Turnier immer ein anderes Match.
+- Kalshi und Polymarket kennen weder Spielstand noch Runde. Für sie zählen Sieger, Turniername und Spieltag: Ein
+  bekannter Tag darf höchstens 2 Tage abweichen. Ist nur der Turnierstart bekannt, gilt der übliche Tag der Runde
+  (`ROUND_DAY`), damit das Finale am Sonntag nicht beim Turnier landet, das am Montag am selben Ort beginnt.
+- Zeilen ohne Spielstand-Feld (Vorhersagen, Quoten-Snapshots) kennen keinen Sieger. Für sie zählt nur der Spieltag.
+- Gleich gute Kandidaten entscheidet die Reihenfolge der Aufnahme. Der Neubau ist damit exakt wiederholbar.
+
+**Falsche Quoten in der Quelle (#83).** tennis-data trägt vereinzelt vertauschte oder fremde Quoten ein (Shanghai 2026:
+Bergs mit 1,06 Favorit gegen Alcaraz). `build._drop_contradicted_odds` leert die Quoten eines Matches, wenn Kalshi und
+Polymarket eine Stunde vor Beginn höchstens 5 Punkte auseinanderliegen, beide Preise stabil sind (sechs Stunden vorher
+höchstens 5 Punkte anders, mindestens 50.000 Umsatz) und die Quote mehr als 15 Punkte daneben liegt. Ergebnis und Modell
+spielen dabei keine Rolle. Zähler `odds_contradicted`, die Matches stehen als `contradicted_odds` in
+`data/update_state.json`. Das geht erst ab Herbst 2025, ältere Quoten bleiben ungeprüft.
 
 **Markt-Namen (#41).** `python -m src.sources.identity_audit` legt `data/identity_audit.csv` an.
 Für weitere Läufe einen freien Pfad mit `--output` wählen. `--matches` und `--cutoff YYYYMMDD`
