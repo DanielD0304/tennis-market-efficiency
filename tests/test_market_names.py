@@ -97,10 +97,92 @@ def test_observed_conflict_blocks_later_links_without_rewriting_the_past():
 
 def test_different_provider_labels_alone_cannot_permanently_block_a_name():
     rows = [fixture('Lina De Vega'),
-            fixture('Lina de Vega', 'Alma Jane Reed', source='polymarket', event='ITF Delta'),
+            fixture('Lina de Vega', 'Andrea Mills', source='polymarket', event='ITF Delta'),
             fixture('Lina De Vega', day='20260617')]
     resolve([archive('Lina de Vega')], rows)
     assert [r['winner_name'] for r in rows] == ['Lina De Vega', 'Lina de Vega', 'Lina de Vega']
+
+
+@pytest.mark.parametrize('opponent', ['Alma Reed', 'ALMA REED', 'Reed Alma', 'Alma Jane Reed'])
+@pytest.mark.parametrize('name,known,weak', [
+    ('LINA DE VEGA', 'Lina de Vega', False), ('Vega Lina', 'Lina Vega', False), ('Lina Baxter', 'Lina Jane Baxter', False),
+    ('Liana Baxter', 'Lina Baxter', True), ('Lina Moreno', 'Lina Moreno-Diaz', True)])
+def test_same_match_at_two_venues_links_spellings_despite_different_labels(name, known, weak, opponent):
+    """
+    Gleicher Tag, gleicher Gegner: 'M15 Delta' und 'ITF Delta' sind dasselbe Turnier (#41). Weichen beide Spieler nur
+    ungefähr ab, reicht das nicht.
+    """
+    rows = [fixture(name), fixture(known, opponent, source='polymarket', event='ITF Delta')]
+    resolve([archive(known)], rows)
+    linked = not (weak and opponent == 'Alma Jane Reed')
+    assert [r['winner_name'] for r in rows] == [known if linked else name, known]
+
+
+def test_sponsor_label_links_but_two_itf_places_do_not():
+    for ours, theirs, target in [('ATP Umag', 'Croatia Open, Qualification', 'Lina Baxter'),
+                                 ('W35 Bol', 'ITF Bol', 'Lina Baxter'),
+                                 ('M15 Delta', 'ITF Alpha', 'Liana Baxter')]:
+        r = fixture('Liana Baxter', event=ours)
+        resolve([archive('Lina Baxter')], [r, fixture('Lina Baxter', source='polymarket', event=theirs)])
+        assert r['winner_name'] == target
+
+
+def test_weak_similarity_needs_one_player_per_venue_and_never_joins_two_archive_players():
+    """Geschwister: Führt eine Quelle beide gegen denselben Gegner oder das Archiv beide Namen, bleibt es getrennt."""
+    r = fixture('Liana Baxter')
+    resolve([archive('Lina Baxter')], [r, fixture('Lina Baxter', source='polymarket', event='ITF Delta'),
+                                       fixture('Livia Baxter', source='polymarket', event='ITF Delta')])
+    assert r['winner_name'] == 'Liana Baxter'
+    r = fixture('Liana Baxter')
+    resolve([archive('Lina Baxter'), archive('Liana Baxter')],
+            [r, fixture('Lina Baxter', source='polymarket', event='ITF Delta')])
+    assert r['winner_name'] == 'Liana Baxter'
+
+
+def test_one_shared_name_part_needs_the_same_match_on_two_days():
+    """'Elmer Moller' und 'Elmer Moeller' schon, 'Youna Kim' und 'Cherry Kim' nach einem gemeinsamen Match nicht."""
+    def day(d, opponent, event='ITF Delta'):
+        return [fixture('Elmo Moeller', opponent, d), fixture('Elmo Moller', opponent, d, 'polymarket', event)]
+
+    rows = day('20260615', 'Alma Reed') + day('20260616', 'Ada Blue') + [fixture('Elmo Moeller', day='20260620')]
+    resolve([archive('Elmo Moller')], rows)
+    assert [r['winner_name'] for r in rows if r['source'] == 'kalshi'] == ['Elmo Moeller', 'Elmo Moller', 'Elmo Moller']
+    for second in (day('20260615', 'Ada Blue'), day('20260616', 'Ada Blue', 'M15 Alpha')):  # selber Tag, anderer Ort
+        rows = day('20260615', 'Alma Reed') + second
+        resolve([archive('Elmo Moller')], rows)
+        assert {r['winner_name'] for r in rows if r['source'] == 'kalshi'} == {'Elmo Moeller'}
+
+
+def test_only_spelling_differs_no_activity_limit():
+    """'HAYOUNG CHUNG' ist wie 'Hayoung Chung' derselbe Name. Eine andere Reihenfolge ist es nicht."""
+    for new, target in [('LINA BAXTER', 'Lina Baxter'), ('Lina-Baxter', 'Lina Baxter'), ('Baxter Lina', 'Baxter Lina')]:
+        r = fixture(new)
+        resolve([archive('Lina Baxter', '20230501')], [r])
+        assert r['winner_name'] == target
+    for day, target in [('20230501', 'LINA BAXTER'), ('20260415', 'Lina-Baxter')]:
+        r = fixture('LINA BAXTER')
+        resolve([archive('Lina Baxter', '20230501'), archive('Lina-Baxter', day)], [r])
+        assert r['winner_name'] == target  # zwei alte Archivnamen: nicht raten, sonst zählt der aktive
+
+
+def test_variant_of_a_variant_reaches_the_archive_name():
+    """Kalshi kürzt, Polymarket schreibt mit Bindestrich, das Archiv ohne: Ziel ist der Archivname."""
+    rows = [fixture('Lina Moreno'), fixture('Lina Moreno-de la Rey', source='polymarket', event='ITF Delta')]
+    resolve([archive('Lina Moreno De La Rey')], rows)
+    assert [r['winner_name'] for r in rows] == ['Lina Moreno De La Rey'] * 2
+
+
+def test_two_new_spellings_of_one_match_become_one_player_forward_only():
+    rows = [fixture('Dario Pal', day='20260610'), fixture('Dario Pal-Kern'),
+            fixture('Dario Pal', source='polymarket', event='ITF Delta'), fixture('Dario Pal-Kern', day='20260620')]
+    resolve([archive('Alma Reed')], rows)
+    assert [r['winner_name'] for r in rows] == ['Dario Pal'] * 4  # zuerst bekannt
+    rows = [fixture('Dario Pal-Kern', day='20260610'), fixture('Dario Pal-Kern'),
+            fixture('Dario Pal', source='polymarket', event='ITF Delta')]
+    for order in (rows, rows[::-1]):
+        batch = [r.copy() for r in order]
+        resolve([archive('Alma Reed')], batch)
+        assert {r['winner_name'] for r in batch} == {'Dario Pal-Kern'}
 
 
 def test_inactive_ambiguous_clash_and_self_match_stay_separate():
@@ -132,6 +214,14 @@ def test_second_source_corroborates_variant_only_forward_and_not_two_archive_pla
 def test_manual_aliases_scoped_to_tour():
     assert manual_aliases()['wta', 'Sanders S.'] == 'Storm Hunter'
     assert ('atp', 'Sanders S.') not in manual_aliases()
+
+
+def test_manual_alias_reaches_market_rows_before_the_comparison():
+    """'Jeffrey John Wolf' steht im Archiv als 'J J Wolf'. Initialen löst keine Regel auf, das Match stünde doppelt da."""
+    tml = {**fixture('J J Wolf', 'Rene Birk', '20260630', 'tml', 'Delta'), 'score': '6-4 6-4', 'round': 'R32'}
+    rows, _ = build.build([archive('J J Wolf'), archive('Rene Birk')], [], [], tml_rows=[tml],
+                          market_rows=[fixture('Jeffrey John Wolf', 'Rene Birk', '20260630', event='M15 Delta')])
+    assert [r['source'] for r in rows if r['match_date'] == '20260630'] == ['tml']
 
 
 def test_itf_requires_two_known_players_on_one_tour_strictly_before_market():
