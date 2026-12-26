@@ -571,6 +571,103 @@ der Markt-Zeilen. SHA-256 der CSV `ea4cf1389724` und `fd62b621a974`.
 - Nicht erfasst: Matches, deren Spieltag schon falsch im Datensatz steht (gefunden: Genua, 21.09.2026). Ursache war #83, die
   Dublette ist dort behoben.
 
+### ITF-Abdeckung nach Runden (#160)
+
+Diagnose vom 26.12.2026 auf dem Neubau `8f29fe2` aus dem nächsten Abschnitt (678.158 Partien, Märkte bis 27.11.2026). Kein
+Match entfernt, keine Runde in den Datensatz übernommen, keine Modellentscheidung.
+
+```bash
+python -m src.odds.rounds                 # Regeltexte von Kalshi, einmalig, etwa 80 Sekunden
+python -m src.sources.round_audit --matches <csv> --output <freier-pfad>
+```
+
+**Ergebnis: Der Zuwachs seit Juni 2026 ist fast ganz Qualifikation, das Hauptfeld ist so groß wie im Vorjahr.** Das
+Sackmann-Archiv führt bei ATP-ITF in keinem Jahr seit 2019 eine Qualifikation, bei WTA-ITF nur bis 2024. Die Märkte bieten sie
+an. Matches vom 01.06. bis 15.11.:
+
+| Tour | Jahr | gesamt | Hauptfeld | Qualifikation | unklar | doppelt? |
+|---|---|---:|---:|---:|---:|---:|
+| ATP | 2023 | 9.914 | 9.914 | 0 | 0 | 0 |
+| ATP | 2024 | 10.269 | 10.269 | 0 | 0 | 0 |
+| ATP | 2025 | 10.138 | 10.138 | 0 | 0 | 0 |
+| ATP | 2026 | 19.261 | 10.415 | 8.515 | 323 (1,7 %) | 8 |
+| WTA | 2023 | 15.319 | 9.178 | 6.141 | 0 | 0 |
+| WTA | 2024 | 18.942 | 10.227 | 8.715 | 0 | 0 |
+| WTA | 2025 | 9.960 | 9.960 | 0 | 0 | 0 |
+| WTA | 2026 | 16.340 | 9.747 | 6.265 | 311 (1,9 %) | 17 |
+
+Bei der WTA fehlen darin 52 Matches des Billie Jean King Cup, die im Datensatz fälschlich als ITF stehen. Nach Quelle 2026:
+Kalshi führt 10.005 (ATP) und 9.275 (WTA) Matches im Hauptfeld, 4.890 und 4.538 in der Qualifikation. Von den nur bei
+Polymarket geführten Matches sind 3.625 von 3.745 (ATP) und 1.727 von 1.804 (WTA) Qualifikation.
+
+Unklarer Anteil je Monat 2026:
+
+| | 06 | 07 | 08 | 09 | 10 | 11 (bis 15.) |
+|---|---:|---:|---:|---:|---:|---:|
+| ATP | 1,6 % | 1,3 % | 2,5 % | 1,2 % | 1,4 % | 2,6 % |
+| WTA | 1,6 % | 2,5 % | 4,4 % | 0,6 % | 1,8 % | 0,7 % |
+
+**Verfahren.** Kalshi nennt die Runde im Regeltext, `history.py` speichert sie nicht. Auch Qualifikationsspiele heißen dort
+„Round of 32“ oder „Round of 16“, die Bezeichnung allein trennt also nicht. Den Unterschied macht der Turnierbaum rückwärts ab
+dem Viertelfinale (Regeln in `src/sources/round_audit.py`). Zeilen nur von Polymarket folgen dem nächsten Match des Siegers.
+
+**Prüfung 1, Archiv.** Verglichen sind 217 Turniere vom 13.04. bis 07.06.2026, von denen das Archiv mindestens 20 Matches
+mit gleichen Namen führt. Den Zeitraum begrenzen die Quellen: ITF gibt es bei Kalshi erst ab dem 11.04.2026, das Archiv endet
+mit den Turnieren vom 01.06.2026. Das Modul gibt Zahl und Zeitraum mit aus.
+
+| abgeleitet | im Archiv mit derselben Runde | mit anderer Runde | nicht gefunden |
+|---|---:|---:|---:|
+| Hauptfeld | 5.743 | 0 | 457 |
+| Qualifikation | – | 1 | 5.577 |
+| unklar | 320 (alle R16 oder R32) | – | 320 |
+
+Von den Hauptfeld-Matches findet der Vergleich 93 %, der Rest sind meist abweichende Schreibweisen. Von den als Qualifikation
+eingestuften steht genau eins im Archiv: Beide Spieler trafen sich in Louny am 11.05. in der Qualifikation und am 13.05. noch
+einmal im Hauptfeld.
+
+**Prüfung 2, öffentliche Tableaus nach Juni** (coretennis.net, abgerufen am 26.12.2026). Zehn zufällig gezogene Turnierwochen,
+je Tour eine pro Monat von Juli bis November (Startwert 160, nur Wochen ab 20 Zeilen): 544 von 544 dort gefundenen Matches
+stimmen in der Klasse, 307 von 307 im Hauptfeld auch in der Runde. In 13 gezielt gewählten schwierigen Wochen (viele unklare
+Zeilen, 48er-Felder) stimmen 658 von 658 eingeordneten. Von 157 dort unklar gebliebenen sind 61 Hauptfeld und 96 Qualifikation.
+Es ist nur eine Quelle, eine zweite war nicht erreichbar.
+
+**Prüfung 3, Gegenprobe für Polymarket.** Diese Zeilen haben keine Bezeichnung, die Archivprüfung erreicht sie nicht. Versteckt
+man ein zufälliges Zehntel der Kalshi-Matches (Startwert 160) und ordnet sie nach derselben Regel ein, landen 4 von 2.685
+Hauptfeld-Matches in der Qualifikation und 4 von 1.505 Qualifikationsspielen im Hauptfeld. 206 und 101 werden unklar, darunter
+alle Finale.
+
+**Neue Namen bei gleicher Abdeckung** (Nachtrag zu #41, dessen Kennzahl unverändert bleibt). Neu heißt: im Fenster zum ersten
+Mal im Datensatz. In den Zeilen mit „erster Auftritt“ fehlt die ITF-Qualifikation in allen Jahren, auch in den Jahren davor:
+
+| | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---:|---:|---:|---:|---:|
+| ATP, alle Matches (Maß aus #41) | 495 | 387 | 403 | 408 | 2.152 |
+| ATP, erster Auftritt im ITF-Hauptfeld | 478 | 376 | 379 | 398 | 394 bis 483 |
+| ATP, erster Auftritt bei Challenger oder Haupttour | 17 | 11 | 24 | 10 | 102 |
+| WTA, alle Matches (Maß aus #41) | 861 | 535 | 679 | 247 | 943 |
+| WTA, erster Auftritt im ITF-Hauptfeld | 417 | 306 | 311 | 464 | 296 bis 336 |
+| WTA, erster Auftritt bei Challenger oder Haupttour | 5 | 4 | 4 | 10 | 72 |
+
+- Die Spanne 2026 kommt von den unklaren und möglicherweise doppelten Matches: einmal weggelassen, einmal mitgezählt.
+- Im ITF-Hauptfeld gibt es damit keinen auffälligen Anstieg neuer Namen. 1.568 der 2.152 neuen ATP-Namen haben im Fenster nur
+  ITF-Qualifikation gespielt, 607 der 943 bei der WTA.
+- Das Ziel aus #41 (höchstens das 1,3-Fache der Vorjahre) bleibt nach seinem eigenen Maß verfehlt.
+- **Offen:** der Anstieg bei den Challengern. Bei der ATP treten 91 dieser Namen erstmals an einem Sonntag auf, also in der
+  Challenger-Qualifikation, die das Archiv auch früher führte. Mit der ITF-Abdeckung ist das nicht erklärt (#176). Bei der WTA
+  sind 37 der 72 aus dem Billie Jean King Cup (#177).
+
+**Grenzen.**
+- Der Turnierbaum benutzt spätere Matches. Die Klasse taugt nur für die Rückschau und nicht als Merkmal.
+- „Doppelt?“ ist ein Verdacht (zwei Quellen, ein Spieler gleich, der andere ähnlich). Unter zwei ganz verschiedenen Namen bleibt
+  ein Match unerkannt, bekannt ist eins (Kayseri, Kostenko/Diatlova, siehe #41).
+- 24 Matches bei Polymarket („ITF M15 Hurghada 6 Men“, 24. und 25.08.2026) sind Damen-Matches und zählen hier als ATP
+  (#177).
+- Auch das Hauptfeld ist nicht deckungsgleich: Zeilen aus Märkten haben keine Scores (#44) und seltener Ränge (#45).
+- Seit Juni 2026 stehen Qualifikationsspiele im Datensatz, die es bei ATP-ITF davor nie gab. Das betrifft Elo und die Zahl
+  bisheriger Matches. Ob es den Gap ändert, ist nicht gemessen (#175).
+
+Aufwand: 83 CPU-Sekunden, Spitzenspeicher 695 MB.
+
 ### Markt-Namen über dasselbe Match (#41)
 
 Datenprüfung vom 25.12.2026, Nachtrag zum nächsten Abschnitt. Zwei Neubauten ohne Netz aus denselben Rohdaten
@@ -627,7 +724,8 @@ dieselben Namen wie `8f29fe2`, die Zahlen hier gelten also weiter. Vor 2025 trif
 
 **Ziel aus #41 weiter verfehlt.** Höchstens das 1,3-Fache der Vorjahre wären bei den ATP-Namen rund 530. Schreibweisen
 erklären den Rest nicht: 2.052 der 2.152 ATP- und 917 der 943 WTA-Namen stehen in keiner Reihenfolge der Namensteile in der
-Spielerliste von Sackmann. Ob es Spieler aus Qualifikationen sind, die vorher nicht erfasst waren, prüft #160.
+Spielerliste von Sackmann. Die meisten spielten nur
+Qualifikation, die das Archiv vorher nicht führte (Abschnitt „ITF-Abdeckung nach Runden“, #160).
 
 Offen: 33 Schreibweisen ohne ausreichenden Beleg, die meisten mit nur ein oder zwei gemeinsamen Matches, eine mit völlig
 anderem Namen (Kateryna Diatlova / Lyubov Kostenko, vier gemeinsame Matches). Eigene Issues: #170 (Rang aus der
@@ -702,7 +800,8 @@ Eine bestätigte Identität folgt daraus allein nicht. Es gibt keinen Beleg für
 im eingefrorenen Paper-Log. Ein Teil des Sprungs könnte an zusätzlichen Qualifikationsrunden
 liegen. ATP ITF im selben Zeitraum vor der Korrektur 10.138 Matches 2025 und 19.240 im Jahr
 2026, davon 18.847 ohne Rundenangabe. Von 1.954 neuen Namen mit ITF-Auftritt 2026 erscheinen
-1.700 erstmals im ITF sonntags oder montags. Den tatsächlichen Rundenmix prüft #160.
+1.700 erstmals im ITF sonntags oder montags. Den tatsächlichen Rundenmix
+zeigt der Abschnitt „ITF-Abdeckung nach Runden“ (#160).
 
 **Kontrolle der zeitlichen Trennung.** Vergleich aller 65 CSV-Felder in Reihenfolge
 (`csv.reader`, Turnierbeginn vor 2025) mit dem Aufbau von #46 ohne spätere Märkte.
