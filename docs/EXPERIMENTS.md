@@ -483,6 +483,46 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Rang aus der Zukunft (#170)
+
+Datenprüfung vom 26.12.2026: Neubau ohne Netz aus denselben Rohdaten wie bei #41 (`src.update_data.update(full=True)`,
+Downloads deaktiviert), vorher der Endstand von #41, nachher mit der Korrektur in `build._rank_lookup`. SHA-256 der CSV
+`c0e0d5e36c7e` und `03a6bb070353`. Der Neubau brauchte 385 CPU-Sekunden und 4,0 GB Arbeitsspeicher in der Spitze.
+
+Zeilen aus ESPN, Kalshi und Polymarket nennen keinen Rang. Der Build nimmt den letzten aus einem früheren Match. Gab es
+keinen, nahm er bis jetzt den ersten späteren. Das traf 227 Einträge von 25 Spielern, im Median 47 und höchstens 160 Tage
+nach dem Match (das Issue nennt 283, gezählt vor den Aliasen aus #41). Diese Ränge bleiben jetzt leer.
+
+| Ersatzzeilen seit Juni 2026 | Einträge | Rang aus der Zukunft | Rang fehlt vorher | Rang fehlt nachher |
+|---|---:|---:|---:|---:|
+| ATP ITF | 40.238 | 198 | 34,6 % | 35,1 % |
+| ATP Challenger | 4.756 | 15 | 5,8 % | 6,1 % |
+| WTA ITF | 34.106 | 14 | 32,9 % | 32,9 % |
+| WTA Challenger | 3.134 | 0 | 2,4 % | 2,4 % |
+| Haupttour (ATP und WTA) | 1.392 | 0 | 1,7 % | 1,7 % |
+
+- Beide Stände haben 678.158 Zeilen und unterscheiden sich nur in diesen 227 Feldern. Der früheste Tag ist der 02.06.2026.
+- Dev-Fenster und Haupttour ändern sich nicht. Ein Walk-forward wurde deshalb nicht gerechnet. Der Rang geht nur in die
+  Merkmale des eigenen Matches ein, betroffen sind also 227 Matches bei ITF und Challenger, für die es keinen scharfen
+  Preis gibt.
+
+**Andere Ergänzungen.** Auch Level, Turnierstufe, Belag und Halle/Freiluft sucht der Build über den Turniernamen, und dort
+gewinnt der neueste Eintrag. Verglichen ist der Wert mit dem, den nur die Einträge bis zum Matchtag ergeben:
+
+| Feld | Abfragen | anderer Wert | Einordnung |
+|---|---:|---:|---|
+| Level | 1.370 | 0 | kein Einfluss |
+| Turnierstufe | 473 | 50 | nur WTA-Haupttour 2026, etwa Athen 250 statt „A“ |
+| Belag | 41.813 | 2.539 | 2.318 davon heißen „ATP Challenger …“ und bekommen den Belag des neuesten Challengers im Datensatz (#75) |
+| Halle/Freiluft, nur 2021–2024 | 225.449 | 46.509 | bei 7.621 ändert sich das Merkmal `indoor` |
+
+Keiner dieser Werte verrät ein Ergebnis, Belag und Halle stehen vor dem Turnier fest. Falsch werden sie, wenn ein Wort im
+Namen ein anderes Turnier trifft. Nur frühere Einträge zuzulassen wäre keine Lösung: Bei der WTA in Hamburg und Nottingham
+stimmt der Belag nur, weil der Eintrag des Turniers selbst ein paar Tage jünger ist als die ersten Matches. Die 20.412
+Haupttour-Matches mit Quote aus 2021–2024 haben ihren Wert für Halle/Freiluft direkt aus tennis-data. Im Training stehen
+aber auch die übrigen. Eigene Issues: ISSUE_COURT (Halle/Freiluft) und ISSUE_IOC (heutige Nationalität gilt rückwirkend, auf der
+WTA-Haupttour 2021–2024 in 60 Matches mit falschem Heimvorteil).
+
 ### Quoten am falschen Match (#83)
 
 Datenprüfung vom 24. und 25.12.2026. Neubau ohne Netz aus denselben Rohdaten wie bei #40 (Stand vorher `fd62b621a974`,

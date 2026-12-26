@@ -41,7 +41,7 @@ Gap stehen in [`BASELINE.md`](BASELINE.md#diagnose-vom-15112026).
 | Quoten am falschen Match | Traf dieselbe Paarung binnen 16 Tagen erneut aufeinander, fehlte dem zweiten Match die Quote oder sie hing am falschen. Behoben am 24.12.2026, dazu 7 falsche Quoten aus der Quelle geleert ([Messung](EXPERIMENTS.md#quoten-am-falschen-match-83)) | #83 |
 | Neue ITF-Namen und veränderte Abdeckung | Im [Audit vom 21.12.2026](EXPERIMENTS.md#markt-namen-und-itf-touren-41-28) finden sich vor der Korrektur für nur 67 von 2.013 neuen ATP-Namen plausible ältere Kandidaten. Abgerissene Spieler am 25.12.2026 über dasselbe Match bei zwei Quellen verknüpft ([Messung](EXPERIMENTS.md#markt-namen-über-dasselbe-match-41)). 2.052 der übrigen 2.152 neuen ATP-Namen stehen in keiner Spielerliste. Den Anstieg anhand der erfassten Runden prüfen. | #41, #160 |
 | Scores fehlen seit dem Sackmann-Ende | ITF 0 %, ATP-Challenger 60 bis 65 %, WTA-Haupttour 55 bis 70 %. Ohne Score rechnet `features.py` mit 50 % Game-Anteil | #42, #44 |
-| Ränge veralten | ITF: Rang für beide Spieler nur noch bei 38 bis 66 % | #45 |
+| Ränge veralten | ITF: Rang für beide Spieler nur noch bei 38 bis 66 %. 227 Ränge aus späteren Matches am 26.12.2026 entfernt ([Prüfung](EXPERIMENTS.md#rang-aus-der-zukunft-170)) | #45, #170 |
 | Der Gap entsteht, wo Modell und Markt weit auseinanderliegen | 3 bis 5 % der Matches (Abstand über 15 Punkte) tragen über ein Drittel des Gaps | #39, #49 |
 | Pausen | nach 14 bis 30 Tagen Pause ist der Gap deutlich größer | #48 |
 | Frühe Runden und Grand Slams | R128 schlechter als der Schnitt | #51 |
