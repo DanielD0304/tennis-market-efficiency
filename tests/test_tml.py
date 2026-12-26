@@ -201,6 +201,75 @@ def test_build_uses_tml_after_sackmann(tml_dir):
     assert first['court'] == 'Outdoor' and by[('Ann Alpha', 'Cid Gamma')]['court'] == 'Indoor'
 
 
+def _late_rank_rows(tml_dir, late):
+    """WTA nach dem Sackmann-Ende: TennisMyLife mit den Rängen late (Liste nach dem Turnier), tennis-data mit denen davor."""
+    ranks = dict(winner_rank=late[0], winner_rank_points=late[1], loser_rank=late[2], loser_rank_points=late[3])
+    _write(os.path.join(tml_dir, '2026_wta.csv'), [
+        _line('2026-1100', 'Damenstadt', '1000', '20260914', 'Kim Lambda', 'Lea My', 'R32', **ranks),
+        _line('2026-1100', 'Damenstadt', '1000', '20260914', 'Kim Lambda', 'Mia Ny', 'R16', '7-5 7-5', num=2, **ranks),
+        _line('2026-1102', 'Teamcup', '250', '20261012', 'Lea My', 'Kim Lambda', 'RR', **ranks),   # nicht bei tennis-data
+        _line('2026-1102', 'Teamcup', '250', '20261012', 'Pia Rho', 'Mia Ny', 'RR', num=2, **ranks),
+    ])
+    tml_rows = tml.load([2026], tour='wta')
+    assert all(r[c] == '' for r in tml_rows for c in tml.RANK_COLUMNS)
+    sack = [match_row('sackmann', 'Lea My', 'Ute Phi', '20260601', '2026-1', 'Rasenstadt', tour='wta', surface='Grass',
+                      tourney_level='I', match_num=1, round='R32', score='6-1 6-1', winner_rank=55, loser_rank=60)]
+    tuk_rows = [
+        _other('tuk', 'Lambda K.', 'My L.', '20260915', 'Damenstadt Open', tour='wta', location='Damenstadt',
+               winner_rank=80, winner_rank_points=900, loser_rank=50, loser_rank_points=1200, B365W=2.0, B365L=1.8),
+        # Sieger und Verlierer vertauscht
+        _other('tuk', 'Ny M.', 'Lambda K.', '20260917', 'Damenstadt Open', tour='wta', location='Damenstadt',
+               winner_rank=30, winner_rank_points=2000, loser_rank=80, loser_rank_points=900, B365W=1.5, B365L=2.6),
+    ]
+    espn_rows = [_other('espn', 'Kim Lambda', 'Ute Phi', '20260923', 'Nachbarort Open', tour='wta')]
+    rows, stats = build.build(sack, tuk_rows, espn_rows, None, (), tml_rows)
+    return {(r['winner_name'], r['loser_name']): r for r in rows}, stats
+
+
+def test_wta_ranks_never_from_the_list_after_the_tournament(tml_dir):
+    """TennisMyLife führt bei der WTA teils die Rangliste nach dem Turnier (#179): Kein Wert davon darf in den Datensatz."""
+    by, stats = _late_rank_rows(tml_dir, (33, 1900, 44, 1400))
+
+    def ranks(w, l):
+        return tuple(by[(w, l)].get(c) or None for c in tml.RANK_COLUMNS)
+
+    assert {r['source'] for r in by.values()} == {'sackmann', 'tml', 'espn'}
+    assert ranks('Kim Lambda', 'Lea My') == (80, 50, 900, 1200)
+    assert ranks('Kim Lambda', 'Mia Ny') == (80, 30, 900, 2000)       # Seiten von tennis-data getauscht
+    assert ranks('Kim Lambda', 'Ute Phi') == (80, 60, None, None)     # ESPN erbt den Rang von vor dem Turnier
+    assert ranks('Lea My', 'Kim Lambda') == (50, 80, None, None)      # ohne tennis-data: letzter früherer Rang
+    assert ranks('Pia Rho', 'Mia Ny') == (None, 30, None, None)       # und leer, wenn es keinen gibt
+    assert stats['late_ranks'] == []
+
+    assert _late_rank_rows(tml_dir, (1, 9999, 2, 8888))[0] == by  # die Ränge von TennisMyLife haben keinen Einfluss
+
+
+def test_atp_keeps_tml_ranks(tml_dir):
+    first = tml.load([2026], tour='atp', levels=('main',))[0]
+    assert (first['winner_rank'], first['loser_rank']) == ('10', '40')
+
+
+def test_late_ranks_are_reported_for_other_tours(tml_dir):
+    """Dieselbe Verspätung bei der ATP fällt im Vergleich mit tennis-data auf, einzelne Abweichungen nicht."""
+    def rows(shift):
+        names = [f'{a}{b} {c}' for a, b, c in zip('ABCDEFGHIJKLMNOP', 'aeiouaeiouaeioua', (
+            'Alder', 'Birke', 'Cypresse', 'Dorn', 'Eibe', 'Fichte', 'Ginster', 'Holunder', 'Ilex', 'Jasmin', 'Kiefer',
+            'Linde', 'Mistel', 'Nuss', 'Olive', 'Pappel'))]
+        t, d = [], []
+        for i in range(8):
+            w, l = names[2 * i], names[2 * i + 1]
+            t.append(_line('2026-950', 'Baumstadt', '250', '20260914', w, l, num=i, winner_rank=20 + i - shift(i),
+                           loser_rank=60 + i))
+            d.append(_other('tuk', f'{w.split()[1]} {w[0]}.', f'{l.split()[1]} {l[0]}.', '20260914', 'Baumstadt Open',
+                            location='Baumstadt', winner_rank=20 + i, loser_rank=60 + i))
+        _write(os.path.join(tml_dir, '2026.csv'), t)
+        sack = [_sack('Sam Sigma', 'Tom Tau', '20260601', name='Stuttgart')]
+        return build.build(sack, d, [], None, (), tml.load([2026], tour='atp', levels=('main',)))[1]['late_ranks']
+
+    assert rows(lambda i: 5) == [['atp', '20260914', 'Baumstadt', 8, 16]]
+    assert rows(lambda i: 5 if i < 2 else 0) == []
+
+
 @pytest.mark.parametrize('row, days', [
     pytest.param({'source': 'tml', 'tourney_date': '20260912', 'match_date': '20260916'}, 4, id='exact'),
     pytest.param({'source': 'tml', 'tourney_date': '20260921', 'match_date': '20260921'}, 17, id='start_only'),
