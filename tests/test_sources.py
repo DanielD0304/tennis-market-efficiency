@@ -148,8 +148,8 @@ def test_build_merges_and_dedupes():
 
 def test_rank_lookup_never_looks_ahead():
     rank = build._rank_lookup([
-        _row('tml', 'Ann Alpha', 'Bea Beta', '20260601', '20260603', winner_rank=300, loser_rank=None),
         _row('tml', 'Bea Beta', 'Ann Alpha', '20260801', winner_rank='210', loser_rank=150),
+        _row('tml', 'Ann Alpha', 'Bea Beta', '20260601', '20260603', winner_rank=300, loser_rank=None),
     ])
     assert rank('Ann Alpha', '20260602') is None       # erster Rang erst am Tag danach
     assert rank('Ann Alpha', '20260603') == 300        # Rangliste vom Turnierstart, am Matchtag bekannt
@@ -168,10 +168,10 @@ def test_build_takes_ranks_only_from_earlier_matches():
                      winner_rank=40, loser_rank=90)]
     tuk_rows = [_row('tuk', 'Alpha A.', 'Beta B.', day, tourney_name=name, surface='Hard', winner_rank=w, loser_rank=l)
                 for day, name, w, l in (('20260803', 'Montreal', 35, 180), ('20260907', 'Guadalajara', 30, 120))]
-    espn_rows = [_row('espn', w, l, day, tourney_name=name) for w, l, day, name in (
-        ('Bea Beta', 'Ann Alpha', '20260615', 'Queens Club'),
-        ('Bea Beta', 'Dora Delta', '20260824', 'Cleveland'),
-        ('Ann Alpha', 'Bea Beta', '20261005', 'Beijing'))]
+    espn_rows = [_row('espn', w, l, start, day, tourney_name=name) for w, l, start, day, name in (
+        ('Bea Beta', 'Ann Alpha', '20260615', '20260616', 'Queens Club'),
+        ('Bea Beta', 'Dora Delta', '20260824', '20260825', 'Cleveland'),
+        ('Ann Alpha', 'Bea Beta', '20260831', '20260912', 'US Open'))]  # neuer Rang nach dem Start, vor dem Match
 
     def ranks(until):
         def known(rows):
@@ -180,7 +180,7 @@ def test_build_takes_ranks_only_from_earlier_matches():
         return {r['match_date']: (r['winner_rank'], r['loser_rank']) for r in rows if r['source'] == 'espn'}
 
     everything = ranks('20261231')
-    assert everything == {'20260615': (None, 40), '20260824': (180, 90), '20261005': (30, 120)}
+    assert everything == {'20260616': (None, 40), '20260825': (180, 90), '20260912': (30, 120)}
     for day in everything:
         assert ranks(day) == {d: r for d, r in everything.items() if d <= day}
 

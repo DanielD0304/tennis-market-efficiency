@@ -872,9 +872,8 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
         if not r.get('tourney_level'):
             r['tourney_level'] = 'G' if any(g in _norm_words(r['tourney_name']) for g in GRAND_SLAMS) \
                 else level(r['tourney_name'], r.get('location'))
-        day = r['match_date'] or r['tourney_date']
-        r['winner_rank'] = rank(r['winner_name'], day)
-        r['loser_rank'] = rank(r['loser_name'], day)
+        r['winner_rank'] = rank(r['winner_name'], r['match_date'])
+        r['loser_rank'] = rank(r['loser_name'], r['match_date'])
 
     # Indoor/Outdoor und Land des Turniers (Heimvorteil), Spieler-Metadaten
     _fill_by_tourney(out, 'court')
