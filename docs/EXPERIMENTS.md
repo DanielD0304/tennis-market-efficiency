@@ -483,6 +483,64 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### Rang aus der Zukunft (#170)
+
+Datenprüfung vom 26.12.2026: Neubau ohne Netz aus denselben Rohdaten wie bei #41 (`src.update_data.update(full=True)`,
+Downloads deaktiviert, `PYTHONHASHSEED=0`), vorher der Endstand von #41 (`8f29fe2`), nachher `9c6bfd1`. SHA-256 der CSV
+`c0e0d5e36c7e` und `03a6bb070353`, 385 CPU-Sekunden, 4,0 GB Arbeitsspeicher in der Spitze. `data/matches.csv` ist nicht
+neu gebaut.
+
+ESPN, Kalshi und Polymarket nennen keinen Rang. Für ihre Matches nimmt der Build den letzten aus einem früheren Match des
+Spielers. Gab es keinen, nahm er bis jetzt den ersten späteren. Das traf 227 Ränge von 25 Spielern, im Median 47 und
+höchstens 160 Tage nach dem Match (das Issue nennt 283, gezählt vor den Aliasen aus #41). Sie bleiben jetzt leer.
+
+| Matches aus ESPN und Märkten seit Juni 2026 | Ränge (zwei je Match) | aus der Zukunft | fehlen vorher | fehlen nachher |
+|---|---:|---:|---:|---:|
+| ATP ITF | 40.238 | 198 | 34,6 % | 35,1 % |
+| ATP Challenger | 4.756 | 15 | 5,8 % | 6,1 % |
+| WTA ITF | 34.106 | 14 | 32,9 % | 32,9 % |
+| WTA Challenger | 3.134 | 0 | 2,4 % | 2,4 % |
+| Haupttour (ATP und WTA) | 1.392 | 0 | 1,7 % | 1,7 % |
+
+- Beide Stände haben 678.158 Zeilen und unterscheiden sich nur in diesen 227 Feldern, der früheste Tag ist der 02.06.2026.
+- Das Dev-Fenster 2021–2024 bleibt samt Training gleich, ein Walk-forward wurde deshalb nicht gerechnet. Auf der Haupttour
+  ändert sich keine Zeile. Ein Fit ab Juli 2026 sieht die 227 Zeilen aber im Training, Prognosen danach können sich
+  minimal verschieben. Das ist nicht gemessen.
+
+**Weiterhin offen: Ränge von nach dem Turnier in der Quelle (#179).** Bei der Gegenprüfung fiel auf, dass TennisMyLife bei
+einigen WTA-Turnieren eine Rangliste einträgt, die erst nach dem Turnier erschien. Charleston 2026 (Start 30.03.) stimmt zu
+92 % mit der Liste vom 13.04. überein und zu 17 % mit der vom Turnierstart. In Wimbledon steht bei allen 24 Spielerinnen
+mit abweichendem Rang, bei denen sich das entscheiden lässt, der spätere (Siegerin Noskova: 7 statt 12). Betroffen sind
+zehn Turniere seit Juni 2026 mit 461 der 1.284 WTA-Haupttour-Matches mit Quote aus dieser Quelle. Die WTA-Zahlen für 2026
+ab Juni stehen deshalb unter Vorbehalt. Bei der ATP gibt es das Muster nicht.
+
+Dev ist nicht betroffen: Dort kommt der Rang aus Sackmann. In den 484 Turnieren der Haupttour 2021–2024 mit mindestens 16
+Spielern stimmen über 99,9 % der Ränge mit der Liste von spätestens einem Tag nach dem Turnierstart überein (Start am
+Sonntag, Liste vom Montag).
+
+**Andere Ergänzungen.** Turnierstufe, Belag und Halle/Freiluft sucht der Build über Wörter im Turniernamen und den Ort,
+dort gewinnt der neueste Eintrag. Das Level kommt vom Turnier mit dem nächsten Termin im Kalenderjahr. Verglichen ist der
+Wert mit dem, den nur die Einträge bis zum Matchtag ergeben:
+
+| Feld | Abfragen | bis zum Matchtag kein Eintrag | anderer Wert |
+|---|---:|---:|---:|
+| Level | 1.370 | 0 | 0 |
+| Turnierstufe | 473 | 26 | 24 |
+| Belag | 41.813 | 0 | 2.539 |
+| Halle/Freiluft, nur 2021–2024 | 225.449 | 45.118 | 1.391 |
+
+Keiner dieser Werte verrät ein Ergebnis, Belag und Halle stehen vor dem Turnier fest. Falsch werden sie, wenn ein Wort im
+Namen ein anderes Turnier trifft. Wie viele falsch sind, ist damit nicht gezählt. Nur frühere Einträge zuzulassen wäre
+keine Lösung: Meist fehlt dann der Wert, und bei der WTA in Hamburg, Nottingham und Sao Paulo stimmt der Belag der 42
+Matches vor dem Hauptfeld nur, weil auch der ein bis drei Tage spätere Turnierstart zählt.
+
+- **Belag (#75):** 2.318 der 2.539 Zeilen heißen „ATP Challenger …“. Sie bekommen den Belag des neuesten Turniers mit dem
+  Wort „Challenger“ im Namen, derzeit Bangkok (14.12.2026, Hard).
+- **Halle/Freiluft (#180):** Bei 7.621 Zeilen aus 2021–2024 hängt das Merkmal `indoor` am späteren Eintrag. Alle
+  Haupttour-Matches mit Quote haben ihren Wert direkt aus tennis-data, betroffen ist nur das Training.
+- **Nationalität (#181):** Die Spielerliste mit dem heutigen Stand gilt rückwirkend. Auf der WTA-Haupttour 2021–2024 weicht
+  der Heimvorteil dadurch in 60 Matches von Sackmanns Match-Zeile ab, fast immer bei Daria Kasatkina.
+
 ### Quoten am falschen Match (#83)
 
 Datenprüfung vom 24. und 25.12.2026. Neubau ohne Netz aus denselben Rohdaten wie bei #40 (Stand vorher `fd62b621a974`,

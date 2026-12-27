@@ -442,7 +442,9 @@ abgerechneten Polymarket- und Kalshi-Märkten (`source='kalshi'`/`'polymarket'`,
 Score, RET nicht erkennbar, 50-50-Auflösungen fehlen). Duplikate (dasselbe Match aus mehreren Quellen) erkennt
 `build.MatchIndex`, Priorität Sackmann > TennisMyLife > tennis-data > ESPN > Kalshi > Polymarket. Hat eine
 Sackmann-Zeile keine Stats, übernimmt sie die von TennisMyLife. ESPN und Polymarket kennzeichnen Challenger nicht,
-das Level kommt dort über Turniername und Termin aus Sackmann, TennisMyLife und Kalshi.
+das Level kommt dort über Turniername und Termin aus Sackmann, TennisMyLife und Kalshi. Den Rang nennen ESPN und die
+Märkte nicht. `build._rank_lookup` nimmt den letzten aus einem früheren Match des Spielers, egal wie alt er ist (#45).
+Gibt es keinen, bleibt der Rang leer (seit dem 26.12.2026, vorher galt dann der erste spätere, #170).
 
 Gemessen im Probelauf vom 15.11.2026 (Datensatz für 2026, Matches von Juni bis November mit Aufschlag-Stats):
 ATP-Haupttour 0 % → 86 %, ATP-Challenger 5 % → 63 %, WTA-Haupttour 0 % → 58 %. Der Rest sind vor allem

@@ -488,6 +488,10 @@ def _level_lookup(rows, window=LEVEL_WINDOW):
 
 
 def _rank_lookup(rows):
+    """
+    Letzter bekannter Rang eines Spielers am Tag des Matches. Ist vorher keiner bekannt, bleibt der Rang leer, ein
+    späterer wäre ein Blick in die Zukunft (#170).
+    """
     timeline = defaultdict(list)
     for r in rows:
         for name, rank in ((r['winner_name'], r.get('winner_rank')), (r['loser_name'], r.get('loser_rank'))):
@@ -504,7 +508,7 @@ def _rank_lookup(rows):
         if not v:
             return None
         i = bisect_right(v, (day, float('inf')))
-        return v[i - 1][1] if i else v[0][1]
+        return v[i - 1][1] if i else None
     return lookup
 
 
