@@ -27,8 +27,9 @@ PLAYER_COLUMNS = [f"{p}_{s}" for p in ("winner", "loser") for s in ("ioc", "hand
 
 LEVELS = ('main', 'challenger', 'itf')
 # Feldgröße und je Spieler Setzung, Entry (Q, WC, LL, PR, SE, ...), Rang-Punkte und Größe in cm (#46). Nur Sackmann und
-# TennisMyLife liefern sie (gleiche Spaltennamen), alle anderen Quellen lassen sie leer. Werte wie geliefert, Sieger/
-# Verlierer-Sicht; die A/B-Sicht bildet erst der Leser (context.py über label).
+# TennisMyLife liefern sie (gleiche Spaltennamen), Rang-Punkte auch tennis-data, bei der WTA nach dem Sackmann-Ende nur
+# tennis-data (#179). Alle anderen Quellen lassen sie leer. Werte wie geliefert, Sieger/Verlierer-Sicht; die A/B-Sicht
+# bildet erst der Leser (context.py über label).
 ENTRY_SIDE_FIELDS = ('seed', 'entry', 'rank_points', 'ht')
 ENTRY_SOURCE_COLUMNS = ['draw_size'] + [f"{p}_{s}" for p in ("winner", "loser") for s in ENTRY_SIDE_FIELDS]
 # Sackmann-Schema plus tour, level ('main' | 'challenger' | 'itf'), match_date (echtes Matchdatum, falls bekannt), status und source.

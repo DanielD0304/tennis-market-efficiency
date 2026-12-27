@@ -33,6 +33,7 @@ from .market_names import (is_full as _is_full, manual_aliases, resolve_markets,
                            rotations as _rotations, tokens as _tokens)
 from .markets import MAX_MOVE
 from .places import tourney_country
+from .tml import LATE_RANKS, RANK_COLUMNS
 
 VALID_SURFACES = ('Hard', 'Clay', 'Grass', 'Carpet')
 # ATP: G, M, A, F, D, O; WTA zusätzlich PM (1000er), P (500er), I (250er), W
@@ -488,6 +489,10 @@ def _level_lookup(rows, window=LEVEL_WINDOW):
 
 
 def _rank_lookup(rows):
+    """
+    Letzter bekannter Rang eines Spielers am Tag des Matches. Ist vorher keiner bekannt, bleibt der Rang leer, ein
+    späterer wäre ein Blick in die Zukunft (#170).
+    """
     timeline = defaultdict(list)
     for r in rows:
         for name, rank in ((r['winner_name'], r.get('winner_rank')), (r['loser_name'], r.get('loser_rank'))):
@@ -504,7 +509,7 @@ def _rank_lookup(rows):
         if not v:
             return None
         i = bisect_right(v, (day, float('inf')))
-        return v[i - 1][1] if i else v[0][1]
+        return v[i - 1][1] if i else None
     return lookup
 
 
@@ -541,6 +546,41 @@ def _copy_entry(src, dst, same_order):
             dst[c] = src[s]
             filled = True
     return filled
+
+
+def _source_column(column, same_order):
+    """Spalte 'winner_*'/'loser_*' in einer zweiten Quelle, die Sieger und Verlierer vielleicht andersherum führt."""
+    side, field = column.split('_', 1)
+    return column if same_order else f"{'loser' if side == 'winner' else 'winner'}_{field}"
+
+
+def _copy_ranks(src, dst, same_order):
+    """
+    Ränge und Rang-Punkte aus der tennis-data-Zeile desselben Matches (#179). Nennt tennis-data keinen, steht danach
+    None statt '': Die Spielerin hat keinen Rang, ein älterer wäre falsch.
+    """
+    for c in RANK_COLUMNS:
+        dst[c] = src.get(_source_column(c, same_order))
+
+
+# Ab so vielen Rängen je Turnier und unter diesem Anteil gleicher Werte meldet update_data das Turnier. Bei der ATP waren
+# es 2026 mindestens 85 %, bei WTA-Turnieren mit der Liste von danach 2 bis 39 %, bei den übrigen seit Juni über 96 % (#179)
+MIN_RANKS, MIN_SAME_RANKS = 16, 0.8
+
+
+def _late_ranks(pairs):
+    """
+    Turniere, deren Ränge bei TennisMyLife zu oft von tennis-data abweichen: Eine der beiden Quellen führt dann eine
+    andere Rangliste, vielleicht die von nach dem Turnier.
+    pairs: {(Turnier, Start): [(Rang TennisMyLife, Rang tennis-data)]}
+    """
+    found = []
+    for (name, start), ranks in sorted(pairs.items(), key=lambda kv: kv[0][1]):
+        known = [(a, b) for a, b in ranks if a is not None and b is not None]
+        same = sum(a == b for a, b in known)
+        if len(known) >= MIN_RANKS and same < MIN_SAME_RANKS * len(known):
+            found.append([start, name, len(known) - same, len(known)])
+    return found
 
 
 def _copy_details(src, dst):
@@ -714,7 +754,7 @@ def _drop_contradicted_odds(evidence, stats):
 
 
 # Listen aus _build_tour, denen build die Tour voranstellt.
-LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names', 'contradicted_odds')
+LIST_STATS = ('unresolved_names', 'tuk_unmatched_names', 'market_names', 'contradicted_odds', 'late_ranks')
 # Quellen ohne Untergrund, Turnierstufe und Ranking: ergänzt aus den anderen Quellen
 NO_DETAILS = ('espn',) + MARKET_SOURCES
 
@@ -764,6 +804,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     abbr_votes = defaultdict(Counter)  # Kurzform -> {voller Name: Anzahl Duplikate}
     stats = Counter(sackmann=len(out), tml=0, tuk=0, espn=0, duplicates=0, score_matches=0, tuk_unmatched=0)
     evidence = []  # Preise der Märkte zu Matches mit Quote (_drop_contradicted_odds)
+    rank_pairs = defaultdict(list)  # Turnier -> Ränge desselben Spielers bei TennisMyLife und tennis-data (_late_ranks)
     tuk_unmatched = Counter()  # Name -> tennis-data-Zeilen vor dem Stichtag ohne Gegenstück (ihre Quoten gehen verloren)
     for kind, rows in (('tml', tml_rows), ('tuk', tuk_rows), ('espn', espn_rows), ('market', market_rows)):
         for r in rows:
@@ -795,6 +836,12 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                         abbr_votes[b][a] += 1
                 if source == 'tuk' and other.get('B365W') in (None, ""):
                     _copy_odds(r, other, same_order)
+                if source == 'tuk' and other['source'] == 'tml':
+                    rank_pairs[(other['tourney_name'], other['tourney_date'])] += [
+                        (_odd(a), _odd(r.get(_source_column(c, same_order))))
+                        for a, c in zip(other.get('source_ranks', ()), ('winner_rank', 'loser_rank'))]
+                    if tour in LATE_RANKS:
+                        _copy_ranks(r, other, same_order)
                 if kind == 'market' and same_order and r.get('winner_price') is not None:
                     evidence.append((other, source, r['winner_price']))
                 if other['source'] in STAT_SOURCES:
@@ -839,6 +886,7 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     stats['renamed_players'] = len(rename)
     out = _drop_market_duplicates(out, stats)
     stats['contradicted_odds'] = _drop_contradicted_odds(evidence, stats)
+    stats['late_ranks'] = _late_ranks(rank_pairs)
     stats['market_names'] = decisions
     # Kurzformen, die sich keinem Spieler zuordnen ließen, stehen jetzt als eigene Spieler ohne Historie im Datensatz.
     # Das darf nicht still passieren: update_data meldet sie und schreibt sie nach data/update_state.json.
@@ -870,6 +918,12 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                 else level(r['tourney_name'], r.get('location'))
         r['winner_rank'] = rank(r['winner_name'], r['match_date'])
         r['loser_rank'] = rank(r['loser_name'], r['match_date'])
+    if tour in LATE_RANKS:
+        for r in out:  # Matches von TennisMyLife ohne Gegenstück bei tennis-data (Billie Jean King Cup)
+            for side in ('winner', 'loser'):
+                if r['source'] == 'tml' and r.get(f'{side}_rank') == "":
+                    r[f'{side}_rank'] = rank(r[f'{side}_name'], r['match_date'])
+                    stats['ranks_without_tuk'] += 1
 
     # Indoor/Outdoor und Land des Turniers (Heimvorteil), Spieler-Metadaten
     _fill_by_tourney(out, 'court')

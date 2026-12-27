@@ -146,6 +146,45 @@ def test_build_merges_and_dedupes():
     assert [r['tourney_date'] for r in rows] == sorted(r['tourney_date'] for r in rows)
 
 
+def test_rank_lookup_never_looks_ahead():
+    rank = build._rank_lookup([
+        _row('tml', 'Bea Beta', 'Ann Alpha', '20260801', winner_rank='210', loser_rank=150),
+        _row('tml', 'Ann Alpha', 'Bea Beta', '20260601', '20260603', winner_rank=300, loser_rank=None),
+    ])
+    assert rank('Ann Alpha', '20260602') is None       # erster Rang erst am Tag danach
+    assert rank('Ann Alpha', '20260603') == 300        # Rangliste vom Turnierstart, am Matchtag bekannt
+    assert rank('Ann Alpha', '20260731') == 300
+    assert rank('Ann Alpha', '20260802') == 150
+    assert rank('Bea Beta', '20260731') is None        # vorher nur eine Zeile ohne Rang
+    assert rank('Cid Gamma', '20260802') is None
+
+
+def test_build_takes_ranks_only_from_earlier_matches():
+    """
+    Ersatzzeilen ohne Rang (#170): Der Datensatz bis zu einem Tag muss dieselben Ränge haben, egal ob spätere Matches
+    schon bekannt sind.
+    """
+    sackmann = [_row('sackmann', 'Ann Alpha', 'Dora Delta', '20260525', tourney_name='Roland Garros', surface='Clay',
+                     winner_rank=40, loser_rank=90)]
+    tuk_rows = [_row('tuk', 'Alpha A.', 'Beta B.', day, tourney_name=name, surface='Hard', winner_rank=w, loser_rank=l)
+                for day, name, w, l in (('20260803', 'Montreal', 35, 180), ('20260907', 'Guadalajara', 30, 120))]
+    espn_rows = [_row('espn', w, l, start, day, tourney_name=name) for w, l, start, day, name in (
+        ('Bea Beta', 'Ann Alpha', '20260615', '20260616', 'Queens Club'),
+        ('Bea Beta', 'Dora Delta', '20260824', '20260825', 'Cleveland'),
+        ('Ann Alpha', 'Bea Beta', '20260831', '20260912', 'US Open'))]  # neuer Rang nach dem Start, vor dem Match
+
+    def ranks(until):
+        def known(rows):
+            return [dict(r) for r in rows if r['match_date'] <= until]
+        rows, _ = build.build(known(sackmann), known(tuk_rows), known(espn_rows))
+        return {r['match_date']: (r['winner_rank'], r['loser_rank']) for r in rows if r['source'] == 'espn'}
+
+    everything = ranks('20261231')
+    assert everything == {'20260616': (None, 40), '20260825': (180, 90), '20260912': (30, 120)}
+    for day in everything:
+        assert ranks(day) == {d: r for d, r in everything.items() if d <= day}
+
+
 def test_build_learns_aliases_but_keeps_different_players_apart():
     sackmann = [
         _row('sackmann', 'Yibing Wu', 'Arthur Fils', '20260525', surface='Clay', tourney_name='Roland Garros'),
@@ -248,18 +287,21 @@ def test_tuk_load_reads_betfair_and_max(tmp_path, monkeypatch):
     wb = openpyxl.Workbook()
     ws = wb.active
     header = ['ATP', 'Location', 'Tournament', 'Date', 'Series', 'Court', 'Surface', 'Round', 'Best of', 'Winner',
-              'Loser', 'WRank', 'LRank', 'W1', 'L1', 'W2', 'L2', 'Comment', 'B365W', 'B365L', 'PSW', 'PSL',
+              'Loser', 'WRank', 'LRank', 'WPts', 'LPts', 'W1', 'L1', 'W2', 'L2', 'Comment', 'B365W', 'B365L', 'PSW', 'PSL',
               'MaxW', 'MaxL', 'AvgW', 'AvgL', 'BFEW', 'BFEL']
     ws.append(header)
     from datetime import datetime
     ws.append([1, 'Doha', 'Qatar Open', datetime(2026, 2, 17), 'ATP500', 'Outdoor', 'Hard', '1st Round', 3,
-               'Sinner J.', 'Fils A.', 2, 20, 6, 4, 6, 3, 'Completed', 1.2, 4.5, None, None, 1.25, 5.0, 1.2, 4.4,
+               'Sinner J.', 'Fils A.', 2, 20, 9500, 1800, 6, 4, 6, 3, 'Completed', 1.2, 4.5, None, None, 1.25, 5.0, 1.2, 4.4,
                1.24, 5.1])
+    ws.append([1, 'Doha', 'Qatar Open', datetime(2026, 2, 17), 'ATP500', 'Outdoor', 'Hard', '1st Round', 3,
+               'Alpha A.', 'Beta B.', 50, 'N/A', 1000, 'N/A', 6, 4, 6, 3, 'Completed'])
     monkeypatch.setitem(tuk.DIRS, 'atp', str(tmp_path))
     wb.save(tmp_path / '2026.xlsx')
-    rows = tuk.load([2026])
-    assert len(rows) == 1
-    r = rows[0]
+    r, unranked = tuk.load([2026])
+    rank_columns = ('winner_rank', 'loser_rank', 'winner_rank_points', 'loser_rank_points')
+    assert [r[c] for c in rank_columns] == [2, 20, 9500, 1800]
+    assert [unranked[c] for c in rank_columns] == [50, None, 1000, None]
     assert (r['BFEW'], r['BFEL'], r['MaxW'], r['MaxL']) == (1.24, 5.1, 1.25, 5.0)
     assert r['PSW'] is None and r['AvgL'] == 4.4
 
