@@ -287,18 +287,21 @@ def test_tuk_load_reads_betfair_and_max(tmp_path, monkeypatch):
     wb = openpyxl.Workbook()
     ws = wb.active
     header = ['ATP', 'Location', 'Tournament', 'Date', 'Series', 'Court', 'Surface', 'Round', 'Best of', 'Winner',
-              'Loser', 'WRank', 'LRank', 'W1', 'L1', 'W2', 'L2', 'Comment', 'B365W', 'B365L', 'PSW', 'PSL',
+              'Loser', 'WRank', 'LRank', 'WPts', 'LPts', 'W1', 'L1', 'W2', 'L2', 'Comment', 'B365W', 'B365L', 'PSW', 'PSL',
               'MaxW', 'MaxL', 'AvgW', 'AvgL', 'BFEW', 'BFEL']
     ws.append(header)
     from datetime import datetime
     ws.append([1, 'Doha', 'Qatar Open', datetime(2026, 2, 17), 'ATP500', 'Outdoor', 'Hard', '1st Round', 3,
-               'Sinner J.', 'Fils A.', 2, 20, 6, 4, 6, 3, 'Completed', 1.2, 4.5, None, None, 1.25, 5.0, 1.2, 4.4,
+               'Sinner J.', 'Fils A.', 2, 20, 9500, 1800, 6, 4, 6, 3, 'Completed', 1.2, 4.5, None, None, 1.25, 5.0, 1.2, 4.4,
                1.24, 5.1])
+    ws.append([1, 'Doha', 'Qatar Open', datetime(2026, 2, 17), 'ATP500', 'Outdoor', 'Hard', '1st Round', 3,
+               'Alpha A.', 'Beta B.', 50, 'N/A', 1000, 'N/A', 6, 4, 6, 3, 'Completed'])
     monkeypatch.setitem(tuk.DIRS, 'atp', str(tmp_path))
     wb.save(tmp_path / '2026.xlsx')
-    rows = tuk.load([2026])
-    assert len(rows) == 1
-    r = rows[0]
+    r, unranked = tuk.load([2026])
+    rank_columns = ('winner_rank', 'loser_rank', 'winner_rank_points', 'loser_rank_points')
+    assert [r[c] for c in rank_columns] == [2, 20, 9500, 1800]
+    assert [unranked[c] for c in rank_columns] == [50, None, 1000, None]
     assert (r['BFEW'], r['BFEL'], r['MaxW'], r['MaxL']) == (1.24, 5.1, 1.25, 5.0)
     assert r['PSW'] is None and r['AvgL'] == 4.4
 

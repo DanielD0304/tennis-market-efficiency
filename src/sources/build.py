@@ -555,21 +555,24 @@ def _source_column(column, same_order):
 
 
 def _copy_ranks(src, dst, same_order):
-    """Fehlende Ränge und Rang-Punkte aus der tennis-data-Zeile desselben Matches (#179)."""
+    """
+    Ränge und Rang-Punkte aus der tennis-data-Zeile desselben Matches (#179). Nennt tennis-data keinen, steht danach
+    None statt '': Die Spielerin hat keinen Rang, ein älterer wäre falsch.
+    """
     for c in RANK_COLUMNS:
-        if dst.get(c) in (None, ""):
-            dst[c] = src.get(_source_column(c, same_order))
+        dst[c] = src.get(_source_column(c, same_order))
 
 
-# Ab so vielen Rängen je Turnier und unter diesem Anteil gleicher Werte meldet update_data das Turnier. Bei der ATP lag
-# 2026 kein Turnier darunter, bei der WTA stimmten Turniere mit der Liste von danach zu 3 bis 32 % überein (#179)
+# Ab so vielen Rängen je Turnier und unter diesem Anteil gleicher Werte meldet update_data das Turnier. Bei der ATP waren
+# es 2026 mindestens 85 %, bei WTA-Turnieren mit der Liste von danach 2 bis 39 %, bei den übrigen seit Juni über 96 % (#179)
 MIN_RANKS, MIN_SAME_RANKS = 16, 0.8
 
 
 def _late_ranks(pairs):
     """
-    Turniere, deren Ränge bei TennisMyLife zu oft von tennis-data abweichen: Dann stammen sie vermutlich aus einer Liste
-    nach dem Turnier. pairs: {(Turnier, Start): [(Rang TennisMyLife, Rang tennis-data)]}
+    Turniere, deren Ränge bei TennisMyLife zu oft von tennis-data abweichen: Eine der beiden Quellen führt dann eine
+    andere Rangliste, vielleicht die von nach dem Turnier.
+    pairs: {(Turnier, Start): [(Rang TennisMyLife, Rang tennis-data)]}
     """
     found = []
     for (name, start), ranks in sorted(pairs.items(), key=lambda kv: kv[0][1]):
@@ -835,7 +838,8 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
                     _copy_odds(r, other, same_order)
                 if source == 'tuk' and other['source'] == 'tml':
                     rank_pairs[(other['tourney_name'], other['tourney_date'])] += [
-                        (_odd(other.get(c)), _odd(r.get(_source_column(c, same_order)))) for c in ('winner_rank', 'loser_rank')]
+                        (_odd(a), _odd(r.get(_source_column(c, same_order))))
+                        for a, c in zip(other.get('source_ranks', ()), ('winner_rank', 'loser_rank'))]
                     if tour in LATE_RANKS:
                         _copy_ranks(r, other, same_order)
                 if kind == 'market' and same_order and r.get('winner_price') is not None:
@@ -917,8 +921,9 @@ def _build_tour(sackmann_rows, tuk_rows, espn_rows, players, market_rows=(), tml
     if tour in LATE_RANKS:
         for r in out:  # Matches von TennisMyLife ohne Gegenstück bei tennis-data (Billie Jean King Cup)
             for side in ('winner', 'loser'):
-                if r['source'] == 'tml' and r.get(f'{side}_rank') in (None, ""):
+                if r['source'] == 'tml' and r.get(f'{side}_rank') == "":
                     r[f'{side}_rank'] = rank(r[f'{side}_name'], r['match_date'])
+                    stats['ranks_without_tuk'] += 1
 
     # Indoor/Outdoor und Land des Turniers (Heimvorteil), Spieler-Metadaten
     _fill_by_tourney(out, 'court')
