@@ -187,7 +187,8 @@ Wer liest `DEFAULT_GROUPS`:
 - Train/Serve-Parität: `tests/test_predict.py::test_live_row_like_gbdt_table` prüft für ATP und WTA auf erfundenen
   Matches, dass die Live-Zeile für das nächste Match der Zeile aus `gbdt_table` gleicht, über alle Spalten des
   Modells. Bekannte Lücken, die der Test nicht abdeckt: `indoor` ist live immer 0 (#74, die Abfrage kennt keinen Court),
-  Rang und Spieler-Metadaten nimmt live der letzte bekannte Stand. W/O-Zeilen fehlen live wie im Training.
+  Rang und Spieler-Metadaten nimmt live der letzte bekannte Stand. Bei der WTA ist das seit #179 auch während eines
+  Turniers der Rang vom vorigen, bis tennis-data das Turnier veröffentlicht. W/O-Zeilen fehlen live wie im Training.
 
 ### Optionale Spielerprofile und Belastung (#127)
 
@@ -446,6 +447,15 @@ das Level kommt dort über Turniername und Termin aus Sackmann, TennisMyLife und
 Märkte nicht. `build._rank_lookup` nimmt den letzten aus einem früheren Match des Spielers, egal wie alt er ist (#45).
 Gibt es keinen, bleibt der Rang leer (seit dem 26.12.2026, vorher galt dann der erste spätere, #170).
 
+**WTA-Rang nach dem Sackmann-Ende** (seit dem 27.12.2026, #179): TennisMyLife führt bei einigen WTA-Turnieren die
+Rangliste von nach dem Turnier. `tml.load` lässt Rang und Punkte dort leer (`LATE_RANKS`), `build._copy_ranks` nimmt sie
+aus der tennis-data-Zeile desselben Matches. Ohne Gegenstück (bisher nur Billie Jean King Cup) gilt wie bei ESPN der
+letzte Rang aus einem früheren Match, er kann Monate alt sein. Nennt tennis-data keinen Rang, bleibt er leer. Bei der ATP
+bleibt TennisMyLife die Quelle. `build._late_ranks` vergleicht je Turnier die Ränge beider Quellen, `update_data` meldet
+Turniere mit unter 80 % gleichen Werten: bei der ATP als Warnung, bei der WTA als Hinweis. Eine Abweichung heißt nur, dass
+eine der Quellen eine andere Liste führt, nicht welche. Grenzen: tennis-data nennt bei Cincinnati 2026 (Start am
+Donnerstag) die Liste vom Montag danach, ohne Ergebnisse des Turniers, und bei Toronto 2026 die der Vorwoche.
+
 Gemessen im Probelauf vom 15.11.2026 (Datensatz für 2026, Matches von Juni bis November mit Aufschlag-Stats):
 ATP-Haupttour 0 % → 86 %, ATP-Challenger 5 % → 63 %, WTA-Haupttour 0 % → 58 %. Der Rest sind vor allem
 Challenger- und WTA-Qualifikationen, einzelne Challenger, die TennisMyLife nicht führt, und Junioren-Märkte.
@@ -638,7 +648,9 @@ Turnier (davon Qualifikation, beides ohne W/O) und Ergebnis minus Elo2-Erwartung
 WC, PR/SR), Rang-Punkte und `draw_size` aus den Sackmann-Spalten `winner_seed`, `winner_entry`,
 `winner_rank_points`, ihren Gegenstücken für den Verlierer und `draw_size`. Seit #46 hängt
 `common.ENTRY_SOURCE_COLUMNS` diese Angaben und die Körpergrößen `winner_ht` und `loser_ht` an das
-CSV-Schema an. Die beiden Leser für Sackmann und TennisMyLife (TML) reichen die Rohspalten bereits durch.
+CSV-Schema an. Die beiden Leser für Sackmann und TennisMyLife (TML) reichen die Rohspalten bereits durch. Ausnahme sind
+die Rang-Punkte der WTA bei TML, sie kommen aus tennis-data (#179). Bei der ATP sind die TML-Punkte nicht überall von vor
+dem Match (Tour Finals 2026, #183), vor einer Messung von `gbdt.entry` ist das zu klären.
 Beim Neuaufbau mit `python -m src.update_data` werden sie mitgeschrieben. Bestehende Dateien ohne
 diese Spalten bleiben lesbar. Für die Vorgeschichte ab 2005 gilt das getrennt für
 `python -m src.update_data --first-year 2005`. Ein neuer Download aller Dateien ist dafür unnötig.
@@ -646,7 +658,7 @@ diese Spalten bleiben lesbar. Für die Vorgeschichte ab 2005 gilt das getrennt f
 Nur bei einem bereits zugeordneten TML-Duplikat mit gleichen kanonischen Spielernamen, gleicher
 Runde und Ebene ergänzt `build._copy_entry` leere Sackmann-Felder. Bei umgekehrter Reihenfolge werden
 die Spielerseiten getauscht. Ein Treffer über den Spielstand reicht dafür nicht. Andere Quellen bleiben
-in diesen Spalten leer. Ein leeres Setzungs- oder Entry-Feld kann auch reguläre Teilnahme bedeuten.
+in diesen Spalten leer, bis auf die Rang-Punkte aus tennis-data. Ein leeres Setzungs- oder Entry-Feld kann auch reguläre Teilnahme bedeuten.
 `enforce_schema` liest Entry als Text und numerische Felder ohne Ersatzwert (fehlend als NaN).
 `MODEL_COLUMNS` behält die Spalten in Sieger-/Verlierer-Sicht. Erst `ContextState.entry_values`
 ordnet die Werte anhand des Labels A und B zu. Die Körpergröße bleibt eine Rohspalte.
