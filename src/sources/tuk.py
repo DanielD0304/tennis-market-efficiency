@@ -163,6 +163,8 @@ def load(years, tour='atp'):
                     'loser_name': str(r['Loser']).strip(),
                     'winner_rank': _int(r.get('WRank')),
                     'loser_rank': _int(r.get('LRank')),
+                    'winner_rank_points': _int(r.get('WPts')),
+                    'loser_rank_points': _int(r.get('LPts')),
                     'score': score.strip(),
                     'status': status,
                     **{c: _num(r.get(c)) for c in ODDS_COLUMNS},

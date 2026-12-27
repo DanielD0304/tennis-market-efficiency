@@ -483,6 +483,71 @@ Unterschiedliche Abdeckung und die Pandemie in der ersten Hälfte erschweren den
 Der Rückgang auf ATP bleibt unsicher, auf WTA ist kein entsprechendes Muster erkennbar.
 Die Auswertung kann weder eine Zunahme der Belastung noch einen Marktvorteil belegen.
 
+### WTA-Rang von nach dem Turnier (#179)
+
+Datenprüfung und Bericht vom 27.12.2026. TennisMyLife trägt bei einigen WTA-Turnieren die Rangliste ein, die erst nach
+dem Turnier erschien. Das Ergebnis steckt dann schon im Merkmal. Der Build nimmt den WTA-Rang jetzt aus der
+tennis-data-Zeile desselben Matches, ohne Gegenstück aus dem letzten früheren Match (Regel in `DETAILS.md`).
+
+Neubau ohne Netz aus denselben Rohdaten wie bei #170, vorher der Endstand von #170 (`03a6bb070353`), nachher
+`ebbbe9b20763` (bytegleich mit `589c58b` und `4f7afbf`). 401 bis 459 CPU-Sekunden, 4,0 GB Arbeitsspeicher in der Spitze. `data/matches.csv` ist nicht neu gebaut.
+
+**Betroffen sind neun Turniere mit 366 der 1.284 WTA-Haupttour-Matches**, die TennisMyLife und tennis-data gemeinsam
+führen. Anteil gleicher Ränge in beiden Quellen, zwei je Match:
+
+| Turnier 2026 | Matches | gleicher Rang |
+|---|---:|---:|
+| Iasi | 31 | 2 % |
+| Prag | 31 | 5 % |
+| Hamburg | 31 | 8 % |
+| Queen's | 26 | 10 % |
+| 's-Hertogenbosch | 31 | 11 % |
+| Athen | 31 | 11 % |
+| Wimbledon | 127 | 12 % |
+| Osaka | 31 | 13 % |
+| Ningbo | 27 | 39 % |
+| Toronto (kein Fehler, siehe unten) | 95 | 38 % |
+| alle übrigen seit Juni | | über 96 % |
+
+- **Toronto zählte im Issue zu Unrecht mit.** TennisMyLife führt dort die Liste vom Montag nach dem Start am Sonntag,
+  tennis-data die der Vorwoche. Der Rang im Datensatz ist dort jetzt eine Woche älter als nötig, aber kein Blick in die
+  Zukunft. Eine Ausnahme dafür gibt es nicht.
+- **Was sich ändert:** 2.247 Ränge der WTA seit Juni 2026, davon 831 direkt bei TennisMyLife. Die übrigen 1.416 stehen
+  bei Matches aus ESPN und den Märkten, die ihren Rang vom vorigen Match erben (Haupttour 296, Challenger 465, ITF 655).
+  Dazu kommen Rang-Punkte. ATP und Dev-Fenster bleiben gleich. Vor Juni ändert sich eine Zelle: Danka Kovinics Punkte bei
+  Roland Garros stammten ebenfalls von TennisMyLife und sind jetzt leer.
+- **Zeitprobe ohne Rangliste** (nach dem 08.06.2026 liegt keine datierte vor): Von den Spielerinnen mit mindestens drei
+  Siegen in einem Turnier stehen beim nächsten Turnier 68 % besser als bei diesem (n = 90). Bis Mai waren es 67 %
+  (n = 98), mit den alten Rängen ab Juni nur 46 %, weil ein Teil der Verbesserung schon im Turnier selbst stand.
+- **tennis-data als Quelle:** Bis zum 08.06.2026 passt jedes der 26 WTA-Turniere zu einer Liste von spätestens einem Tag
+  nach dem Start. Danach bringen eigene Siege in keinem Turnier Punkte im selben Turnier. Zwei Schwächen bleiben: In
+  Cincinnati (Start am Donnerstag) gilt die Liste vom Montag danach, ohne eigene Ergebnisse, und im Finale der US Open
+  steht Sabalenka mit Rang 2 statt 1.
+- **Billie Jean King Cup:** 37 Matches ohne Gegenstück. 69 Ränge kommen aus einem früheren Match, 22 davon sind älter als
+  90 Tage, 5 bleiben leer.
+- **ATP:** Haupttour, Qualifikation und Challenger führen die Liste vom Turnierstart (177 Turniere bis zum 08.06.2026).
+  Ausnahme ist der United Cup mit der Liste drei Tage nach dem Start. Auf der Haupttour stimmen je Turnier mindestens
+  85 % der Ränge mit tennis-data überein, bei Challengern zeigen auch Punktesprünge nach dem 08.06. nichts Verspätetes.
+
+**Bericht 2026 für die WTA** (Code `589c58b`, Haupttour mit scharfem Preis, jährlicher Refit, Befehl wie bei
+[#41](#markt-namen-über-dasselbe-match-41)). 2026 ist verbraucht (#86), davon hängt keine Entscheidung ab. Vorher ist der
+Lauf mit dem Endstand von #41, er unterscheidet sich von dem nach #170 nur in 14 Rängen aus ITF-Matches. Das Modell lernt
+hier nur bis Ende 2025, die Änderung wirkt also allein über den Rang im vorhergesagten Match.
+
+| Match für Match | n | Gap vorher | Gap nachher | Differenz je Match | 95-%-KI |
+|---|---:|---:|---:|---:|---|
+| WTA 2026 | 2.391 | +0,0082 | +0,0083 | +0,00007 | [−0,00002, +0,00019] |
+| davon Turniere ab 08.06. | 1.265 | +0,0089 | +0,0090 | +0,00013 | [−0,00004, +0,00034] |
+| davon die neun Turniere | 363 | +0,0077 | +0,0082 | +0,00048 | [−0,00010, +0,00082] |
+
+Der Gap wird etwas größer, wie es zu erwarten ist, wenn ein Blick in die Zukunft wegfällt. Nachweisbar ist das nicht: Die
+Differenz liegt unter der Rauschgrenze von 0,0007, die Intervalle enthalten null (Block-Bootstrap über Turniere, 2.000
+Ziehungen, Seed 0, lokales Skript). Von 447 Matches mit geändertem Rang ändert sich die Prognose in 193, höchstens um 2,7
+Prozentpunkte. In den 1.944 übrigen ist sie bis auf die letzte Stelle gleich. Der Vorbehalt gegen die WTA-Zahlen ab Juni
+2026 entfällt damit. Aufwand 153 CPU-Minuten, 4,4 GB. Nicht gemessen ist die Wirkung auf Fits, die 2026 mitlernen.
+
+Nebenbefunde zu Punkten, Entry-Codes und Halle bei TennisMyLife stehen in #183.
+
 ### Rang aus der Zukunft (#170)
 
 Datenprüfung vom 26.12.2026: Neubau ohne Netz aus denselben Rohdaten wie bei #41 (`src.update_data.update(full=True)`,
@@ -507,12 +572,11 @@ höchstens 160 Tage nach dem Match (das Issue nennt 283, gezählt vor den Aliase
   ändert sich keine Zeile. Ein Fit ab Juli 2026 sieht die 227 Zeilen aber im Training, Prognosen danach können sich
   minimal verschieben. Das ist nicht gemessen.
 
-**Weiterhin offen: Ränge von nach dem Turnier in der Quelle (#179).** Bei der Gegenprüfung fiel auf, dass TennisMyLife bei
-einigen WTA-Turnieren eine Rangliste einträgt, die erst nach dem Turnier erschien. Charleston 2026 (Start 30.03.) stimmt zu
+**Ränge von nach dem Turnier in der Quelle (#179, am 27.12.2026 behoben).** Bei der Gegenprüfung fiel auf, dass TennisMyLife
+bei einigen WTA-Turnieren eine Rangliste einträgt, die erst nach dem Turnier erschien. Charleston 2026 (Start 30.03.) stimmt zu
 92 % mit der Liste vom 13.04. überein und zu 17 % mit der vom Turnierstart. In Wimbledon steht bei allen 24 Spielerinnen
-mit abweichendem Rang, bei denen sich das entscheiden lässt, der spätere (Siegerin Noskova: 7 statt 12). Betroffen sind
-zehn Turniere seit Juni 2026 mit 461 der 1.284 WTA-Haupttour-Matches mit Quote aus dieser Quelle. Die WTA-Zahlen für 2026
-ab Juni stehen deshalb unter Vorbehalt. Bei der ATP gibt es das Muster nicht.
+mit abweichendem Rang, bei denen sich das entscheiden lässt, der spätere (Siegerin Noskova: 7 statt 12). Bei der ATP gibt
+es das Muster nicht. Umfang, Korrektur und Bericht stehen [oben](#wta-rang-von-nach-dem-turnier-179).
 
 Dev ist nicht betroffen: Dort kommt der Rang aus Sackmann. In den 484 Turnieren der Haupttour 2021–2024 mit mindestens 16
 Spielern stimmen über 99,9 % der Ränge mit der Liste von spätestens einem Tag nach dem Turnierstart überein (Start am

@@ -159,6 +159,17 @@ def update(full=False, first_year=FIRST_YEAR, log=print, tours=TOURS, levels=LEV
             f"Bitte in src/sources/aliases.csv eintragen.")
     for tour, day, tourney, winner, loser in stats.get('contradicted_odds', []):
         log(f"  Quoten geleert, Kalshi und Polymarket widersprechen: {day} {tourney}, {winner} - {loser} ({tour})")
+    unused = []
+    for tour, day, tourney, different, n in stats.get('late_ranks', []):
+        if tour in tml.LATE_RANKS:
+            unused.append(f"{tourney} ({different} von {n})")
+        else:
+            log("WARNUNG: Ränge von TennisMyLife weichen von tennis-data ab, vielleicht aus einer Liste nach dem Turnier "
+                f"(#179): {tourney} ab {day} ({tour}, {different} von {n})")
+    if unused:
+        log("  WTA-Ränge aus tennis-data, TennisMyLife führt dort eine andere Rangliste: " + ", ".join(unused))
+    if stats.get('ranks_without_tuk'):
+        log(f"  WTA-Ränge ohne tennis-data, aus dem letzten früheren Match oder leer: {stats['ranks_without_tuk']}")
     if stats.get('tuk_unmatched_names'):
         log(f"tennis-data-Zeilen vor dem Sackmann-Ende ohne Gegenstück (Quoten fehlen dort): {stats.get('tuk_unmatched', 0)}, "
             "am häufigsten " + ", ".join(f"{name} ({tour}, {n})" for tour, name, n in stats['tuk_unmatched_names'][:8]))

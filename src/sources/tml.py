@@ -17,6 +17,8 @@ Unterschiede zu Sackmann, die load() ausgleicht:
   - Turnierstufe als Zahl ('250', '500', '1000') statt Sackmann-Code (A, PM, P, I).
   - Spalte 'indoor' (I/O) -> court. Kein Geburtsdatum, dafür das Alter: daraus ein genähertes Geburtsdatum.
   - Laufende Turniere stehen in eigenen Dateien (ONGOING) und erst nach ihrem Ende in der Jahresdatei.
+  - Rang und Punkte der WTA stammen teils aus der Rangliste nach dem Turnier, das Ergebnis steckt dann schon darin (#179).
+    load() lässt sie dort leer (LATE_RANKS), build.py nimmt sie aus tennis-data.
 """
 import os
 import time
@@ -43,6 +45,11 @@ LEVEL_CODES = {
     'wta': {'1000': 'PM', '500': 'P', '250': 'I'},
 }
 COURTS = {'I': 'Indoor', 'O': 'Outdoor'}
+# Touren mit Rängen aus der Liste nach dem Turnier. Bei der ATP stimmen die Ränge (177 Turniere 2026 bis 08.06. gegen
+# datierte Ranglisten, geprüft am 27.12.2026). Einzige Ausnahme: der United Cup führt die Liste drei Tage nach dem Start,
+# ohne eigene Ergebnisse. Für die Punkte gilt das nicht: Bei den ATP Finals steckt ein späterer Sieg darin.
+LATE_RANKS = ('wta',)
+RANK_COLUMNS = ('winner_rank', 'loser_rank', 'winner_rank_points', 'loser_rank_points')
 HEADER = b'tourney_id'
 
 
@@ -121,7 +128,11 @@ def _row(r, tour, kind):
         'match_date': day,
         'status': status_from_score(r.get('score')),
         'winner_dob': _dob(r.get('winner_age'), day), 'loser_dob': _dob(r.get('loser_age'), day),
+        # nur zum Vergleich mit tennis-data (build._late_ranks), kommt nicht in den Datensatz
+        'source_ranks': (r.get('winner_rank'), r.get('loser_rank')),
     })
+    if tour in LATE_RANKS:
+        out.update(dict.fromkeys(RANK_COLUMNS, ''))
     return out
 
 
