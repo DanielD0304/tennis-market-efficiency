@@ -251,7 +251,8 @@ Seit dem 08.06.2026 (Datenstand nach #179, ohne W/O) fehlt der Spielstand hier:
 | WTA | 32,5 % von 1.974 | 20,0 % von 1.545 | 99,8 % von 16.899 |
 
 Außerhalb der ITF sind es die Matches aus den Marktquellen, die in keiner Ergebnisquelle stehen. TennisMyLife liefert
-in diesem Zeitraum für ATP-Challenger und WTA kein einziges Qualifikationsmatch, 2025 waren es 35 % und 32 % der Matches.
+in diesem Zeitraum für ATP-Challenger und WTA kein einziges Qualifikationsmatch. Im selben Zeitraum 2025 stellte die
+Qualifikation 35 % der ATP-Challenger- und 32 % der WTA-Haupttour-Matches.
 Die Live-Maske nimmt deshalb die ganze ITF und die Qualifikation, nicht wie in #47 einen zufälligen Anteil: ATP
 `itf,challenger=quali`, WTA `itf,challenger=quali,main=quali`.
 
@@ -282,6 +283,21 @@ Regel, je Tour angewandt:
 
 Punkt 2 und 3 sind die Akzeptanz aus dem Issue, nicht die Annahmeregel: Der Fehler trifft vor allem ITF und
 Qualifikation, auf der Haupttour ist wenig zu erwarten. Was die Annahmeregel sagen würde, steht trotzdem im Log.
+
+**Ergänzt am 27.12.2026 nach einer Gegenprüfung des Aufbaus, vor dem ersten Ergebnis:**
+
+- Zu 1: Ist der Schaden auf einer Tour nicht signifikant, entscheiden Punkt 2 bis 4 trotzdem, Punkt 5 entfällt dort.
+- Zu 2 und 4: B trainiert ab dem zweiten Quartal 2021 selbst zunehmend auf Matches mit Lücke (ATP 12 % der
+  Trainingszeilen Anfang 2022, 40 % Ende 2024; live sind es heute 8 %). Es entscheidet das ganze Fenster. Die Jahre stehen
+  daneben, und in 2021 allein, das dem heutigen Stand am nächsten kommt, darf die gewählte Variante über alle Level nicht
+  signifikant schlechter sein als `gbdt`. C gegen B vergleicht also Lücken ab 2015 mit Lücken ab 2021.
+- Zu 5: Zurückgeholt ist (LL_B(`gbdt`) − LL_B(Variante)) / (LL_B(`gbdt`) − LL_A(`gbdt`)). Auf der WTA enthält der Schaden
+  auch Satz- und Game-Elo, die ohne Spielstand stehen bleiben. Keine der Varianten ändert daran etwas.
+- Zu 7: Stat-Maske ATP `itf,challenger=quali`, WTA `itf,challenger,main=quali`, denn bei WTA-Challengern fehlen die Stats
+  live auch im Hauptfeld. Punkt 2 muss dort ebenfalls gelten, sonst bleibt es bei `half`.
+- Fallen die Touren verschieden aus, gilt die Art je Tour, im Backtest und live.
+- Die Maske nimmt nur Spielstand und Spielzeit. Live fehlen bei denselben Matches auch Runde und Aufgabe, bei ATP-ITF
+  öfter der Rang. Gemessen wird also der Schaden durch fehlende Spielstände, nicht der ganze Schaden der Lücke.
 
 ### Marktfehler direkt lernen (#162)
 
