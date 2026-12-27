@@ -237,6 +237,52 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Fehlende Spielstände (#42)
+
+**Festlegung vom 27.12.2026, vor der ersten Messung.** Ein Match ohne Spielstand trägt heute Game- und Satz-Anteil 0,5,
+keinen Tiebreak, 0 Sätze und 0 Minuten in den Stand der Spieler ein. Das Modell hat auf fast vollständigen
+Spielständen gelernt und sieht live etwas anderes.
+
+Seit dem 08.06.2026 (Datenstand nach #179, ohne W/O) fehlt der Spielstand hier:
+
+| Tour | Haupttour | Challenger | ITF |
+|---|---:|---:|---:|
+| ATP | 0,0 % von 2.056 | 33,2 % von 6.986 | 100 % von 19.799 |
+| WTA | 32,5 % von 1.974 | 20,0 % von 1.545 | 99,8 % von 16.899 |
+
+Außerhalb der ITF sind es die Matches aus den Marktquellen, die in keiner Ergebnisquelle stehen. TennisMyLife liefert
+in diesem Zeitraum für ATP-Challenger und WTA kein einziges Qualifikationsmatch, 2025 waren es 35 % und 32 % der Matches.
+Die Live-Maske nimmt deshalb die ganze ITF und die Qualifikation, nicht wie in #47 einen zufälligen Anteil: ATP
+`itf,challenger=quali`, WTA `itf,challenger=quali,main=quali`.
+
+Drei Arten, mit der Lücke umzugehen (`features.SCORE_GAPS`):
+
+- `gbdt`, heute (`gaps=half`).
+- `gbdt.known:gaps=nan`, der Vorschlag aus dem Issue: Anteile und Tiebreaks unbekannt, typische Sätze und Minuten,
+  dazu der Anteil der letzten zehn Matches mit bekanntem Spielstand. Bedenken: Im Training kommt ein leerer
+  Game-Anteil fast nur bei Spielern ohne jedes Match vor.
+- `gbdt:gaps=typical`: der Sieger bekommt den typischen Anteil eines Siegers, der Verlierer den eines Verlierers, dazu
+  typische Tiebreaks, Sätze und Minuten. Alle Werte stammen aus beendeten Matches 2015–2020.
+
+Drei Läufe je Tour, Dev 2021–2024, quartalsweiser Refit, Vorgeschichte ab 2005: **A** ohne Maske, **B** mit Live-Maske
+ab 2021, **C** mit derselben Maske schon ab 2015, also auch im Training („Score-Dropout“ aus dem Issue).
+
+Regel, je Tour angewandt:
+
+1. *Schaden:* `gbdt` ist in B über alle Level schlechter als in A, KI ganz über 0.
+2. *Korrektur:* Eine Variante kommt in Frage, wenn sie in B über alle Level besser ist als `gbdt` (KI ganz unter 0),
+   kein Level signifikant schlechter wird und die Haupttour höchstens 0,0007 verliert.
+3. *Ohne Lücke:* In A verliert sie auf keinem Level mehr als 0,0007.
+4. Bestehen beide, gewinnt der kleinere Log Loss über alle Level in B. Liegen sie unter 0,0007 auseinander, gewinnt
+   `typical`, weil es keine neue Spalte braucht.
+5. „Holt den größten Teil zurück“ heißt: mindestens die Hälfte des Schadens aus Punkt 1, über alle Level. Wird das
+   verfehlt, kommt die Korrektur trotzdem, der Akzeptanzpunkt gilt dann als nicht erfüllt.
+6. *Training mit Lücken* (C gegen B, gewählte Variante) ist eine Modelländerung. Dafür gilt die normale Annahmeregel.
+7. Zum Schluss läuft die gewählte Variante gegen `gbdt` noch einmal mit Score- und Stat-Maske wie live.
+
+Punkt 2 und 3 sind die Akzeptanz aus dem Issue, nicht die Annahmeregel: Der Fehler trifft vor allem ITF und
+Qualifikation, auf der Haupttour ist wenig zu erwarten. Was die Annahmeregel sagen würde, steht trotzdem im Log.
+
 ### Marktfehler direkt lernen (#162)
 
 22.12.2026, Messcommit `b387fea`, `python -m src.evaluation.market_error` (vier `--build`, dann `--issue 162`),

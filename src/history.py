@@ -2,12 +2,13 @@
 Längere Historie und neu abgestimmtes Elo2 als gbdt-Variante (#53).
 
 Backtest und Experiment-Runner verwenden für gbdt die Vorgeschichte des Live-Modells (#123).
-Zwei Schlüssel in 'gbdt:<key>=<wert>' ändern den Datenstand der Feature-Tabelle ("Rezept"):
+Drei Schlüssel in 'gbdt:<key>=<wert>' ändern den Datenstand der Feature-Tabelle ("Rezept"):
 
     history=<jahr>   Ratings und Feature-Historien laufen ab diesem Jahr (Standard DEFAULT_HISTORY der Tour).
                      Trainiert und ausgewertet wird weiter nur auf den Matches ab --data-start, die
                      Variante unterscheidet sich von der Basis also nur in der Vorgeschichte jeder Zeile.
     elo2=<satz>      Elo2-Parameter aus ELO2_SETS statt elo.ELO2_PARAMS (je Tour ein Elo2Params).
+    gaps=<art>       Was ein Match ohne Spielstand in Form und Müdigkeit einträgt (features.SCORE_GAPS, #42).
 
     python -m src.evaluation.experiment --variants gbdt:history=2015 --issue 53
     python -m src.evaluation.experiment --variants gbdt:elo2=alle2015,gbdt:history=2005:elo2=h2005 --issue 53
@@ -34,9 +35,10 @@ import numpy as np
 import pandas as pd
 
 from .elo import ELO2_PARAMS, Elo2Params, best_of_5, elo2_features, expected, is_walkover
+from .features import SCORE_GAPS
 
 # Schlüssel in 'gbdt:<key>=<wert>', die den Datenstand statt des Modells einstellen
-RECIPE_KEYS = ('history', 'elo2')
+RECIPE_KEYS = ('history', 'elo2', 'gaps')
 
 # Elo2-Parametersätze für 'elo2=<satz>', je Tour. Neue Sätze kommen aus `python -m src.history` (nur Daten vor 2020)
 # und werden hier eingetragen, bevor die Variante gemessen wird. Vorregistriert für #53:
@@ -75,14 +77,16 @@ class Recipe:
     """Datenstand einer Variante. Recipe() ist die Basis: der geladene Frame ab --data-start, ELO2_PARAMS."""
     history: int = None
     elo2: str = None
+    gaps: str = None
 
     def __bool__(self):
-        return self.history is not None or self.elo2 is not None
+        return self != Recipe()
 
     @property
     def tag(self):
         parts = ([f"h{self.history}"] if self.history is not None else []) \
-            + ([f"elo2-{self.elo2}"] if self.elo2 is not None else [])
+            + ([f"elo2-{self.elo2}"] if self.elo2 is not None else []) \
+            + ([f"gaps-{self.gaps}"] if self.gaps is not None else [])
         return '_'.join(parts) or 'basis'
 
     def elo2_params(self):
@@ -103,6 +107,8 @@ class Recipe:
             if self.history > data_start:
                 raise ValueError(f"history={self.history} liegt nach --data-start {data_start}: Die Variante muss "
                                  f"mindestens alle Matches der Basis kennen")
+        if self.gaps is not None and self.gaps not in SCORE_GAPS:
+            raise ValueError(f"gaps={self.gaps}: bekannt sind {', '.join(SCORE_GAPS)}")
         self.elo2_params()
         return self
 
@@ -157,8 +163,10 @@ def prepare_recipes(df, recipes, data_start, columns=None):
     out = {}
     for r in dict.fromkeys([Recipe(), *[r for r in recipes if r]]):
         r.validate(data_start)
-        if r.history == data_start and r.elo2 is None:
-            out[r] = out[Recipe()]
+        # gaps ändert nur die Feature-Tabelle: Varianten mit denselben Matches teilen sich einen Frame
+        same = next((o for o in out if o.first_year(data_start) == r.first_year(data_start) and o.elo2 == r.elo2), None)
+        if same is not None:
+            out[r] = out[same]
             continue
         params = r.elo2_params()
         if isinstance(params, dict):
@@ -310,7 +318,7 @@ def attach_sources(predictors, sources, cache_key=None, log=print, recipes=None)
                                                   'recipe_code': cache.code_hash(['history.py']),
                                                   'long': _long_stamp(recipe)}
             tables[recipe] = SharedTable(cache_key=key, cache_name=f"gbdt_table_{recipe.tag}", log=log,
-                                         source=sources[recipe])
+                                         source=sources[recipe], gaps=recipe.gaps)
         p.shared = tables[recipe]
         p.shared.add(p.groups)
     # Die gemeinsame Tabelle trägt nur noch die Gruppen der Modelle, die bei ihr geblieben sind (gleicher Cache-Schlüssel

@@ -13,6 +13,7 @@ gebaut, danach fließt das Ergebnis in den Stand ein. tests/test_features.py erz
 import math
 from collections import defaultdict, deque
 from functools import lru_cache, partial
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -27,6 +28,30 @@ FATIGUE_WINDOWS = (7, 14)
 FORM_WINDOW = 10      # letzte N Matches für Form-Werte
 SURFACE_WINDOW = 20   # letzte N Matches auf dem Untergrund
 MAX_FATIGUE_DAYS = max(FATIGUE_WINDOWS)
+
+
+class TypicalMatch(NamedTuple):
+    """Typisches Match für die Lücken ohne Spielstand (#42). Anteile aus Sicht des Siegers, minutes wie in der Müdigkeit."""
+    sets: float
+    minutes: float
+    game_share: float
+    set_share: float
+    tiebreak_rate: float
+
+
+# Beendete Matches 2015–2020 aller Level (vor dem Dev-Fenster, also ohne Blick in die Zukunft): Sätze und Minuten als
+# Median, Anteile und Tiebreaks je Satz als Mittelwert. 151.525 ATP-Matches über drei und 3.398 über fünf Sätze,
+# 125.352 WTA-Matches
+TYPICAL_MATCHES = {('atp', 3): TypicalMatch(2, 88.0, 0.646, 0.898, 0.122),
+                   ('atp', 5): TypicalMatch(4, 146.0, 0.611, 0.844, 0.166),
+                   ('wta', 3): TypicalMatch(2, 83.6, 0.673, 0.906, 0.083)}
+# Was ein Match ohne Spielstand in den Stand einträgt (#42, live alle ITF-Matches und die Qualifikation der Challenger
+# und der WTA, siehe docs/DETAILS.md):
+#   'half'    Game- und Satz-Anteil 0,5, kein Tiebreak, 0 Sätze und 0 Minuten
+#   'nan'     Anteile und Tiebreaks unbekannt (zählen in keinem Mittelwert), typische Sätze und Minuten
+#   'typical' typische Werte für Sieger und Verlierer, typische Sätze und Minuten
+SCORE_GAPS = ('half', 'nan', 'typical')
+SCORE_GAP = 'half'
 
 # Werte pro Spieler; in der Tabelle als <name>_a, <name>_b und <name>_diff (= a - b)
 PLAYER_FEATURES = [
@@ -87,7 +112,7 @@ class _Player:
     __slots__ = ('recent', 'surface', 'days', 'n', 'last_date', 'last_retired')
 
     def __init__(self):
-        self.recent = deque(maxlen=FORM_WINDOW)          # (won, game_share, set_share, tiebreaks, retired)
+        self.recent = deque(maxlen=FORM_WINDOW)          # (won, game_share, set_share, tiebreaks, retired), NaN = unbekannt
         self.surface = defaultdict(_surface_results)     # Untergrund -> [won]
         self.days = deque()                               # (Datum, Sätze, Minuten) für die Müdigkeit
         self.n = 0
@@ -96,6 +121,8 @@ class _Player:
 
 
 def _mean(values, default=np.nan):
+    """Mittelwert der bekannten Werte (ohne NaN)."""
+    values = [v for v in values if v == v]
     return float(np.mean(values)) if values else default
 
 
@@ -129,13 +156,33 @@ def _player_row(state, surface, date, elo, rank, dob, hand, ioc, tourney_ioc):
     return out
 
 
-def _update(state, date, surface, won, score, minutes, retired_self, retired_match):
-    games = score.games_w + score.games_l
-    state.recent.append((int(won), score.game_share(won) if score.valid else 0.5,
-                         score.set_share(won) if score.valid else 0.5,
-                         score.tiebreaks / max(score.n_sets, 1), int(retired_match)))
+def typical_match(tour, best_of):
+    return TYPICAL_MATCHES.get((tour, 5 if best_of == 5 else 3), TYPICAL_MATCHES['atp', 3])
+
+
+def _shares(score, won, gaps, typical):
+    """(Game-Anteil, Satz-Anteil, Tiebreaks je Satz) für das Form-Fenster, ohne Spielstand nach SCORE_GAPS."""
+    if score.valid:
+        return score.game_share(won), score.set_share(won), score.tiebreaks / score.n_sets
+    if gaps == 'nan':
+        return np.nan, np.nan, np.nan
+    if gaps == 'typical':
+        return (typical.game_share if won else 1 - typical.game_share,
+                typical.set_share if won else 1 - typical.set_share, typical.tiebreak_rate)
+    return 0.5, 0.5, 0.0
+
+
+def _load(score, minutes, gaps, typical):
+    """(Sätze, Minuten) für die Müdigkeit. Fehlt nur die Spielzeit, wird sie aus den Games geschätzt."""
+    if score.valid or gaps == 'half':
+        return score.n_sets, minutes if minutes > 0 else (score.games_w + score.games_l) * MINUTES_PER_GAME
+    return typical.sets, minutes if minutes > 0 else typical.minutes
+
+
+def _update(state, date, surface, won, shares, load, retired_self, retired_match):
+    state.recent.append((int(won), *shares, int(retired_match)))
     state.surface[surface].append(int(won))
-    state.days.append((date, score.n_sets, minutes if minutes > 0 else games * MINUTES_PER_GAME))
+    state.days.append((date, *load))
     while state.days and (date - state.days[0][0]).days > MAX_FATIGUE_DAYS:
         state.days.popleft()
     state.n += 1
@@ -151,9 +198,13 @@ class FeatureBuilder:
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
     groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market', 'activity', 'elop', 'context',
     'entry', Matchup aus #54), Standard keine.
+    gaps: was ein Match ohne Spielstand einträgt (SCORE_GAPS, #42).
     """
 
-    def __init__(self, groups=()):
+    def __init__(self, groups=(), gaps=SCORE_GAP):
+        if gaps not in SCORE_GAPS:
+            raise ValueError(f"gaps={gaps!r}: bekannt sind {', '.join(SCORE_GAPS)}")
+        self.gaps = gaps
         self.players = defaultdict(_Player)  # (Tour, Name) -> Stand
         self.h2h = defaultdict(int)          # (Tour, Sieger, Verlierer) -> Siege
         self.extra = GroupState(groups) if groups else None
@@ -210,10 +261,13 @@ class FeatureBuilder:
         score = _score(_text(m.get('score')))
         retired = is_retired(m)
         winner, loser = (a, b) if a_won else (b, a)
-        minutes = _num(m.get('minutes'))
-        _update(self.players[(tour, winner)], date, surface, True, score, minutes, False, retired)
+        typical = typical_match(tour, int(_num(m.get('best_of'), 3)))
+        load = _load(score, _num(m.get('minutes')), self.gaps, typical)
+        _update(self.players[(tour, winner)], date, surface, True, _shares(score, True, self.gaps, typical), load,
+                False, retired)
         # Bei RET/DEF gibt immer der Verlierer auf
-        _update(self.players[(tour, loser)], date, surface, False, score, minutes, retired, retired)
+        _update(self.players[(tour, loser)], date, surface, False, _shares(score, False, self.gaps, typical), load,
+                retired, retired)
         self.h2h[(tour, winner, loser)] += 1
         if getattr(self, 'extra', None) is not None:
             self.extra.update(m, tour, a, b, a_won, date, surface, score, retired)

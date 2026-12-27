@@ -3,7 +3,8 @@ Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.p
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox), ein Rating aus
 früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
 (elop), beide aus activity.py (#48), sowie Runde, Turnierkategorie und Turnierverlauf (context) und Setzung, Entry
-und Rang-Punkte (entry, Rohspalten seit #46), beide aus src/context.py (#51).
+und Rang-Punkte (entry, Rohspalten seit #46), beide aus src/context.py (#51). Dazu der Anteil der letzten Matches mit
+bekanntem Spielstand (known, #42).
 Matchup-Gruppen speed, lefty und venue (Sammelname matchup) stehen in matchup.py (#54).
 Spielstil, ähnliche Gegner und jüngste Leistung in player_style.py, Belastung in recovery.py (#127).
 
@@ -42,16 +43,19 @@ MIN_GAMES = 6                # kürzere Matches (frühe Aufgabe) zählen nicht f
 FAST_K, SLOW_K = 64.0, 16.0
 MKT_RATE = 0.3               # Anteil der Lücke zum Marktpreis, den ein bepreistes Match schließt
 MKT_CLIP = 0.02
+KNOWN_WINDOW = 10            # letzte N Matches für score_known_rate, wie features.FORM_WINDOW
 
 SERVE_FEATURES = ['spw', 'rpw', 'ace_rate', 'df_rate', 'first_in', 'first_won', 'second_won', 'bp_saved', 'bp_conv',
                   'spw_adj', 'rpw_adj', 'spw_surf', 'rpw_surf', 'spw_ewm', 'rpw_ewm', 'stat_matches']
 FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_res_10', 'opp_elo_10']
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
+KNOWN_FEATURES = ['score_known_rate']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
                          'market': MARKET_FEATURES, 'activity': ACTIVITY_FEATURES, 'elop': ELOP_FEATURES,
                          'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES,
-                         **MATCHUP_PLAYER_FEATURES, **PROFILE_GROUPS, 'recovery': RECOVERY_FEATURES}
+                         **MATCHUP_PLAYER_FEATURES, **PROFILE_GROUPS, 'recovery': RECOVERY_FEATURES,
+                         'known': KNOWN_FEATURES}
 # Match-Features: Wahrscheinlichkeiten für A enden auf _a (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu
 # 1 - p), alles andere ist für beide Seiten gleich (context, entry: src/context.py, #51)
 GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
@@ -156,7 +160,7 @@ def live_groups():
 
 class _Extra:
     __slots__ = ('stats', 'surf_stats', 'spw_ewm', 'rpw_ewm', 'form', 'elo_set', 'n_sets', 'elo_game', 'elo_fast',
-                 'elo_slow', 'n', 'mkt', 'mkt_n', 'mkt_date')
+                 'elo_slow', 'n', 'mkt', 'mkt_n', 'mkt_date', 'known')
 
     def __init__(self):
         self.stats = deque(maxlen=STAT_WINDOW)        # je Match mit Stats ein Tupel, siehe _stat_tuple
@@ -166,6 +170,7 @@ class _Extra:
         self.elo_set = self.elo_game = self.elo_fast = self.elo_slow = self.mkt = 1500.0
         self.n_sets = self.n = self.mkt_n = 0
         self.mkt_date = None
+        self.known = deque(maxlen=KNOWN_WINDOW)       # Spielstand bekannt?
 
 
 def _ratio(num, den):
@@ -309,6 +314,8 @@ class GroupState:
                 va, vb = _market_values(xa, date), _market_values(xb, date)
             elif g == 'activity':
                 va, vb = self.act.activity(tour, a, b, date)
+            elif g == 'known':
+                va, vb = [_nanmean(xa.known)], [_nanmean(xb.known)]
             else:  # elop
                 prob, va, vb = self.act.elop(tour, a, b, date, surface, best_of)
                 out.append(prob)
@@ -328,6 +335,9 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if 'known' in self.groups:
+            xa.known.append(int(score.valid))
+            xb.known.append(int(score.valid))
         if self.act is not None:
             self.act.update(m, tour, a, b, a_won, date, surface, retired)
         if self.context is not None:

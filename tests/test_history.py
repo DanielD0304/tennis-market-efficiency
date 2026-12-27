@@ -45,6 +45,7 @@ def test_recipe_from_variant_names():
     assert recipe_of('gbdt', {'history': 2005}) == Recipe()
     assert split_recipe({'history': 2005, 'num_leaves': 31}) == (Recipe(history=2005), {'num_leaves': 31})
     assert Recipe(2005, 'h2005').tag == 'h2005_elo2-h2005' and Recipe().tag == 'basis'
+    assert recipe_of('gbdt.known:gaps=nan') == Recipe(gaps='nan') and Recipe(2005, gaps='nan').tag == 'h2005_gaps-nan'
 
 
 def test_recipe_validation():
@@ -54,6 +55,8 @@ def test_recipe_validation():
     with pytest.raises(ValueError, match='unbekannter Elo2-Satz'):
         Recipe(elo2='gibtsnicht').validate(2015)
     assert Recipe(elo2='standard').elo2_params() is ELO2_PARAMS
+    with pytest.raises(ValueError, match='gaps'):
+        Recipe(gaps='raten').validate(2015)
 
 
 def test_experiment_args_check_recipes():
@@ -124,6 +127,20 @@ def test_history_warms_ratings(raw):
     assert (base.loc[first, 'elo2_n_a'] == 0).all() and (var.loc[first, 'elo2_n_a'] > 0).all()
     assert (base.loc[first, 'elo2_a'] == 1500).all() and (var.loc[first, 'elo2_a'] != 1500).any()
     assert not np.allclose(base['elo_prob_a'], var['elo_prob_a'])
+
+
+def test_gaps_share_matches_and_change_the_table(raw):
+    """gaps= (#42): kein eigener Frame, nur eine eigene Tabelle."""
+    holes = raw.assign(score=raw['score'].where(raw.index % 2 == 0, np.nan))
+    plain, nan = Recipe(history=2017), Recipe(history=2017, gaps='nan')
+    sources = prepare_recipes(holes, [plain, nan, Recipe(gaps='typical')], 2018)
+    assert sources[nan] is sources[plain] and sources[Recipe(gaps='typical')] is sources[Recipe()]
+    preds = make_predictors(['gbdt:history=2017', 'gbdt.known:history=2017:gaps=nan'])[1:]  # ohne market
+    tables = history.attach_sources(preds, sources)
+    assert set(tables) == {plain, nan}
+    old, new = (p.shared.get(sources[Recipe()]) for p in preds)
+    assert old['game_share_a'].notna().sum() > new['game_share_a'].notna().sum()
+    assert 'score_known_rate_a' in new and 'score_known_rate_a' not in old
 
 
 def test_elo2_set_changes_only_elo2(raw, monkeypatch):

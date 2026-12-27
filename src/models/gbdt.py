@@ -42,7 +42,7 @@ import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
 from ..feature_groups import DEFAULT_GROUPS, default_groups, default_history, group_columns, normalize_groups  # noqa: F401
-from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
+from ..features import FEATURE_COLUMNS, SCORE_GAP, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,13 +61,14 @@ def model_path(tour):
     return os.path.join(REPO_ROOT, 'models', f'gbdt_{tour}.pkl')
 
 
-def gbdt_table(matches, builder=None, groups=()):
+def gbdt_table(matches, builder=None, groups=(), gaps=SCORE_GAP):
     """
     Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches. Alle FEATURES liegen
     als ein Block (DTYPE) in einem vorab angelegten Array (#80): keine Zeilen-Dicts, und GBDTPredictor nimmt ihn als
-    Sicht ohne Kopie. Zusatzgruppen (#47) stehen dahinter, in der Reihenfolge von group_columns.
+    Sicht ohne Kopie. Zusatzgruppen (#47) stehen dahinter, in der Reihenfolge von group_columns. gaps: Umgang mit
+    Matches ohne Spielstand (features.SCORE_GAPS, #42), nur ohne eigenen builder.
     """
-    builder = builder if builder is not None else FeatureBuilder(normalize_groups(groups))
+    builder = builder if builder is not None else FeatureBuilder(normalize_groups(groups), gaps)
     extra = getattr(builder, 'extra', None)
     columns = FEATURES + (extra.columns if extra is not None else [])
     values = np.empty((len(matches), len(columns)), DTYPE)
@@ -165,12 +166,13 @@ class SharedTable:
     cache_key: Wenn gesetzt, wird die Tabelle unter data/cache/ mit diesem Schlüssel (plus Gruppen) gespeichert und beim
     nächsten Lauf mit gleichem Schlüssel geladen statt neu gebaut (siehe evaluation/experiment.py).
     source: vorbereitete Matches, aus denen die Tabelle statt aus den Matches des Walk-forward gebaut wird (Obermenge,
-    z.B. mit längerer Historie, src/history.py, #53).
+    z.B. mit längerer Historie, src/history.py, #53). gaps: Umgang mit Matches ohne Spielstand (#42).
     """
 
-    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print, source=None):
+    def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print, source=None,
+                 gaps=None):
         self.groups = normalize_groups(groups)
-        self.source = source
+        self.source, self.gaps = source, gaps or SCORE_GAP
         self.cache_key, self.cache_name, self.cache_root, self.log = cache_key, cache_name, cache_root, log
         self.built = 0  # wie oft die Tabelle gebaut (nicht geladen) wurde
         self._for, self._table = None, None
@@ -180,7 +182,7 @@ class SharedTable:
 
     def _build(self, matches):
         self.built += 1
-        table = gbdt_table(matches, groups=self.groups).set_index('match_id')
+        table = gbdt_table(matches, groups=self.groups, gaps=self.gaps).set_index('match_id')
         dup = table.index.duplicated()
         return table[~dup] if dup.any() else table
 

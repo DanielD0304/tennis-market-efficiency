@@ -10,8 +10,8 @@ import pytest
 
 from src.evaluation.predictors import prepare_matches
 from src.feature_groups import GROUP_MATCH_FEATURES, GROUP_PLAYER_FEATURES, GROUPS, group_columns
-from src.features import (KEY_COLUMNS, PLAYER_FEATURES, FeatureBuilder, age_years, feature_table, is_home,
-                          is_walkover)
+from src.features import (KEY_COLUMNS, MINUTES_PER_GAME, PLAYER_FEATURES, SCORE_GAPS, TYPICAL_MATCHES, FeatureBuilder,
+                          age_years, feature_table, is_home, is_walkover)
 from tests.test_evaluation import synthetic_matches
 
 
@@ -529,3 +529,103 @@ def test_all_groups_together_on_slim_matches(raw_stats):
         alone = gbdt_table(m, groups=(g,))
         cols = group_columns((g,))
         pd.testing.assert_frame_equal(together[cols], alone[cols], check_dtype=False)
+
+
+# ------------------------------------------------------------------ Matches ohne Spielstand (#42)
+
+def _play(builder, day, score, won=True, minutes=None, best_of=3, tour='atp'):
+    """Ein Match von X gegen einen neuen Gegner."""
+    builder.update({'tour': tour, 'player_a': 'X', 'player_b': f'G{day}', 'label': int(won), 'surface': 'Hard',
+                    'date': pd.Timestamp('2020-01-01') + pd.Timedelta(days=day), 'score': score, 'minutes': minutes,
+                    'best_of': best_of, 'status': 'completed'})
+
+
+def _state(builder, day, tour='atp'):
+    row = builder.row({'tour': tour, 'player_a': 'X', 'player_b': 'Z', 'label': 1, 'surface': 'Hard',
+                       'date': pd.Timestamp('2020-01-01') + pd.Timedelta(days=day)})
+    return {k[:-2]: v for k, v in row.items() if k.endswith('_a')}
+
+
+@pytest.mark.parametrize('missing', [None, np.nan, ''])
+def test_missing_score_is_unknown_not_half(missing):
+    """gaps='nan': Ein Match ohne Spielstand ändert die Mittelwerte nicht, zählt aber als gespielt."""
+    builder = FeatureBuilder(('known',), gaps='nan')
+    _play(builder, 0, '6-2 7-6(3)')
+    before = _state(builder, 1)
+    assert before['game_share'] == pytest.approx(13 / 21) and before['tiebreak_rate'] == 0.5
+    assert before['score_known_rate'] == 1
+    _play(builder, 1, missing, won=False)
+    after = _state(builder, 2)
+    for f in ('game_share', 'set_share', 'tiebreak_rate'):
+        assert after[f] == before[f], f
+    assert after['win_rate'] == 0.5 and after['n_matches'] == 2 and after['score_known_rate'] == 0.5
+    # nur Matches ohne Spielstand: unbekannt statt 0,5
+    builder = FeatureBuilder(('known',), gaps='nan')
+    _play(builder, 0, missing)
+    only = _state(builder, 1)
+    assert np.isnan([only['game_share'], only['set_share'], only['tiebreak_rate']]).all()
+    assert only['score_known_rate'] == 0 and only['win_rate'] == 1
+
+
+def test_missing_score_typical_values():
+    """gaps='typical': typische Anteile für Sieger und Verlierer statt 0,5."""
+    typical = TYPICAL_MATCHES['wta', 3]
+    builder = FeatureBuilder(gaps='typical')
+    _play(builder, 0, None, tour='wta')
+    s = _state(builder, 1, tour='wta')
+    assert (s['game_share'], s['set_share'], s['tiebreak_rate']) == pytest.approx(
+        (typical.game_share, typical.set_share, typical.tiebreak_rate))
+    _play(builder, 1, None, won=False, tour='wta')
+    s = _state(builder, 2, tour='wta')
+    assert (s['game_share'], s['set_share']) == pytest.approx((0.5, 0.5))  # ein Sieg, eine Niederlage
+
+
+@pytest.mark.parametrize('gaps', ['nan', 'typical'])
+def test_missing_score_fatigue(gaps):
+    """Müdigkeit ohne Spielstand: typische Sätze und Minuten je Tour und Best-of, eine bekannte Spielzeit geht vor."""
+    for tour, best_of in TYPICAL_MATCHES:
+        builder = FeatureBuilder(gaps=gaps)
+        _play(builder, 0, None, best_of=best_of, tour=tour)
+        s = _state(builder, 1, tour=tour)
+        typical = TYPICAL_MATCHES[tour, best_of]
+        assert (s['fatigue_matches_7d'], s['fatigue_sets_7d'], s['fatigue_minutes_7d']) == (
+            1, typical.sets, typical.minutes)
+    builder = FeatureBuilder(gaps=gaps)
+    _play(builder, 0, None, minutes=71)
+    _play(builder, 1, '6-0 6-0')  # Spielstand ohne Spielzeit: weiter aus den Games geschätzt
+    assert _state(builder, 2)['fatigue_minutes_7d'] == pytest.approx(71 + 12 * MINUTES_PER_GAME)
+
+
+def test_score_gaps_only_touch_missing_scores(raw):
+    """Mit allen Spielständen liefern alle Arten dieselbe Tabelle, ohne unterscheiden sie sich."""
+    def tables(df):
+        m = prepare_matches(df)
+        return {g: _values(feature_table(m, FeatureBuilder(gaps=g))) for g in SCORE_GAPS}
+
+    full = tables(raw)
+    missing = tables(raw.assign(score=raw['score'].where(raw.index % 3 != 0, np.nan)))
+    for g in ('nan', 'typical'):
+        pd.testing.assert_frame_equal(full[g], full['half'])
+        assert not missing[g].equals(missing['half'])
+    with pytest.raises(ValueError, match='gaps'):
+        FeatureBuilder(gaps='raten')
+
+
+@pytest.mark.parametrize('gaps', SCORE_GAPS)
+def test_score_gaps_do_not_look_ahead(raw, gaps):
+    """Abschneiden (kein Blick in die Zukunft) auch mit fehlenden Spielständen, samt score_known_rate."""
+    holes = raw.assign(score=raw['score'].where(raw.index % 3 != 0, np.nan))
+
+    def table(df):
+        m = prepare_matches(df)
+        return _values(feature_table(m, FeatureBuilder(('known',), gaps=gaps)).set_index('match_id'))
+
+    full, early = table(holes), table(holes[holes['match_date'] < '20200615'])
+    pd.testing.assert_frame_equal(full.loc[early.index], early)
+    # Der eigene Spielstand steht nicht in der Zeile des Matches
+    last = prepare_matches(holes)['match_id'].iloc[-1]
+    own = holes.copy()
+    order = prepare_matches(holes)
+    sel = (own['tourney_id'] == order['tourney_id'].iloc[-1]) & (own['match_num'] == order['match_num'].iloc[-1])
+    own.loc[sel, 'score'] = '6-0 6-0'
+    pd.testing.assert_series_equal(table(own).loc[last], full.loc[last])

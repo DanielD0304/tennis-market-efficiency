@@ -241,6 +241,59 @@ def test_mask_scores():
     assert raw['score'].notna().all()                          # Eingabe unverändert
 
 
+def test_mask_quali_and_start_year():
+    """'quali' trifft genau die Qualifikation (#42), start_year legt die Lücke auch in die Trainingsjahre."""
+    raw = synthetic_matches(years=(2020, 2021), per_month=20, n_players=20)
+    i = np.arange(len(raw))
+    raw['level'] = np.array(['main', 'challenger', 'itf'])[i % 3]
+    raw['round'] = np.array(['Q1', 'QF', 'Q3', 'R32', ''])[i % 5]
+    year, played = raw['tourney_date'].str[:4].astype(int), raw['score'] != 'W/O'
+    mask = experiment.parse_mask('itf,main=quali')
+    assert mask == {'itf': 1.0, 'main': 'quali'} and experiment.mask_text(mask) == 'itf=1,main=quali'
+    wanted = played & ((raw['level'] == 'itf') | (raw['level'].eq('main') & raw['round'].isin(['Q1', 'Q3'])))
+    out = experiment.mask_scores(raw, mask, 2021)
+    assert out['score'].isna().equals(wanted & (year == 2021)) and (wanted & (year == 2021)).sum() > 20
+    assert experiment.mask_scores(raw, mask, 2020)['score'].isna().equals(wanted)
+
+
+def test_mask_from_args():
+    args = experiment.parse_args(['--variants', 'gbdt:gaps=nan', '--issue', '42', '--mask-scores', 'itf,challenger=quali',
+                                  '--mask-from', '2015'])
+    assert args.mask_from == 2015 and args.mask == {'itf': 1.0, 'challenger': 'quali'}
+    for bad in (['--mask-from', '2015'], ['--mask-scores', 'itf', '--mask-from', '2022'], ['--mask-scores', 'itf=halb']):
+        with pytest.raises(SystemExit):
+            experiment.parse_args(['--variants', 'gbdt:gaps=nan', '--issue', '42', *bad])
+    path = os.path.abspath(__file__)
+    plain = experiment.table_cache_key('atp', 2015, 2024, {'itf': 1.0}, matches_path=path)
+    assert 'mask_from' not in plain
+    assert experiment.table_cache_key('atp', 2015, 2024, {'itf': 1.0}, matches_path=path, mask_from=2015) != plain
+
+
+def test_compare_runs(tmp_path):
+    """Zwei Läufe auf denselben Matches (#42): gleiche Zahlen wie compare_to_base in einem Lauf, andere Matches fallen auf."""
+    from src.evaluation import compare_runs
+
+    n = 400
+    rng = np.random.default_rng(0)
+    label = rng.integers(0, 2, n)
+    day = pd.Timestamp('2021-01-01') + pd.to_timedelta(np.arange(n) * 1.5, unit='D')
+    base = pd.DataFrame({'match_id': [f'm{i}' for i in range(n)], 'date': day, 'year': day.year, 'tour': 'atp',
+                         'tourney_name': 'T', 'level': np.where(np.arange(n) % 2, 'main', 'itf'), 'label': label,
+                         'status': 'completed', 'market_source': None, 'p_gbdt': 0.5})
+    other = base.assign(**{'p_gbdt:gaps=nan': np.where(label == 1, 0.6, 0.4)})
+    base.to_parquet(tmp_path / 'a.parquet')
+    other.to_parquet(tmp_path / 'b.parquet')
+    compare_runs.main([f"voll={tmp_path / 'a.parquet'}:gbdt", f"neu={tmp_path / 'b.parquet'}:gbdt:gaps=nan", '--years',
+                       '--bootstrap', '50', '--csv', str(tmp_path / 't.csv')])
+    t = pd.read_csv(tmp_path / 't.csv')
+    assert set(t['jahr'].astype(str)) == {'alle', '2021', '2022'} and set(t['model']) == {'neu'}
+    assert t['mean_diff'].to_numpy() == pytest.approx(np.log(0.5) - np.log(0.6))
+    with pytest.raises(ValueError, match='andere Matches'):
+        compare_runs.join_runs([('a', base, 'gbdt'), ('b', base.iloc[1:], 'gbdt')])
+    with pytest.raises(SystemExit):
+        compare_runs.main([f"voll={tmp_path / 'a.parquet'}"])
+
+
 def test_mask_stats():
     """Stat-Maske (#47, Punkt 5): Stats der Level ab Fensterbeginn weg, gleiche Matches wie die Score-Maske."""
     from src.feature_groups import STAT_COLUMNS
