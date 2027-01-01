@@ -198,6 +198,54 @@ def test_matchup_json(client, match_predictor):
     assert data['surface'] == 'Hard'
 
 
+def test_dashboard_start_leaves_data_unchanged(client, tmp_path, monkeypatch):
+    """Veraltete Daten: Das Dashboard lädt sie, aktualisiert sie aber nicht und schreibt auch keinen Cache (#102)."""
+    import os
+    from datetime import date
+    from data_processing import predictor as dashboard_predictor
+    from src import cache, data_loader, predict, update_data
+    from tests.test_predict import fake_matches
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    path = data / 'matches.csv'
+    fake_matches().to_csv(path, index=False)
+    state = data / 'update_state.json'
+    state.write_text('{"updated": "2025-12-01T00:00:00"}', encoding='utf-8')
+    for f in (path, state):
+        os.utime(f, (0, 0))
+    monkeypatch.setattr(data_loader, 'MATCHES_PATH', str(path))
+    monkeypatch.setattr(update_data, 'MATCHES_PATH', str(path))
+    monkeypatch.setattr(update_data, 'STATE_PATH', str(state))
+    monkeypatch.setattr(cache, 'CACHE_DIR', str(data / 'cache'))
+    monkeypatch.setattr(predict.default_config, 'live_model', 'elo2')
+    monkeypatch.setattr(dashboard_predictor, '_cached', None)
+    updates = []  # nur mitschreiben: refresh_matches fängt Ausnahmen aus update ab
+    monkeypatch.setattr(update_data, 'update', lambda *a, **k: updates.append(a))
+    assert update_data.is_stale()
+
+    def snapshot():
+        return {p.relative_to(data): (p.stat().st_mtime_ns, p.read_bytes()) for p in data.rglob('*') if p.is_file()}
+
+    before = snapshot()
+    r = client.get('/predict/')
+
+    assert r.status_code == 200 and 'model_error' not in r.context
+    assert r.context['data_age'] == (date.today() - r.context['data_until']).days > 1
+    assert f"{r.context['data_age']} Tage alt" in r.content.decode()
+    assert updates == []
+    assert snapshot() == before
+
+
+@pytest.mark.parametrize('days, label', [(-1, 'heute'), (0, 'heute'), (1, '1 Tag alt'), (30, '30 Tage alt')])
+def test_predict_page_shows_data_age(client, match_predictor, days, label):
+    from datetime import datetime, timedelta
+
+    match_predictor.last_match_date = datetime.now() - timedelta(days=days)
+    html = client.get('/predict/').content.decode()
+    assert f'({label})' in html and 'python -m src.update_data' in html
+
+
 def test_rolling_archive_read_only(tmp_path, monkeypatch):
     from datetime import date
     import csv

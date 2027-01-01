@@ -46,6 +46,10 @@ const format = (day, long = false) =>
     month: 'short',
     ...(long ? { year: 'numeric' } : {}),
   });
+const age = (day) => {
+  const days = Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86400000));
+  return days === 0 ? 'Up to date' : days === 1 ? '1 day' : days + ' days';
+};
 const dateLabel = (day) =>
   day === today ? 'Today' : day === dayOffset(today, 1) ? 'Tomorrow' : format(day, true);
 const done = (r) => ['Final', 'RET', 'W/O'].includes(r.status);
@@ -466,6 +470,7 @@ function reports() {
   $('health').innerHTML =
     `<h1 class="title">Data health</h1><div class="panel report"><h2>Local archive</h2>
     ${row('Results file', source || 'Missing')}${row('Latest result', historyRows.length ? format(historyRows[0].date, true) : 'No results')}
+    ${row('Archive age', historyRows.length ? age(historyRows[0].date) : 'Unknown')}
     ${row('Matches in the last year', historyRows.length.toLocaleString('en-US'))}
     ${row('Results with scores', historyRows.filter((r) => r.score).length.toLocaleString('en-US'))}
     <p>The dashboard reads the most recently modified match file. Some results use the tournament start date when the match date is unknown. Use the project’s data update command to refresh the archive.</p></div>
