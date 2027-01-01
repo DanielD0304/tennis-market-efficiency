@@ -477,7 +477,8 @@ Match bei tennis-data oder ESPN vorkommt, wird dessen echtes Datum übernommen, 
 danach (sonst Turnierstart + Runde, `src/chronology.py`).
 
 Der `MatchPredictor` lädt die Daten automatisch neu, wenn der
-letzte Refresh älter als 24 Stunden ist. Beim Zusammenführen werden Spielernamen vereinheitlicht
+letzte Refresh älter als 24 Stunden ist. Das Dashboard nicht: Es liest nur (`read_only=True`), schreibt nichts nach
+`data/` und zeigt das Alter der Daten an (#102). Beim Zusammenführen werden Spielernamen vereinheitlicht
 („Medvedev D.“, „Wu Yibing“, „Aleksandr Shevchenko“ → ein Name pro Spieler), Duplikate über
 Zeitfenster + Spielerpaar erkannt und die Quoten von tennis-data an alle Matches gehängt.
 

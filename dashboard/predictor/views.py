@@ -39,6 +39,7 @@ def predict_match(request):
 
     context['players'] = sorted(set(predictor.players.values()))
     context['data_until'] = predictor.last_match_date.date()
+    context['data_age'] = max((date.today() - context['data_until']).days, 0)
 
     if not (player_a and player_b):
         return render(request, 'predictor/predict.html', context)
