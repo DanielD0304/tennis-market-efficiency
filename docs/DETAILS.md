@@ -26,9 +26,8 @@ tennis_transformer/
 │   ├── evaluation/          # Walk-forward-Backtest, Metriken gegen den Markt, Venues, Wett-Simulation, Timing
 │   ├── odds/                # Polymarket-/Kalshi-Historie laden und lesen, Matching, Report
 │   └── sources/             # Sackmann-Archiv, tennis-data.co.uk, ESPN + Zusammenführung
-├── dashboard/               # Django-App: Vorhersage, Quoten scrapen & Value Bets anzeigen
-│   ├── scraper/sites.py     # Seiten-Konfiguration (Tipico, bwin) + Playwright-Scraper
-│   ├── data_processing/     # Quoten zusammenführen (TennisMatch), Value Bets, Predictor-Cache
+├── dashboard/               # Django-App CourtIQ: Spielplan, Ergebnisse, Vorhersage
+│   ├── data_processing/     # Predictor-Cache
 │   └── manage.py
 ├── requirements.txt
 └── README.md
@@ -85,27 +84,11 @@ beiden Daten hat Vorrang. Bei einem einzelnen Namen zählt der jüngste Einsatz.
 bleibt ungeklärt. Das Dashboard verwendet dieselbe Zuordnung für Prognose, Form und direkte
 Duelle. [Umfang der Kollisionen](EXPERIMENTS.md#gleichnamige-spieler-im-live-pfad-124).
 
-### 2. Live Value Bets (Dashboard)
-Der Scraper holt die aktuellen Tennis-Quoten von Tipico und bwin, nimmt pro Match die beste Quote,
-lässt das Live-Modell die Siegwahrscheinlichkeit schätzen und zeigt
-alle Tipps mit `Wahrscheinlichkeit × Quote > Mindest-EV` an.
-
-```bash
-pip install playwright           # seit #94 nicht mehr in requirements.txt
-playwright install chromium
-cd dashboard
-python manage.py runserver
-```
-Dann http://127.0.0.1:8000/scraper/tennis/ öffnen (Untergrund und Mindest-EV sind wählbar;
-„Auto“ nimmt pro Match den Untergrund des Turniers, das die Spieler gerade spielen). Statt des Playwright-Chromiums kann mit
-`PLAYWRIGHT_CHANNEL=msedge` bzw. `chrome` ein installierter Browser genutzt werden.
-
-Hinweise:
-- Die Spieler-Historien kommen aus `data/matches.csv` (siehe „Datenquellen“), inklusive aller
-  bereits gespielten Runden eines laufenden Turniers.
-- ATP- und WTA-Hauptturniere werden erkannt; Challenger, ITF und Doppel bekommen keine Vorhersage.
-- Die alte Fußball-Ansicht (`/scraper/scrape-odds/`) ist seit #92 entfernt. Das Dashboard hieß bis #92 `betscraper/`
-  (Unterordner `dataProcessing/`, `dataDisplay/`).
+### 2. Entfernte Seiten
+Die Seite mit den Live-Quoten von Tipico und bwin (`/scraper/tennis/`, „Value Bets“) ist seit #102 samt Scraper aus
+`main` gelöscht. Ein früherer Stand liegt auf dem Tag [`betting-frozen`](https://github.com/DanielD0304/tennis_transformer/tree/betting-frozen)
+unter `betscraper/`. So hieß `dashboard/` bis #92 (Unterordner `dataProcessing/`, `dataDisplay/`). Die Fußball-Ansicht
+(`/scraper/scrape-odds/`) ist seit #92 entfernt.
 
 ## Features
 

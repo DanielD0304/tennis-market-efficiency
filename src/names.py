@@ -9,7 +9,7 @@ Formate, die vorkommen:
 
 Schlüssel ist (nachname, erster buchstabe des vornamens), alles klein, ohne Akzente,
 Apostrophe, Bindestriche und Leerzeichen im Nachnamen ('carrenobusta', 'p').
-Bewusst ohne pandas, damit Scraper und Daten-Update es auch nutzen können.
+Bewusst ohne pandas, damit auch das Daten-Update es nutzen kann.
 """
 
 import re
@@ -143,8 +143,3 @@ def candidate_keys(name, reverse=True):
         if k not in out:
             out.append(k)
     return out
-
-
-def display_name(name):
-    """Name ohne Länderkürzel (bwin hängt z.B. ' RUS' an)."""
-    return _COUNTRY_SUFFIX.sub("", str(name).strip())

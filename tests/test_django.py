@@ -1,4 +1,4 @@
-"""Django-Seiten mit gemocktem Scraper (keine Live-Requests an die Buchmacher)."""
+"""Django-Seiten des Dashboards mit Fake-Predictor."""
 import django
 import pytest
 from django.conf import settings
@@ -12,60 +12,13 @@ from django.test.utils import setup_test_environment  # noqa: E402
 setup_test_environment()
 
 from predictor import views as predictor_views  # noqa: E402
-from scraper import views  # noqa: E402
 from src.predict import Prediction  # noqa: E402
-from tests._fakes import FakePredictor  # noqa: E402
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(settings, "ALLOWED_HOSTS", ["testserver"])
     return Client()
-
-
-@pytest.fixture
-def tennis_scrape(monkeypatch):
-    """Ein Tabilo-Match bei tipico als Scraper-Ergebnis, Predictor mit p = 0.6 für Spieler A."""
-    events = [(["Tabilo, A.", "Carreno-Busta, P."], [2.00, 1.90], "tipico")]
-    monkeypatch.setattr(views, "scrape_all_sites", lambda sites, n_outcomes: events)
-    fake = FakePredictor(p=0.6)
-    monkeypatch.setattr(views, "get_predictor", lambda: fake)
-    return fake
-
-
-def test_tennis_page_shows_value_bets(client, tennis_scrape):
-    r = client.get("/scraper/tennis/?surface=Clay&min_ev=1.1")
-
-    assert r.status_code == 200
-    assert r.context['surface'] == "Clay"
-    assert r.context['error'] is None
-    # 0.6 * 2.00 = 1.2 > 1.1
-    assert [side['name'] for _, side, *_ in r.context['bets']] == ["Tabilo, A."]
-
-
-def test_tennis_page_auto_surface(client, tennis_scrape):
-    r = client.get("/scraper/tennis/")
-    assert r.context['surface'] == "Auto"
-    # None = der Predictor bestimmt den Untergrund selbst
-    assert tennis_scrape.surfaces == [None]
-
-
-def test_tennis_page_without_model_still_shows_odds(client, monkeypatch):
-    events = [(["Bu, Y.", "Ruud, C."], [1.85, 1.85], "bwin")]
-    monkeypatch.setattr(views, "scrape_all_sites", lambda sites, n_outcomes: events)
-
-    def no_model():
-        raise FileNotFoundError("kein Modell")
-    monkeypatch.setattr(views, "get_predictor", no_model)
-
-    r = client.get("/scraper/tennis/?surface=Rasen&min_ev=abc")
-
-    assert r.status_code == 200
-    # unbekannter Untergrund -> automatisch
-    assert r.context['surface'] == "Auto"
-    assert r.context['min_ev'] == 1.05
-    assert "kein Modell" in r.context['error']
-    assert len(r.context['matches']) == 1
 
 
 class FakeMatchPredictor:
@@ -174,14 +127,17 @@ def test_predict_page_without_model(client, monkeypatch):
 @pytest.mark.parametrize("url, label", [
     # Paper-Trading liegt seit #94 auf dem Tag betting-frozen
     pytest.param("/scraper/paper/", "Paper-Trading", id="paper-94"),
+    # Live-Quoten von Tipico und bwin seit #102 entfernt
+    pytest.param("/scraper/tennis/", "Value Bets", id="value-bets-102"),
     # Die Fußball-Ansicht ist seit #92 entfernt
     pytest.param("/scraper/scrape-odds/", "Fußball", id="soccer-92"),
 ])
 def test_removed_page_is_gone(client, match_predictor, url, label):
     """Entfernte Seiten: keine Seite, kein Link in der Navigation."""
     assert client.get(url).status_code == 404
-    html = client.get("/").content.decode()
-    assert label not in html and url not in html
+    for page in ("/", "/predict/"):
+        html = client.get(page).content.decode()
+        assert label not in html and url not in html
 
 
 def test_center_is_read_only_on_load(client, monkeypatch):
