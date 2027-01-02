@@ -42,6 +42,9 @@ Experiment-Log, Entscheidungen in der Roadmap. Die Abnahme des Holdouts und die 
 
 ## Ablauf je Issue
 
+Der allgemeine Ablauf von der Vorprüfung bis zum Abschlussbericht steht in `.claude/skills/issue/SKILL.md` (in Claude Code:
+`/issue 102`, mehrere nacheinander: `/issue serie`). Die Schritte hier ergänzen ihn und haben Vorrang.
+
 1. Issue ganz lesen, die genannten Dateien ansehen. Stimmt der Befund noch? Die Zahlen stammen vom 15.11.2026.
 2. Vorher prüfen, ob schon jemand daran arbeitet (`gh pr list`, `git branch -r`, Kommentare im Issue). Je Issue
    und je Dateibereich nur ein Agent. Branch `<agent>/<thema>` von `main`, also `claude/…` oder `codex/…`.
