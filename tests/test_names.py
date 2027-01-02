@@ -1,6 +1,6 @@
 import pytest
 
-from src.names import display_name, player_key
+from src.names import player_key
 
 
 @pytest.mark.parametrize("variants", [
@@ -24,8 +24,3 @@ def test_different_initial_different_key():
 @pytest.mark.parametrize("name", ["", "   ", None])
 def test_empty_names(name):
     assert player_key(name) is None
-
-
-def test_display_name_strips_country():
-    assert display_name("D. Medvedev RUS") == "D. Medvedev"
-    assert display_name("Tabilo, A.") == "Tabilo, A."

@@ -7,12 +7,12 @@
     <style>
         :root {
             --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e3e6eb;
-            --a: #2563eb; --b: #d97706; --win: #16a34a; --loss: #dc2626; --value: #e8f6ec; --err: #fdecec; --on-accent: #fff;
+            --a: #2563eb; --b: #d97706; --win: #16a34a; --loss: #dc2626; --err: #fdecec; --on-accent: #fff;
         }
         @media (prefers-color-scheme: dark) {
             :root {
                 --bg: #12151b; --card: #1b2029; --text: #e6e8ec; --muted: #9aa3b2; --line: #2c333f;
-                --a: #60a5fa; --b: #fbbf24; --win: #4ade80; --loss: #f87171; --value: #17301f; --err: #3a1d1d; --on-accent: #10131a;
+                --a: #60a5fa; --b: #fbbf24; --win: #4ade80; --loss: #f87171; --err: #3a1d1d; --on-accent: #10131a;
             }
         }
         * { box-sizing: border-box; }
@@ -32,7 +32,6 @@
         th, td { padding: .4rem .6rem; border-bottom: 1px solid var(--line); text-align: left; }
         th { font-weight: 600; color: var(--muted); font-size: .85rem; }
         td.num { text-align: right; font-variant-numeric: tabular-nums; }
-        tr.value td { background: var(--value); }
         form.inline { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; }
         label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; color: var(--muted); }
         input, select, button { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
@@ -45,7 +44,6 @@
     <nav>
         <a href="/">Match center</a><strong>🎾 Tennis Transformer</strong>
         <a href="{% url 'predict_match' %}" {% if request.resolver_match.url_name == 'predict_match' %}class="active"{% endif %}>Vorhersage</a>
-        <a href="{% url 'tennis_value_bets' %}" {% if request.resolver_match.url_name == 'tennis_value_bets' %}class="active"{% endif %}>Value Bets</a>
     </nav>
     <main>{% block content %}{% endblock %}</main>
 </body>
