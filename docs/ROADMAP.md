@@ -1,4 +1,4 @@
-# Roadmap (angelegt 15.11.2026, zuletzt geändert 24.12.2026)
+# Roadmap (angelegt 15.11.2026, zuletzt geändert 02.01.2027)
 
 Diese Datei sagt, wohin das Projekt will und in welcher Reihenfolge. Die Arbeit selbst steht in den GitHub-Issues,
 je Milestone gibt es ein Übersichts-Issue. Wie gemessen wird, steht in [`EXPERIMENTS.md`](EXPERIMENTS.md), die
@@ -111,6 +111,9 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
 | 24.12.2026 | **Die Rauschgrenze steigt von 0,0005 auf 0,0007 (#84).** Punkt 4 der Annahmeregel verlangt damit auf der Haupttour mindestens 0,0007 (`NOISE_LL`), für alle Experimente ab diesem Datum. Frühere Entscheidungen bleiben stehen, das Standardmodell ändert sich nicht (als Kombination angenommen, ATP −0,0032, WTA −0,0047). Von den einzeln angenommenen Varianten läge nur ATP `gbdt.speed` (−0,0006) darunter, sie gilt seit dem 19.12.2026 ohnehin nur als Hinweis. Das Abbruchkriterium vom 18.12.2026 (Punkte 2 bis 4) benutzt dieselbe Grenze und wird dadurch etwas leichter erfüllt. Offen: Der einmalige ATP-Lauf aus #162 wurde ausdrücklich mit 0,0005 vorregistriert. Welche Grenze dort gilt, wird hier eingetragen, bevor jemand in den Holdout sieht | Daniel, 24.12.2026: „Auf 0,0007 anheben“. Zehn Seeds statt drei: Auf ATP liegen 95 % der Seed-Paare bis zu 0,00065 auseinander, auf WTA bis zu 0,00050 ([Messung](BASELINE.md#rauschgrenze)). Die Lesart (größere der beiden Touren, aufgerundet auf 0,0001) stand vor der Messung im Issue. Auf 2021–2024 mit Refit je Quartal ist das Rauschen vermutlich kleiner, die Grenze ist also eher vorsichtig |
 | 25.12.2026 | **Aliase aus dem Rückblick sind für Spielernamen erlaubt (#41, PR #173).** Entscheidung von Daniel, vor dem Merge. Das weicht von der Notiz vom 21.12.2026 in #41 und vom Stand in #128 ab („ohne rückwirkende Aliase“). Eine Schreibweise kommt in `src/sources/aliases.csv`, wenn an mindestens drei Tagen dasselbe Match in zwei Quellen steht oder das Geburtsdatum passt, wenn höchstens ein Zehntel dieser Matches verschiedene Sieger nennt und wenn der Beleg in `note` steht. Neue Aliase gelten erst ab dem Jahr in `since` (hier 2025), das Dev-Fenster erreichen sie nicht. Die 48 Einträge und diese Regel sind zusammen entstanden, die Regel war also nicht vorab festgelegt. Ausnahmen sind „Faris Zakaria“, die zweite Schreibweise eines so belegten Spielers, und die zwei Einträge zu J. J. Wolf (nur Initialen). | Die Regel in `resolve_markets` wirkt nur nach vorn und erreicht Schreibweisen aus TML und ESPN nicht. Ein Alias legt fest, wer jemand ist, nicht wie ein Match ausging. Preis dafür: Die Daten ab 2025 sehen im Rückblick etwas vollständiger aus, als sie live gewesen wären. Das Dev-Fenster 2021–2024 ändert sich nicht ([Messung](EXPERIMENTS.md#markt-namen-über-dasselbe-match-41)). |
 | 02.01.2027 | **Live-Quoten-Seite entfernt (#102).** `/scraper/tennis/` (Tipico und bwin über Playwright, Value Bets) ist samt Scraper, Value-Logik und Tests aus `main` gelöscht. Ein früherer Stand liegt auf dem Tag `betting-frozen` unter `betscraper/` | Daniel: „ja entferne sie“. Die Seite gehörte zur eingefrorenen Wett-Spur, #94 hatte sie nicht erfasst |
+| 02.01.2027 | **Alte Jahre als Gegenprobe (#193, Vorschlag, gilt ab Merge).** 2015–2020 dient einmalig als Gegenprobe für #162, mit unveränderten Einstellungen. Aus diesem Fenster wird nichts übernommen. Entschieden wird weiter auf 2021–2024, die Annahmeregel bleibt unverändert | Der Holdout hat auf der ATP-Haupttour nur rund 2.500 Matches im Jahr, für einen Effekt um 0,0009 zu wenig. Einschränkung: L2 wurde in #162 auf 2017–2020 gewählt, das Fenster ist also nicht ganz unabhängig |
+| 02.01.2027 | **Vortrainiertes Tabellenmodell als Experiment (#198, Vorschlag, gilt ab Merge).** Ein fertig vortrainiertes Modell darf einmal gegen gbdt gemessen werden. Kein eigenes Training eines neuronalen Netzes, kein Umbau des Live-Modells. torch bleibt außerhalb von `requirements.txt` | Daniel, 02.01.2027: „ändere architektur“. Das Experiment beantwortet zugleich Punkt 3 des Abbruchkriteriums vom 18.12.2026 |
+| 02.01.2027 | **Eröffnungsquoten nur als Forschung (#196, Vorschlag, gilt ab Merge).** Gemessen wird auf 2021–2024, ob das Modell die Bewegung bis zum Schlusskurs vorhersagt. Das Ergebnis ist kein GO. M4 bleibt eingefroren, eine Strategie daraus braucht die Vorregistrierung nach #27 | Daniel, 02.01.2027: Modell ohne aktuellen Preis und Modell mit Preis, „mach beides“. Der Zeitpunkt der Eröffnungsquote ist unbekannt, ein Vorteil wäre deshalb noch nicht handelbar |
 
 - 21.12.2026 (#149, #151). Kein GBDT-Lauf und kein Videotraining für diese Schlagprofile. Auf beiden Touren
   lag die Korrektur im Mittel hinter dem scharfen Markt und der Kontrolle mit Markt
@@ -128,10 +131,16 @@ Neue Entscheidungen bitte hier anhängen, mit Datum und Grund.
 
 ## Bewusst nicht geplant
 
-- Weiterentwicklung des Transformers oder ein Umbau auf Deep Learning.
+- Weiterentwicklung des Transformers oder ein Umbau auf Deep Learning (Ausnahme als Experiment: #198).
 - Neue Wettstrategien, bevor das Protokoll (#27) steht und M1 erledigt ist.
 - Öffentliches Hosting oder ein kommerzielles Angebot (Lizenzen).
 - Live-Wetten (In-Play) und andere Märkte als der Matchsieger.
+
+## Forschungsprogramm 2027
+
+Reihenfolge, Abbruchregeln, nötige Matchzahlen und verworfene Ideen stehen in
+[#187](https://github.com/DanielD0304/tennis-market-efficiency/issues/187). Zuerst #188 (freie Quoten bis ITF prüfen),
+weil #194, #195 und #196 davon abhängen. #190 (Marktpreis als Lehrer) kann parallel laufen.
 
 ## So ist die Arbeit organisiert
 
