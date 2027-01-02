@@ -259,3 +259,23 @@ def test_experiment_main_passes_cluster_to_compare(monkeypatch, tmp_path, cluste
                          '--cluster', cluster, '--no-cache', '--no-log',
                          '--log-path', str(tmp_path / 'log.csv'), '--doc-path', str(tmp_path / 'doc.md')])
     assert seen == [cluster]
+
+
+@pytest.mark.parametrize('seed', [0, 3])
+def test_training_matrices_give_the_same_trees_as_one_array(seed):
+    """_augment als Liste gegen ein einziges gespiegeltes Array, über der Stichprobe von LightGBM (200.000 Zeilen)."""
+    import lightgbm as lgb
+    from src.models.gbdt import DTYPE, FEATURES, GBDTModel, GBDTParams, swap
+    rng = np.random.default_rng(seed)
+    cols = [c for c in FEATURES if c.startswith(('elo2', 'h2h'))]
+    X = rng.normal(size=(110_000, len(cols))).round(3).astype(DTYPE)
+    X[rng.random(X.shape) < 0.1] = np.nan
+    X[rng.random(X.shape) < 0.1] = 0
+    y = (np.nan_to_num(X[:, 0]) + rng.normal(size=len(X)) > 0).astype(float)
+    parts, labels = GBDTModel(features=cols)._augment([X[:70_001], X[70_001:]], y)
+    whole = np.concatenate([X, swap(pd.DataFrame(X, columns=cols)).to_numpy()])
+    np.testing.assert_array_equal(np.concatenate(parts), whole)
+    assert parts[0].base is X  # das Original wird nicht kopiert
+    params = {**GBDTParams(seed=seed).lgb(), 'num_threads': 2}
+    a, b = (lgb.train(params, lgb.Dataset(d, labels), num_boost_round=20).model_to_string() for d in (whole, parts))
+    assert a == b

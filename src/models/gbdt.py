@@ -358,20 +358,15 @@ class GBDTModel:
 
     def _augment(self, parts, y):
         """
-        Zeilen aus parts (Matrizen, nacheinander) plus dieselben gespiegelt, in einem vorab angelegten Array.
-        Statt concat(X, swap(X)) mit DataFrame-Kopien: so liegt die Trainingsmenge nur einmal im Speicher.
+        Zeilen aus parts (Matrizen, nacheinander) plus dieselben gespiegelt -> (Liste von Matrizen, Labels). LightGBM nimmt
+        die Liste wie ein einziges Array. Neu im Speicher liegen nur die gespiegelten Zeilen, parts selbst wird nicht
+        kopiert. Nicht als lightgbm.Sequence: Die liest seed und min_data_in_leaf beim Binnen nicht, die Bäume wären andere.
         """
-        parts = [self._matrix(X) for X in parts]
-        n = sum(len(X) for X in parts)
-        out = np.empty((2 * n, len(self.features)), DTYPE)
+        parts = [self._matrix(X) for X in parts if len(X)]
         plan = swap_plan(self.features)
-        i = 0
-        for X in parts:
-            out[i:i + len(X)] = X
-            swap_into(X, out[n + i:n + i + len(X)], plan)
-            i += len(X)
+        mirrored = [swap_into(X, np.empty(X.shape, DTYPE), plan) for X in parts]
         y = np.asarray(y, float)
-        return out, np.concatenate([y, 1 - y])
+        return parts + mirrored, np.concatenate([y, 1 - y])
 
     def _weights(self, dates, ref):
         """Zeitgewichte für die gespiegelte Tabelle (None ohne half_life_years oder ohne Datum)."""
