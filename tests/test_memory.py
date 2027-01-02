@@ -141,7 +141,7 @@ def test_swap_into_same_as_swap(full):
 
 def test_memprofile_meter_measures_step():
     pytest.importorskip('psutil')
-    from src.evaluation.memprofile import Meter
+    from src.evaluation.memprofile import MB, Meter, process_peak
     meter = Meter(log=lambda *a: None)
     with meter.step('Array'):
         a = np.ones(20_000_000)  # 160 MB
@@ -152,7 +152,22 @@ def test_memprofile_meter_measures_step():
     row = table.iloc[0]
     assert row['schritt'] == 'Array' and row['cpu_s'] >= 0
     assert row['peak_mb'] - row['vorher_mb'] > 100
-    assert table.iloc[-1]['schritt'] == 'Prozess gesamt' and table.iloc[-1]['peak_mb'] >= row['peak_mb'] - 1
+    assert table.iloc[-1]['schritt'] == 'Prozess gesamt' and table.iloc[-1]['peak_mb'] >= row['peak_mb']
+    # Der Wert des Betriebssystems selbst muss das Array auch gesehen haben, bis auf dessen Zählungenauigkeit
+    assert process_peak(meter.proc.memory_info()) / MB > row['peak_mb'] - 16
+
+
+@pytest.mark.parametrize('system_peak', [None, 1, 10 ** 15])
+def test_memprofile_process_peak_is_never_below_a_step(monkeypatch, system_peak):
+    """Meldet das System weniger als abgetastet (Raspberry Pi 5: 447 statt 449 MB) oder nichts, zählt die Abtastung."""
+    pytest.importorskip('psutil')
+    from src.evaluation import memprofile
+    monkeypatch.setattr(memprofile, 'process_peak', lambda info: system_peak)
+    meter = memprofile.Meter(log=lambda *a: None)
+    with meter.step('leer'):
+        pass
+    step, total = meter.table()['peak_mb']
+    assert total == max((system_peak or 0) / memprofile.MB, step)
 
 
 def test_float32_option_stays_symmetric(full, monkeypatch):
@@ -259,3 +274,23 @@ def test_experiment_main_passes_cluster_to_compare(monkeypatch, tmp_path, cluste
                          '--cluster', cluster, '--no-cache', '--no-log',
                          '--log-path', str(tmp_path / 'log.csv'), '--doc-path', str(tmp_path / 'doc.md')])
     assert seen == [cluster]
+
+
+@pytest.mark.parametrize('seed', [0, 3])
+def test_training_matrices_give_the_same_trees_as_one_array(seed):
+    """_augment als Liste gegen ein einziges gespiegeltes Array, über der Stichprobe von LightGBM (200.000 Zeilen)."""
+    import lightgbm as lgb
+    from src.models.gbdt import DTYPE, FEATURES, GBDTModel, GBDTParams, swap
+    rng = np.random.default_rng(seed)
+    cols = [c for c in FEATURES if c.startswith(('elo2', 'h2h'))]
+    X = rng.normal(size=(110_000, len(cols))).round(3).astype(DTYPE)
+    X[rng.random(X.shape) < 0.1] = np.nan
+    X[rng.random(X.shape) < 0.1] = 0
+    y = (np.nan_to_num(X[:, 0]) + rng.normal(size=len(X)) > 0).astype(float)
+    parts, labels = GBDTModel(features=cols)._augment([X[:70_001], X[70_001:]], y)
+    whole = np.concatenate([X, swap(pd.DataFrame(X, columns=cols)).to_numpy()])
+    np.testing.assert_array_equal(np.concatenate(parts), whole)
+    assert parts[0].base is X  # das Original wird nicht kopiert
+    params = {**GBDTParams(seed=seed).lgb(), 'num_threads': 2}
+    a, b = (lgb.train(params, lgb.Dataset(d, labels), num_boost_round=20).model_to_string() for d in (whole, parts))
+    assert a == b

@@ -702,6 +702,13 @@ Was sich geändert hat:
   Walk-forward kein Rohframe mehr lebt. `run(df, …)` und `run_tour(df, …)` auf Rohdaten bleiben für Tests und
   `timing.py`, dort hält der Aufrufer den Rohframe.
 
+Seit dem 02.01.2027 gibt `GBDTModel` die Trainingsdaten als Liste von Matrizen an LightGBM: das Original und die gespiegelten
+Zeilen. Vorher lag beides zusammen noch einmal in einem eigenen Array. Das spart je Fit einmal die Größe der Trainingsmatrix,
+im Standardmodell 0,5 GB Spitze (5,0 auf 4,5 GB, zwei Kaggle-Läufe ATP 2021–2024 mit jährlichem Refit und `gbdt:seed=1`, Code
+`99c97df` und `da0712c`). Alle ausgegebenen Kennzahlen beider Läufe sind gleich. Auf 150.000 Zeilen der echten Tabelle sind die
+Vorhersagen bitgleich. Die blockweise Übergabe als `lightgbm.Sequence` spart ähnlich viel, ändert aber die Bäume: Beim
+Binnen kennt sie dann `seed` und `min_data_in_leaf` nicht.
+
 `gbdt.DTYPE` bleibt float64. float32 spart nur noch rund 0,35 GB, ändert aber das Binning von LightGBM und damit die
 Bäume (auf den Test-Matches bis 0,04 in p); ein Wechsel wäre ein Experiment nach `docs/EXPERIMENTS.md`. Für float32 liegen
 Wahrscheinlichkeits-Spalten auf einem Raster, damit die Spiegelung exakt bleibt (`gbdt.on_grid`).
