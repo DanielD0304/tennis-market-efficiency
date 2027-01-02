@@ -174,7 +174,7 @@ wird vom Skript nicht geladen.
 | Schlusskurs | Median ≤ 1 Punkt, 95 % unter 3, Log Loss −0,002 bis +0,003 | Median ATP 0,32, WTA 0,25, 95. Perzentil 2,28 und 2,45, Log Loss −0,0003 und −0,0001 | **benutzen**, März bis September 2022 mit Filter |
 | Preise Challenger und ITF | ≥ 20.000 Matches von 03/2022 bis 12/2024 | 76.322 gespielte Matches mit Eröffnung und Schluss | **benutzen** (#195) |
 | Scores ITF seit 06/2026 | ≥ 90 % | ATP 96,3 %, WTA 96,6 % unserer ITF-Matches | **benutzen** (#44) |
-| Uhrzeiten | ≥ 80 % der Haupttour bekannt | 93 bis 97 % je Jahr | Schwelle erfüllt, aber nur **angesetzte** Zeiten. **Daniel entscheidet**, Empfehlung: nicht als Startzeit benutzen |
+| Uhrzeiten | ≥ 80 % der Haupttour bekannt | 93 bis 97 % je Jahr | Schwelle erfüllt, aber nur **angesetzte** Zeiten. **nicht benutzen** (Daniel, 02.01.2027) |
 | Stabilität | keine Schwelle | offen, zweiter Ladetag frühestens 09.01.2027 | offen |
 
 **Zuordnung** (Anteil unserer Matches, zu denen der Anbieter eine Zeile hat, in Prozent):
