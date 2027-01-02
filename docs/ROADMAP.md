@@ -128,6 +128,11 @@ M3 darf parallel zu M2 laufen, sobald der Ledger Daten hat.
   Lauf mit denselben Einstellungen auf dem neuen Holdout ab 2027 (#86, vorher geplant auf 2025–2026) braucht die
   Freigabe von Daniel.
 
+- 02.01.2027 (#195). Marktfehler auf Challenger und ITF: beide Tests **unklar**, keine Übernahme und kein Holdout-Lauf.
+  ITF −0,00064 gegen den korrigierten Preis verfehlt die Schwelle von 0,0007, rund 80 % des Gewinns stammen aus
+  abgebrochenen Matches ([Experiment-Log](EXPERIMENTS.md#marktfehler-auf-challenger-und-itf-195)). Kein Nachstellen auf
+  2023–2024.
+
 Neue Entscheidungen bitte hier anhängen, mit Datum und Grund.
 
 ## Bewusst nicht geplant

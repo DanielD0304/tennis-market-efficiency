@@ -12,10 +12,14 @@ Alle Einstellungen unten sind vorab in #162 festgelegt. Eine Änderung hier ist 
 Es entscheidet nur DECISIVE (ATP mit Live-Lücken), alles andere ist Vergleich. Das Dev-Fenster war für diese Hypothese
 schon vor #162 angesehen (dort dokumentiert), ein Bestehen wäre also eine Hürde und keine unabhängige Bestätigung. Der
 Schlusskurs steht erst kurz vor dem Match fest, ein Vorteil wäre damit noch nicht handelbar (#49, #64).
+
+Preisquelle, Level und Zeitraum stehen in einem Setup. HAUPTTOUR ist der Lauf aus #162, UNTERBAU der aus #195
+(Challenger und ITF mit dem Schlusskurs von Valuebetennis, Auswertung in market_error_lower.py).
 """
 import argparse
 import os
 import time
+from dataclasses import dataclass
 from datetime import date
 
 import numpy as np
@@ -51,14 +55,39 @@ BASIS = 'Markt (Pinnacle fair, Schlusskurs)'
 META = ['match_id', 'date', 'tour', 'level', 'tourney_name', 'player_a', 'player_b', 'label', 'status', 'market_source']
 TABLE_PATH = os.path.join('data', 'eval', 'market_error_{tour}_{kind}.parquet')
 CSV_PATH = os.path.join(REPO_ROOT, 'docs', 'experiments', 'market-error-162.csv')
+SKEW = 'schieflage'        # nur b·z·|z|, ohne Merkmale
+
+
+@dataclass(frozen=True)
+class Setup:
+    """Stichprobe und Training eines Laufs. Die Vorgaben sind der Lauf aus #162."""
+    levels: tuple = ('main',)
+    source: str = 'ps'               # market_source; 'vbt' hängt den Preis von Valuebetennis an (vbt_prices.py)
+    start: str = f'{TRAIN_START}-01-01'
+    last_year: int = DEV[1]
+    skew: bool = False               # Schieflage-Term b·z·|z| mitfitten und allein als Vergleich ausgeben
+    gap_days: int = 0                # so viele Tage vor dem Quartal endet das Training
+    jump_until: str = None           # bis hier fallen Trainingszeilen mit Preissprung über MAX_JUMP weg
+    path: str = None                 # eigener Ort der Merkmalstabelle, sonst TABLE_PATH
+
+    def table_path(self, tour, kind):
+        return (self.path or TABLE_PATH).format(tour=tour, kind=kind)
+
+
+MAX_JUMP = 0.10
+HAUPTTOUR = Setup()
+UNTERBAU = Setup(levels=('challenger', 'itf'), source='vbt', start='2022-03-01', last_year=2026, skew=True,
+                 gap_days=14, jump_until='2022-12-31',
+                 path=os.path.join('data', 'eval', 'market_error_lower_{tour}_{kind}.parquet'))
+SETUPS = {'haupttour': HAUPTTOUR, 'unterbau': UNTERBAU}
 
 
 # ------------------------------------------------------------------ Tabelle
 
-def in_sample(matches):
-    """Haupttour mit Pinnacle-Preis, gespielt, ab TRAIN_START."""
-    return (matches['level'].eq('main') & matches['market_source'].eq('ps') & matches['status'].ne('W/O')
-            & matches['date'].dt.year.ge(TRAIN_START)).to_numpy()
+def in_sample(matches, setup=HAUPTTOUR):
+    """Gespielte Matches der Level des Setups mit dessen Preisquelle ab dessen Start."""
+    return (matches['level'].isin(setup.levels) & matches['market_source'].eq(setup.source)
+            & matches['status'].ne('W/O') & matches['date'].ge(setup.start)).to_numpy()
 
 
 def suspicious(matches, sample):
@@ -96,13 +125,13 @@ def suspicious(matches, sample):
     return out
 
 
-def build(matches, live):
+def build(matches, live, setup=HAUPTTOUR):
     """
     Merkmale der Stichprobe, je Zeile aus dem Stand VOR dem Match. Der Stand läuft über alle Matches aller Level, die
     Zeilen entstehen nur für die Stichprobe (sonst passt die Tabelle mit allen Gruppen nicht in den Speicher).
     live: COURT_COLUMNS ab dem Dev-Fenster leeren. Score- und Stat-Lücken stecken schon in matches (apply_masks).
     """
-    sample = in_sample(matches)
+    sample = in_sample(matches, setup)
     builder = FeatureBuilder(GROUPS)
     from_builder = [c for c in COLUMNS if c not in ELO2_FEATURES]
     values = np.empty((int(sample.sum()), len(from_builder)))
@@ -115,6 +144,8 @@ def build(matches, live):
         builder.update(m)         # ... dann fließt das Ergebnis ein
     frame = matches.loc[sample, META].reset_index(drop=True)
     frame['p_market'] = matches.loc[sample, 'p_market_fair'].to_numpy()
+    if 'p_open' in matches:
+        frame['p_open'] = matches.loc[sample, 'p_open'].to_numpy()
     frame['suspicious'] = suspicious(matches, sample)[sample]
     x = pd.DataFrame(values, columns=from_builder)
     for c in set(COLUMNS) & set(ELO2_FEATURES):
@@ -124,40 +155,81 @@ def build(matches, live):
     return pd.concat([frame, x[COLUMNS]], axis=1)
 
 
-def load(tour, live):
-    """Rohdaten bis Ende des Dev-Fensters mit der Vorgeschichte des Standardmodells, auf Wunsch mit Live-Lücken."""
+def load(tour, live, setup=HAUPTTOUR):
+    """Rohdaten bis zum letzten Jahr des Setups mit der Vorgeschichte des Standardmodells, auf Wunsch mit Live-Lücken."""
     from ..config import default_config
     from ..history import Recipe, load_recipes
     recipe = Recipe(history=default_history(tour))
-    masks = (lambda d: apply_masks(d, *MASKS[tour], DEV[0])) if live else None
-    matches = load_recipes(tour, [recipe], default_config.data_years_start, DEV[1], transform=masks)[recipe]
+    prices = []
+
+    def transform(raw):
+        if setup.source == 'vbt':  # vor den Lücken, die Verknüpfung nutzt den Spielstand
+            from .vbt_prices import load_prices
+            prices.append(load_prices(raw, tour))
+        return apply_masks(raw, *MASKS[tour], DEV[0]) if live else raw
+
+    matches = load_recipes(tour, [recipe], default_config.data_years_start, setup.last_year, transform=transform)[recipe]
     stamp = matches.attrs['daten']
-    matches = matches[matches['date'].dt.year.le(DEV[1])].reset_index(drop=True)
+    if prices:
+        from .vbt_prices import attach, stand
+        matches = attach(matches, prices[0])
+        stamp += f' | {stand()}'
+    matches = matches[matches['date'].dt.year.le(setup.last_year)].reset_index(drop=True)
     matches.attrs['daten'] = stamp
     return matches
 
 
 # ------------------------------------------------------------------ Modell
 
-def correction(train, test):
-    """Korrektur des Markt-Logits für test, gefittet auf train."""
+def _skew(frame):
+    """z·|z| mit z = Logit des Preises: positives Gewicht rückt Favoriten nach oben. Kippt mit A/B das Vorzeichen."""
+    z = logit(frame['p_market'])
+    return (z * np.abs(z))[:, None]
+
+
+def correction(train, test, skew=False):
+    """Korrektur des Markt-Logits für test, gefittet auf train. skew: mit dem Term b·z·|z|, b ohne Strafe."""
     x, z = train[COLUMNS].to_numpy(float), test[COLUMNS].to_numpy(float)
     scale = pd.DataFrame(x).std(ddof=0).to_numpy()
     scale = np.where(scale > 0, scale, 1.0)  # Merkmal fehlt im Training ganz oder ist konstant
     x, z = [np.clip(np.nan_to_num(v / scale), -CLIP, CLIP) for v in (x, z)]
-    return z @ fit_logistic(x, train['label'], l2=L2, offset=logit(train['p_market']))
+    l2 = L2
+    if skew:
+        x, z = np.hstack([_skew(train), x]), np.hstack([_skew(test), z])
+        l2 = np.r_[0.0, np.full(len(COLUMNS), L2)]
+    return z @ fit_logistic(x, train['label'], l2=l2, offset=logit(train['p_market']))
 
 
-def walk(frame, start=DEV[0], end=DEV[1]):
-    """Quartalsweise: Fit auf allen Matches vor dem Quartal, Vorhersage p_<VARIANT> für das Quartal."""
+def skew_correction(train, test):
+    """Nur die Schieflage des Preises, ohne ein einziges Merkmal."""
+    return _skew(test) @ fit_logistic(_skew(train), train['label'], l2=0.0, offset=logit(train['p_market']))
+
+
+def training_rows(frame, quarter, setup=HAUPTTOUR):
+    """Matches vor dem Quartal, abzüglich Abstand und (bis jump_until) Zeilen mit Preissprung."""
+    keep = frame['date'] < quarter - pd.Timedelta(days=setup.gap_days)
+    if setup.jump_until:
+        keep &= ~(frame['date'].le(setup.jump_until) & (frame['p_market'] - frame['p_open']).abs().gt(MAX_JUMP))
+    return frame[keep]
+
+
+def walk(frame, start=DEV[0], end=DEV[1], setup=HAUPTTOUR):
+    """
+    Quartalsweise: Fit auf allen Matches vor dem Quartal, Vorhersage p_<VARIANT> für das Quartal, mit setup.skew dazu
+    p_<SKEW>.
+    """
     parts = []
     for q in pd.date_range(f'{start}-01-01', f'{end}-12-31', freq='QS'):
-        train = frame[frame['date'] < q]
+        train = training_rows(frame, q, setup)
         test = frame[(frame['date'] >= q) & (frame['date'] < q + pd.DateOffset(months=3))]
         if test.empty:
             continue
         assert not train.empty and train['date'].max() < test['date'].min(), "Training reicht in das Testfenster"
-        parts.append(test.assign(**{f'p_{VARIANT}': sigmoid(logit(test['p_market']) + correction(train, test))}))
+        z = logit(test['p_market'])
+        new = {f'p_{VARIANT}': sigmoid(z + correction(train, test, setup.skew))}
+        if setup.skew:
+            new[f'p_{SKEW}'] = sigmoid(z + skew_correction(train, test))
+        parts.append(test.assign(**new))
     return pd.concat(parts, ignore_index=True)
 
 
@@ -205,22 +277,28 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--build', choices=KINDS, help="Nur die Merkmalstabelle bauen (mit oder ohne Live-Lücken)")
     ap.add_argument('--tour', choices=TOURS, help="Für --build")
+    ap.add_argument('--setup', choices=SETUPS, default='haupttour', help="haupttour (#162) oder unterbau (#195)")
     ap.add_argument('--issue', type=int, help="Auswerten und unter diesem Issue ins Log eintragen")
     args = ap.parse_args(argv)
     if bool(args.build) == bool(args.issue) or bool(args.build) != bool(args.tour):
         ap.error("entweder --build mit --tour oder --issue")
+    setup = SETUPS[args.setup]
     commit = git_commit()
     t0, c0 = time.time(), time.process_time()
     if args.build:
         live = args.build == 'live'
-        matches = load(args.tour, live)
-        frame = build(matches, live)
-        path = TABLE_PATH.format(tour=args.tour, kind=args.build)
+        matches = load(args.tour, live, setup)
+        frame = build(matches, live, setup)
+        path = setup.table_path(args.tour, args.build)
         save(frame, path, commit=commit, daten=matches.attrs['daten'], cpu_s=round(time.process_time() - c0),
              uhr_s=round(time.time() - t0))
         print(f"{path}: {len(frame)} Matches, {len(COLUMNS)} Merkmale, {int(frame['suspicious'].sum())} verdächtig, "
               f"{(time.process_time() - c0) / 60:.1f} CPU-Minuten{peak_text()}")
         return
+
+    if setup is UNTERBAU:
+        from .market_error_lower import run
+        return run(args.issue, commit)
 
     # Erst alle vier Tabellen prüfen, dann rechnen und eintragen: ganz oder gar nicht
     frames = {(t, k): pd.read_parquet(TABLE_PATH.format(tour=t, kind=k)) for t in TOURS for k in KINDS}
