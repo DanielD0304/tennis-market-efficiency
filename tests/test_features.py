@@ -665,3 +665,62 @@ def test_score_gaps_do_not_look_ahead(raw, gaps):
     sel = (own['tourney_id'] == order['tourney_id'].iloc[-1]) & (own['match_num'] == order['match_num'].iloc[-1])
     own.loc[sel, 'score'] = '6-0 6-0'
     pd.testing.assert_series_equal(table(own).loc[last], full.loc[last])
+
+
+# ------------------------------------------------------------------ Markt-Rating erst ab Veröffentlichung (#49)
+
+def _market_rows(rows):
+    """Erfundene Matches (Turnier, Turnierstart, Matchtag, Sieger, Verlierer, Quote Sieger, Quote Verlierer)."""
+    return pd.DataFrame([dict(tourney_id=t, tourney_name=t, surface='Hard', tourney_level=level, tourney_date=start,
+                              match_date=day, match_num=i, round='R32', winner_name=w, loser_name=l, winner_rank=10,
+                              loser_rank=20, tour='atp', level='main', score='6-4 6-4', status='completed', PSW=ow, PSL=ol)
+                         for i, (t, level, start, day, w, l, ow, ol) in enumerate(rows)])
+
+
+def _market_table(raw):
+    m = prepare_matches(raw)
+    t = feature_table(m, groups=('market', 'marketlag'))
+    t['day'] = m['date'].dt.strftime('%Y%m%d').to_numpy()
+    return m, t
+
+
+def test_market_release_is_monday_after_tournament():
+    m = prepare_matches(_market_rows([
+        ('T1', 'A', '20230102', '20230102', 'A', 'B', 1.5, 2.6),
+        ('T1', 'A', '20230102', '20230108', 'A', 'C', 1.5, 2.6),   # Finale am Sonntag
+        ('T2', 'A', '20230109', '20230116', 'A', 'B', 1.5, 2.6),   # Finale am Montag: erst eine Woche später
+        ('G1', 'G', '20230227', '20230228', 'A', 'B', 1.5, 2.6),   # Slam: nie vor dem Ende der zweiten Woche
+        ('T3', 'A', '20230403', '20230403', 'A', 'B', np.nan, np.nan)])).set_index('tourney_id')
+    assert set(m.loc['T1', 'market_from']) == {pd.Timestamp('2023-01-09')}
+    assert m.loc['T2', 'market_from'] == pd.Timestamp('2023-01-23')
+    assert m.loc['G1', 'market_from'] == pd.Timestamp('2023-03-13')
+    assert pd.isna(m.loc['T3', 'market_from'])
+
+
+def test_marketlag_waits_for_publication():
+    raw = _market_rows([
+        ('T1', 'A', '20230102', '20230102', 'A', 'B', 1.5, 2.6),
+        ('T1', 'A', '20230102', '20230104', 'A', 'B', 1.5, 2.6),   # im selben Turnier: Preis noch nicht bekannt
+        ('T1', 'A', '20230102', '20230108', 'C', 'D', 1.5, 2.6),
+        ('T2', 'A', '20230108', '20230108', 'A', 'B', 1.5, 2.6),   # Sonntag vor der Veröffentlichung
+        ('T3', 'A', '20230109', '20230109', 'A', 'B', 1.5, 2.6)])  # Montag: jetzt bekannt
+    _, t = _market_table(raw)
+    counts = t[t['player_a'].isin(['A', 'B'])].sort_values('day')
+    assert counts['mkt_n_a'].tolist() == [0, 1, 2, 3]
+    assert counts['mkl_n_a'].tolist() == [0, 0, 0, 3]
+    last = counts.iloc[-1]
+    assert np.isnan(counts.iloc[2]['mkl_prob_a']) and last['mkl_days_a'] == 1
+    assert (last['mkl_prob_a'] > 0.5) == (last['player_a'] == 'A')
+
+
+def test_marketlag_ignores_unpublished_price():
+    """Ein anderer Preis im laufenden Turnier ändert marketlag bis zur Veröffentlichung nicht, market schon."""
+    rows = [('T1', 'A', '20230102', '20230102', 'A', 'B', 1.5, 2.6),
+            ('T1', 'A', '20230102', '20230105', 'A', 'B', 1.5, 2.6),
+            ('T2', 'A', '20230109', '20230109', 'A', 'B', 1.5, 2.6)]
+    changed = [rows[0][:6] + (4.0, 1.25)] + rows[1:]
+    (_, a), (_, b) = _market_table(_market_rows(rows)), _market_table(_market_rows(changed))
+    a, b = a.sort_values('day').reset_index(drop=True), b.sort_values('day').reset_index(drop=True)
+    assert a.loc[1, 'mkl_prob_a'] == pytest.approx(b.loc[1, 'mkl_prob_a'], nan_ok=True)
+    assert a.loc[1, 'mkt_prob_a'] != pytest.approx(b.loc[1, 'mkt_prob_a'])
+    assert a.loc[2, 'mkl_prob_a'] != pytest.approx(b.loc[2, 'mkl_prob_a'])

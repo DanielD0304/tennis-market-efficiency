@@ -91,7 +91,8 @@ def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None, 
     Behält alle Originalspalten (columns=None) und ergänzt:
     match_id, date, year, tour, player_a, player_b, label (1 = A gewinnt), status,
     rank_a/b, elo_a/b, elo2_* (siehe elo.elo2_features), <book>_a/<book>_b für b365, ps, avg, max, bfe,
-    market_source, p_market_fair (faire Wahrscheinlichkeit aus der Quelle laut MARKET_SOURCES, Power-Methode) und fair_ps.
+    market_source, p_market_fair (faire Wahrscheinlichkeit aus der Quelle laut MARKET_SOURCES, Power-Methode), market_from
+    (ab wann dieser Preis bekannt ist, market_release) und fair_ps.
     columns: nur diese Originalspalten behalten (z.B. MODEL_COLUMNS für Backtest und Training); die übrigen werden gar
     nicht erst kopiert, Rohquoten und Elo-Zwischenspalten fallen am Ende weg. Die ergänzten Spalten sind dieselben.
     """
@@ -143,6 +144,7 @@ def prepare_matches(df, seed=ORIENTATION_SEED, with_elo=True, elo2_params=None, 
         df[f'{book}_b'] = np.where(a_win, ol, ow)
 
     df['p_market_fair'], df['market_source'] = market_probability(df)
+    df['market_from'] = market_release(df)
     # Pinnacle ohne Marge (nur PS, ohne Fallback) als Preis-Proxy für Exchange/PM-Venues. Bewusst proportional: Kalshi und
     # Polymarket bewerten Außenseiter höher als jede faire Pinnacle-Schätzung, proportional liegt dort näher am echten
     # Preis (Kalshi Closing ab Quote 4,25, Median +3,6 / +5,0 / -1,2 % gegen -3,5 / -10,3 / -28,5 % mit Power, docs/DETAILS.md).
@@ -161,6 +163,23 @@ def match_status(df):
     if 'score' in df.columns:
         status = status.mask(df['score'].astype(str).str.contains('W/O', na=False), 'W/O')
     return status
+
+
+def market_release(df):
+    """
+    Tag, ab dem der Schlusskurs eines Matches bekannt ist: der Montag nach dem letzten bepreisten Match des Turniers, weil
+    tennis-data erst nach Turnierende veröffentlicht (#49). Bei Grand Slams frühestens der Montag nach 13 Tagen ab
+    Turnierstart, falls ein Teil des Turniers unter einer anderen Kennung steht. Ohne Preis NaT.
+    Das Turnierende legt nur fest, WANN ein Preis freigegeben wird; an diesem Tag ist es bekannt.
+    """
+    priced = df['p_market_fair'].notna()
+    keys = [df[c].astype(str) for c in ('tour', 'tourney_id', 'tourney_name', 'tourney_date') if c in df.columns]
+    last = df['date'].where(priced).groupby(keys).transform('max')
+    if 'tourney_level' in df.columns:
+        start = pd.to_datetime(df['tourney_date'].astype(str).str[:8], format='%Y%m%d', errors='coerce')
+        last = last.mask(df['tourney_level'].eq('G') & (start + pd.Timedelta(days=13) > last), start + pd.Timedelta(days=13))
+    monday = last + pd.to_timedelta(7 - last.dt.day_of_week, unit='D')
+    return monday.where(priced)
 
 
 def market_probability(df, sources=MARKET_SOURCES):
