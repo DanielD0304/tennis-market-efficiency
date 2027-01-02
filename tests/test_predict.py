@@ -610,6 +610,19 @@ def test_live_rejects_model_with_other_history(matches_csv, live_gbdt_dir, monke
         MatchPredictor(model='gbdt', gbdt_dir=live_gbdt_dir, use_cache=False)
 
 
+def test_live_rejects_model_with_other_gaps(live_gbdt_dir, monkeypatch, tmp_path):
+    """Ein Live-Modell, das fehlende Spielstände anders behandelt als der Live-Stand (DEFAULT_GAPS, #42), wird abgelehnt."""
+    from src import feature_groups
+    from src.models.gbdt import GBDTModel
+
+    model = GBDTModel.load(os.path.join(live_gbdt_dir, "gbdt_atp.pkl"))
+    assert model.gaps == feature_groups.default_gaps('atp')
+    model.gaps = 'nan' if model.gaps == 'half' else 'half'
+    model.save(str(tmp_path / "gbdt_atp.pkl"))
+    with pytest.raises(ValueError, match=f"gaps={model.gaps}"):
+        MatchPredictor(matches=fake_matches(), model='gbdt', gbdt_dir=str(tmp_path))
+
+
 def test_live_rejects_model_without_groups(tmp_path):
     """Ein Live-Modell ohne die Standardgruppen (trainiert vor #47) wird beim Laden abgelehnt, nicht still benutzt."""
     import pickle

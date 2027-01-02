@@ -103,7 +103,7 @@ def build(matches, live):
     live: COURT_COLUMNS ab dem Dev-Fenster leeren. Score- und Stat-Lücken stecken schon in matches (apply_masks).
     """
     sample = in_sample(matches)
-    builder = FeatureBuilder(GROUPS)
+    builder = FeatureBuilder(GROUPS, gaps='half')  # wie bei der Messung in #162, unabhängig von DEFAULT_GAPS
     from_builder = [c for c in COLUMNS if c not in ELO2_FEATURES]
     values = np.empty((int(sample.sum()), len(from_builder)))
     k = 0

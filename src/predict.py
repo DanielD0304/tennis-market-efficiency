@@ -66,7 +66,7 @@ from . import data_loader as dl
 from .chronology import match_dates
 from .config import default_config
 from .elo import Elo2, _best_of, _surface, compute_elo_ratings
-from .feature_groups import STAT_COLUMNS, default_groups, group_columns, live_groups, live_history
+from .feature_groups import STAT_COLUMNS, default_gaps, default_groups, group_columns, live_groups, live_history
 from .matchup import tourney_key
 from .names import candidate_keys, player_key
 from .features import is_walkover
@@ -166,6 +166,10 @@ class MatchPredictor:
             if self.history is not None and model.history != self.history:
                 raise ValueError(f"Das Live-Modell {path} hat Vorgeschichte ab {model.history or 'unbekannt'}, der "
                                  f"Live-Stand ab {self.history} (feature_groups.DEFAULT_HISTORY). Neu trainieren: {hint}")
+            if model.gaps != default_gaps(tour):
+                raise ValueError(f"Das Live-Modell {path} ist mit gaps={model.gaps} für fehlende Spielstände trainiert, "
+                                 f"der Live-Stand nutzt {default_gaps(tour)} (feature_groups.DEFAULT_GAPS). "
+                                 f"Neu trainieren: {hint}")
             extra = self.features.extra
             missing = set(model.features) - set(FEATURES + (extra.columns if extra is not None else []))
             if missing:

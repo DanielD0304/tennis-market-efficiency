@@ -129,13 +129,21 @@ def test_history_warms_ratings(raw):
     assert not np.allclose(base['elo_prob_a'], var['elo_prob_a'])
 
 
+def test_gaps_keep_the_default_history():
+    """gaps-Varianten (#42) laufen mit derselben Vorgeschichte wie gbdt, sonst misst der Vergleich beides zugleich."""
+    from src.feature_groups import DEFAULT_HISTORY
+    for tour, first in DEFAULT_HISTORY.items():
+        assert history.model_recipes(['gbdt', 'gbdt.known:gaps=nan'], tour, 2015) == {
+            'gbdt': Recipe(history=first), 'gbdt.known:gaps=nan': Recipe(history=first, gaps='nan')}
+
+
 def test_gaps_share_matches_and_change_the_table(raw):
     """gaps= (#42): kein eigener Frame, nur eine eigene Tabelle."""
     holes = raw.assign(score=raw['score'].where(raw.index % 2 == 0, np.nan))
-    plain, nan = Recipe(history=2017), Recipe(history=2017, gaps='nan')
+    plain, nan = Recipe(history=2017, gaps='half'), Recipe(history=2017, gaps='nan')
     sources = prepare_recipes(holes, [plain, nan, Recipe(gaps='typical')], 2018)
     assert sources[nan] is sources[plain] and sources[Recipe(gaps='typical')] is sources[Recipe()]
-    preds = make_predictors(['gbdt:history=2017', 'gbdt.known:history=2017:gaps=nan'])[1:]  # ohne market
+    preds = make_predictors(['gbdt:history=2017:gaps=half', 'gbdt.known:history=2017:gaps=nan'])[1:]  # ohne market
     tables = history.attach_sources(preds, sources)
     assert set(tables) == {plain, nan}
     old, new = (p.shared.get(sources[Recipe()]) for p in preds)

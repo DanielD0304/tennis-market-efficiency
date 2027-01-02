@@ -23,6 +23,8 @@ def parse_run(text):
     path, dot, model = rest.partition('.parquet:')
     if not (sep and name and dot and model):
         raise ValueError(f"{text!r} hat nicht die Form name=datei.parquet:modell")
+    if name == 'market':
+        raise ValueError("'market' ist der Marktpreis, der Lauf braucht einen anderen Namen")
     return name, path + '.parquet', model
 
 

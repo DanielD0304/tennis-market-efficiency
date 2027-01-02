@@ -126,6 +126,9 @@ DEFAULT_GROUPS = {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elo
 # Feature-Historien laufen ab diesem Jahr, trainiert wird weiter ab config.data_years_start. Gemessen mit der
 # Kombination oben (#68). Der Live-Pfad führt einen Stand für alle Touren, die Jahre müssen deshalb gleich sein.
 DEFAULT_HISTORY = {'atp': 2005, 'wta': 2005}
+# Was ein Match ohne Spielstand in Form und Müdigkeit einträgt, je Tour (features.SCORE_GAPS, #42). Gilt für Backtest,
+# Live-Training und den Live-Stand in predict.py
+DEFAULT_GAPS = {'atp': 'half', 'wta': 'half'}
 
 
 def default_groups(tour):
@@ -142,6 +145,13 @@ def default_history(tour):
     if tour not in DEFAULT_HISTORY:
         raise ValueError(f"Keine Standard-Historie für Tour {tour!r} (bekannt: {', '.join(DEFAULT_HISTORY)})")
     return DEFAULT_HISTORY[tour]
+
+
+def default_gaps(tour):
+    """Umgang mit fehlenden Spielständen im Standard-gbdt einer Tour (DEFAULT_GAPS), unbekannte Tour -> ValueError."""
+    if tour not in DEFAULT_GAPS:
+        raise ValueError(f"Keine Standardart für fehlende Spielstände für Tour {tour!r} (bekannt: {', '.join(DEFAULT_GAPS)})")
+    return DEFAULT_GAPS[tour]
 
 
 def live_history():

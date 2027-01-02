@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from .elo import is_retired
-from .feature_groups import GROUP_INPUT_COLUMNS, GroupState
+from .feature_groups import GROUP_INPUT_COLUMNS, GroupState, default_gaps
 from .score import parse_score
 
 # Fehlt die Spielzeit (tennis-data, ESPN), wird sie für die Müdigkeit aus den Games geschätzt
@@ -50,8 +50,8 @@ TYPICAL_MATCHES = {('atp', 3): TypicalMatch(2, 88.0, 0.646, 0.898, 0.122),
 #   'half'    Game- und Satz-Anteil 0,5, kein Tiebreak, 0 Sätze und 0 Minuten
 #   'nan'     Anteile und Tiebreaks unbekannt (zählen in keinem Mittelwert), typische Sätze und Minuten
 #   'typical' typische Werte für Sieger und Verlierer, typische Sätze und Minuten
+# Welche Art auf welcher Tour gilt, steht in feature_groups.DEFAULT_GAPS
 SCORE_GAPS = ('half', 'nan', 'typical')
-SCORE_GAP = 'half'
 
 # Werte pro Spieler; in der Tabelle als <name>_a, <name>_b und <name>_diff (= a - b)
 PLAYER_FEATURES = [
@@ -198,11 +198,11 @@ class FeatureBuilder:
     m: Dict mit den Spalten von prepare_matches (player_a/b, label, date, surface, ...).
     groups: Zusatzgruppen aus feature_groups.py ('serve', 'form', 'elox', 'market', 'activity', 'elop', 'context',
     'entry', Matchup aus #54), Standard keine.
-    gaps: was ein Match ohne Spielstand einträgt (SCORE_GAPS, #42).
+    gaps: was ein Match ohne Spielstand einträgt (SCORE_GAPS, #42), Standard (None) je Tour aus DEFAULT_GAPS.
     """
 
-    def __init__(self, groups=(), gaps=SCORE_GAP):
-        if gaps not in SCORE_GAPS:
+    def __init__(self, groups=(), gaps=None):
+        if gaps is not None and gaps not in SCORE_GAPS:
             raise ValueError(f"gaps={gaps!r}: bekannt sind {', '.join(SCORE_GAPS)}")
         self.gaps = gaps
         self.players = defaultdict(_Player)  # (Tour, Name) -> Stand
@@ -261,12 +261,13 @@ class FeatureBuilder:
         score = _score(_text(m.get('score')))
         retired = is_retired(m)
         winner, loser = (a, b) if a_won else (b, a)
+        gaps = self.gaps or default_gaps(tour)
         typical = typical_match(tour, int(_num(m.get('best_of'), 3)))
-        load = _load(score, _num(m.get('minutes')), self.gaps, typical)
-        _update(self.players[(tour, winner)], date, surface, True, _shares(score, True, self.gaps, typical), load,
+        load = _load(score, _num(m.get('minutes')), gaps, typical)
+        _update(self.players[(tour, winner)], date, surface, True, _shares(score, True, gaps, typical), load,
                 False, retired)
         # Bei RET/DEF gibt immer der Verlierer auf
-        _update(self.players[(tour, loser)], date, surface, False, _shares(score, False, self.gaps, typical), load,
+        _update(self.players[(tour, loser)], date, surface, False, _shares(score, False, gaps, typical), load,
                 retired, retired)
         self.h2h[(tour, winner, loser)] += 1
         if getattr(self, 'extra', None) is not None:

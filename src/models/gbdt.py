@@ -41,8 +41,9 @@ import numpy as np
 import pandas as pd
 
 from ..evaluation.predictors import Predictor, playable
-from ..feature_groups import DEFAULT_GROUPS, default_groups, default_history, group_columns, normalize_groups  # noqa: F401
-from ..features import FEATURE_COLUMNS, SCORE_GAP, FeatureBuilder, fill_features, table_frame
+from ..feature_groups import (DEFAULT_GROUPS, default_gaps, default_groups, default_history, group_columns,  # noqa: F401
+                              normalize_groups)
+from ..features import FEATURE_COLUMNS, FeatureBuilder, fill_features, table_frame
 from .calibration import make_calibrator
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,12 +62,12 @@ def model_path(tour):
     return os.path.join(REPO_ROOT, 'models', f'gbdt_{tour}.pkl')
 
 
-def gbdt_table(matches, builder=None, groups=(), gaps=SCORE_GAP):
+def gbdt_table(matches, builder=None, groups=(), gaps=None):
     """
     Feature-Tabelle für LightGBM: feature_table + Elo2 (Stand vor dem Match), Index wie matches. Alle FEATURES liegen
     als ein Block (DTYPE) in einem vorab angelegten Array (#80): keine Zeilen-Dicts, und GBDTPredictor nimmt ihn als
     Sicht ohne Kopie. Zusatzgruppen (#47) stehen dahinter, in der Reihenfolge von group_columns. gaps: Umgang mit
-    Matches ohne Spielstand (features.SCORE_GAPS, #42), nur ohne eigenen builder.
+    Matches ohne Spielstand (features.SCORE_GAPS, #42), Standard je Tour aus DEFAULT_GAPS, nur ohne eigenen builder.
     """
     builder = builder if builder is not None else FeatureBuilder(normalize_groups(groups), gaps)
     extra = getattr(builder, 'extra', None)
@@ -172,7 +173,7 @@ class SharedTable:
     def __init__(self, groups=(), cache_key=None, cache_name='gbdt_table', cache_root=None, log=print, source=None,
                  gaps=None):
         self.groups = normalize_groups(groups)
-        self.source, self.gaps = source, gaps or SCORE_GAP
+        self.source, self.gaps = source, gaps
         self.cache_key, self.cache_name, self.cache_root, self.log = cache_key, cache_name, cache_root, log
         self.built = 0  # wie oft die Tabelle gebaut (nicht geladen) wurde
         self._for, self._table = None, None
@@ -337,6 +338,8 @@ class GBDTModel:
         # Erstes Jahr der Vorgeschichte, mit der train_live die Tabelle gebaut hat (Rezept history=, #53, #68); None =
         # unbekannt (Datei von vor #68) oder ab config.data_years_start
         self.history = None
+        # Umgang mit Matches ohne Spielstand, mit dem train_live die Tabelle gebaut hat (features.SCORE_GAPS, #42)
+        self.gaps = 'half'
 
     @property
     def booster(self):
@@ -455,7 +458,8 @@ class GBDTModel:
                          'calibration': self.calibration, 'features': self.features,
                          'params': asdict(self.params), 'best_iteration': self.best_iteration,
                          'refit_all': self.refit_all, 'half_life_years': self.half_life_years,
-                         'n_seeds': self.n_seeds, 'groups': self.groups, 'history': self.history}, f)
+                         'n_seeds': self.n_seeds, 'groups': self.groups, 'history': self.history,
+                         'gaps': self.gaps}, f)
 
     @classmethod
     def load(cls, path):
@@ -469,6 +473,7 @@ class GBDTModel:
         m.calibrator, m.best_iteration = d['calibrator'], d['best_iteration']
         m.groups = tuple(d['groups']) if d.get('groups') is not None else None  # fehlt in Dateien von vor #47
         m.history = d.get('history')  # fehlt in Dateien von vor #68
+        m.gaps = d.get('gaps', 'half')  # fehlt in Dateien von vor #42
         return m
 
 
@@ -605,20 +610,22 @@ def train_live(matches, params=None, calibration='platt', val_months=12, refit_a
     (None) die der Tour aus DEFAULT_GROUPS. Das Modell merkt sich seine Gruppen (GBDTModel.groups), predict.py prüft sie.
     train_from: trainiert wird nur auf Matches ab diesem Turnierjahr; die Matches davor sind nur Vorgeschichte für
     Ratings und Features (Rezept history=, src/history.py, #53). history: erstes Jahr dieser Vorgeschichte, das Modell
-    merkt es sich (GBDTModel.history), predict.py prüft es gegen feature_groups.live_history().
+    merkt es sich (GBDTModel.history), predict.py prüft es gegen feature_groups.live_history(). Mit fehlenden
+    Spielständen geht die Tabelle um wie auf der Tour üblich (DEFAULT_GAPS, GBDTModel.gaps).
     """
     from ..evaluation.predictors import tour_of
     from ..history import tourney_year
-    groups = default_groups(tour_of(matches)) if groups is None else normalize_groups(groups)
-    table = gbdt_table(matches, groups=groups)
+    tour = tour_of(matches)
+    groups = default_groups(tour) if groups is None else normalize_groups(groups)
+    gaps = default_gaps(tour or 'atp')  # ohne Tour wie im FeatureBuilder
+    table = gbdt_table(matches, groups=groups, gaps=gaps)
     keep = playable(matches).to_numpy(bool)
     if train_from is not None:
         keep = keep & (tourney_year(matches) >= train_from).to_numpy(bool)
     rows = table[keep]
     model = fit_on_history(rows, rows['label'].to_numpy(float), rows['date'], params, calibration, val_months,
                            refit_all, half_life_years, n_seeds, features=FEATURES + group_columns(groups))
-    model.groups = groups
-    model.history = history
+    model.groups, model.history, model.gaps = groups, history, gaps
     return model
 
 

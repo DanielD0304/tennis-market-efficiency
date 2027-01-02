@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src import feature_groups
 from src.evaluation import backtest, experiment, metrics, timing
 from src.evaluation.predictors import make_predictors, playable, prepare_matches
 from tests.test_evaluation import synthetic_matches
@@ -260,38 +261,80 @@ def test_mask_from_args():
     args = experiment.parse_args(['--variants', 'gbdt:gaps=nan', '--issue', '42', '--mask-scores', 'itf,challenger=quali',
                                   '--mask-from', '2015'])
     assert args.mask_from == 2015 and args.mask == {'itf': 1.0, 'challenger': 'quali'}
+    base = ['--variants', 'gbdt:gaps=nan', '--issue', '42']
     for bad in (['--mask-from', '2015'], ['--mask-scores', 'itf', '--mask-from', '2022'], ['--mask-scores', 'itf=halb']):
         with pytest.raises(SystemExit):
-            experiment.parse_args(['--variants', 'gbdt:gaps=nan', '--issue', '42', *bad])
+            experiment.parse_args(base + bad)
+    assert experiment.parse_args(base + ['--mask-scores', 'itf', '--mask-from', '2021']).mask_from == 2021
     path = os.path.abspath(__file__)
     plain = experiment.table_cache_key('atp', 2015, 2024, {'itf': 1.0}, matches_path=path)
     assert 'mask_from' not in plain
     assert experiment.table_cache_key('atp', 2015, 2024, {'itf': 1.0}, matches_path=path, mask_from=2015) != plain
 
 
+@pytest.mark.parametrize('start', [None, 2018])
+def test_main_mask_from_and_save(monkeypatch, tmp_path, start):
+    """--mask-from und --save durch den ganzen Runner: Lücke ab dem richtigen Jahr, Cache-Schlüssel, Datei, Notiz."""
+    from src import data_loader
+    from src.feature_groups import DEFAULT_HISTORY
+    monkeypatch.setitem(DEFAULT_HISTORY, 'wta', 2018)
+    monkeypatch.setitem(experiment.WINDOWS, 'dev', (2020, 2020))
+    monkeypatch.setattr(data_loader, 'load_matches',
+                        lambda **k: synthetic_matches((2018, 2019, 2020), per_month=5).assign(tour='wta', level='itf'))
+    monkeypatch.setattr(data_loader, 'MATCHES_PATH', __file__)
+    seen, variant = {}, 'gbdt:gaps=nan'
+
+    def fake_run(matches, variants, *a, **k):
+        seen.update(k)
+        return pd.DataFrame({'match_id': ['m'], 'p_gbdt': [0.5]}), _table(model=variant), None
+
+    monkeypatch.setattr(experiment, 'run_tour_prepared', fake_run)
+    log, doc = tmp_path / 'log.csv', tmp_path / 'doc.md'
+    doc.write_text('\n'.join(experiment.LOG_MARKERS), encoding='utf-8')
+    experiment.main(['--tour', 'wta', '--data-start', '2018', '--variants', variant, '--issue', '42', '--mask-scores',
+                     'itf', '--save', str(tmp_path / 'pred'), '--log-path', str(log), '--doc-path', str(doc)]
+                    + (['--mask-from', str(start)] if start else []))
+    for m in seen['sources'].values():
+        gap = m[m['status'] != 'W/O'].groupby('year')['score'].apply(lambda s: s.isna().all())
+        assert gap.to_dict() == {2018: bool(start), 2019: bool(start), 2020: True}
+    assert seen['cache_key'].get('mask_from') == start
+    assert pd.read_parquet(tmp_path / 'pred' / 'wta.parquet')['match_id'].tolist() == ['m']
+    assert ('Masken ab 2018' in pd.read_csv(log)['notiz'][0]) == bool(start)
+
+
 def test_compare_runs(tmp_path):
-    """Zwei Läufe auf denselben Matches (#42): gleiche Zahlen wie compare_to_base in einem Lauf, andere Matches fallen auf."""
+    """Zwei Läufe auf denselben Matches (#42): Zahlen wie compare_to_base in einem Lauf, andere Matches fallen auf."""
     from src.evaluation import compare_runs
 
-    n = 400
-    rng = np.random.default_rng(0)
-    label = rng.integers(0, 2, n)
-    day = pd.Timestamp('2021-01-01') + pd.to_timedelta(np.arange(n) * 1.5, unit='D')
-    base = pd.DataFrame({'match_id': [f'm{i}' for i in range(n)], 'date': day, 'year': day.year, 'tour': 'atp',
-                         'tourney_name': 'T', 'level': np.where(np.arange(n) % 2, 'main', 'itf'), 'label': label,
-                         'status': 'completed', 'market_source': None, 'p_gbdt': 0.5})
-    other = base.assign(**{'p_gbdt:gaps=nan': np.where(label == 1, 0.6, 0.4)})
-    base.to_parquet(tmp_path / 'a.parquet')
-    other.to_parquet(tmp_path / 'b.parquet')
-    compare_runs.main([f"voll={tmp_path / 'a.parquet'}:gbdt", f"neu={tmp_path / 'b.parquet'}:gbdt:gaps=nan", '--years',
-                       '--bootstrap', '50', '--csv', str(tmp_path / 't.csv')])
-    t = pd.read_csv(tmp_path / 't.csv')
-    assert set(t['jahr'].astype(str)) == {'alle', '2021', '2022'} and set(t['model']) == {'neu'}
-    assert t['mean_diff'].to_numpy() == pytest.approx(np.log(0.5) - np.log(0.6))
-    with pytest.raises(ValueError, match='andere Matches'):
-        compare_runs.join_runs([('a', base, 'gbdt'), ('b', base.iloc[1:], 'gbdt')])
-    with pytest.raises(SystemExit):
-        compare_runs.main([f"voll={tmp_path / 'a.parquet'}"])
+    rng, n = np.random.default_rng(0), 1500
+    day = pd.Timestamp('2021-01-01') + pd.to_timedelta(np.arange(n) // 2, unit='D')
+    f = pd.DataFrame({'match_id': np.arange(n).astype(str), 'date': day, 'year': day.year, 'tour': 'atp',
+                      'tourney_name': rng.choice(list('ABC'), n), 'level': rng.choice(['main', 'itf'], n),
+                      'label': rng.integers(0, 2, n), 'status': rng.choice(['completed', 'W/O'], n, p=[.95, .05]),
+                      'market_source': rng.choice(['ps', 'avg'], n), 'p_market': rng.uniform(.2, .8, n),
+                      'p_x': rng.uniform(.2, .8, n), 'p_y': rng.uniform(.2, .8, n)})
+    f.loc[::17, 'p_x'] = np.nan
+    f.loc[::13, 'p_y'] = np.nan
+    want = pd.concat([metrics.compare_to_base(g, ['x', 'y'], base='x', n_boot=50).assign(jahr=j)
+                      for j, g in [('alle', f), *((str(y), g) for y, g in f.groupby('year'))]], ignore_index=True)
+    want = want.rename(columns={'ll_x': 'll_voll'}).assign(model='neu')
+    a, b = tmp_path / 'a.parquet', tmp_path / 'b.parquet'
+    f.drop(columns='p_y').to_parquet(a)
+    f.drop(columns=['p_x', 'p_y']).assign(**{'p_gbdt': .5, 'p_gbdt:gaps=nan': f['p_y']}).to_parquet(b)
+    compare_runs.main([f"voll={a}:x", f"neu={b}:gbdt:gaps=nan", '--years', '--bootstrap', '50', '--csv',
+                       str(tmp_path / 't.csv')])
+    got = pd.read_csv(tmp_path / 't.csv', keep_default_na=False, na_values=[''])
+    want.to_csv(tmp_path / 'w.csv', index=False)
+    want = pd.read_csv(tmp_path / 'w.csv', keep_default_na=False, na_values=[''])
+    assert 'main, scharfer Preis' in set(got['scope'])
+    pd.testing.assert_frame_equal(got, want[got.columns])
+
+    for other in (f.assign(label=1 - f['label']), f.assign(match_id=f['match_id'].to_numpy()[::-1]), f.iloc[1:]):
+        with pytest.raises(ValueError, match='andere Matches'):
+            compare_runs.join_runs([('a', f, 'x'), ('b', other, 'y')])
+    for bad in ([f"voll={a}:x"], [f"market={a}:x", f"neu={b}:gbdt"], [f"voll={a}:x", f"voll={b}:gbdt"]):
+        with pytest.raises(SystemExit):
+            compare_runs.main(bad)
 
 
 def test_mask_stats():
@@ -330,12 +373,17 @@ def test_stat_mask_args_and_cache_key():
     assert masked != plain and masked['stat_mask'] == [('itf', 1.0)]
 
 
-def test_log_basis_column(tmp_path):
+def test_log_basis_column(tmp_path, monkeypatch):
     """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
     assert experiment.LOG_COLUMNS[-1] == 'basis'
     assert experiment.basis_label('atp') == 'gbdt + activity + context + speed, Historie ab 2005'
     assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity, Historie ab 2005'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
+    monkeypatch.setitem(feature_groups.DEFAULT_GAPS, 'atp', 'half')
+    before = experiment.basis_label('atp')
+    monkeypatch.setitem(feature_groups.DEFAULT_GAPS, 'atp', 'typical')
+    assert experiment.basis_label('atp') == before + ', gaps=typical'
+    assert experiment.basis_label('atp', 'gbdt:gaps=half') == before + ' (gaps=half)'
     log, doc = tmp_path / 'log.csv', tmp_path / 'EXP.md'
     old_cols = experiment.LOG_COLUMNS[:-2]
     log.write_text(','.join(old_cols) + '\n' + ','.join(['2026-12-18', 'abc', '47', 'atp', 'gbdt.serve']

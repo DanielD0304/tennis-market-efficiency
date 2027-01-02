@@ -210,13 +210,16 @@ def basis_label(tour, base='gbdt', data_start=None):
     Was die Basis in einem Lauf auf der Tour ist, für die Spalte 'basis' im Log: 'gbdt + serve + elox' oder BASIS_PLAIN,
     bei einer Basis mit Einstellungen (--base gbdt:num_leaves=31) mit diesen dahinter.
     """
+    from ..feature_groups import default_gaps
     from ..history import recipe_of
     from ..models.gbdt import variant_groups
     groups = variant_groups(base, tour)
     label = 'gbdt + ' + ' + '.join(groups) if groups else BASIS_PLAIN
-    first = recipe_of(base, tour=tour, data_start=data_start).history
-    if first is not None:
-        label += f', Historie ab {first}'
+    recipe = recipe_of(base, tour=tour, data_start=data_start)
+    if recipe.history is not None:
+        label += f', Historie ab {recipe.history}'
+    if tour is not None and recipe.gaps is None and default_gaps(tour) != 'half':  # 'half' galt bis #42
+        label += f', gaps={default_gaps(tour)}'
     settings = ':'.join(s for s in base.split(':')[1:] if not s.startswith('history='))
     return f"{label} ({settings})" if settings else label
 

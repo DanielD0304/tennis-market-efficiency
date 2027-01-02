@@ -546,6 +546,35 @@ def _state(builder, day, tour='atp'):
     return {k[:-2]: v for k, v in row.items() if k.endswith('_a')}
 
 
+@pytest.mark.parametrize('won', [True, False])
+def test_missing_score_half(won):
+    """gaps='half' ist das Verhalten vor #42 und die Basis aller Vergleiche: 0,5, kein Tiebreak, keine Müdigkeit."""
+    builder = FeatureBuilder(gaps='half')
+    _play(builder, 0, None, won=won)
+    s = _state(builder, 1)
+    assert (s['game_share'], s['set_share'], s['tiebreak_rate']) == (0.5, 0.5, 0)
+    assert (s['fatigue_matches_7d'], s['fatigue_sets_7d'], s['fatigue_minutes_7d']) == (1, 0, 0)
+    _play(builder, 1, None, won=won, minutes=71)
+    s = _state(builder, 2)
+    assert (s['fatigue_sets_7d'], s['fatigue_minutes_7d']) == (0, 71)
+
+
+def test_default_gaps_per_tour(monkeypatch):
+    """Ein Stand für beide Touren (wie live) nimmt die Art der Tour, eine ausdrücklich genannte gilt für alle."""
+    from src import feature_groups
+    monkeypatch.setattr(feature_groups, 'DEFAULT_GAPS', {'atp': 'typical', 'wta': 'nan'})
+    shares = {}
+    for gaps in (None, 'half'):
+        builder = FeatureBuilder(gaps=gaps)
+        for tour in ('atp', 'wta'):
+            _play(builder, 0, None, tour=tour)
+            shares[gaps, tour] = _state(builder, 1, tour=tour)['game_share']
+    assert shares[None, 'atp'] == TYPICAL_MATCHES['atp', 3].game_share and np.isnan(shares[None, 'wta'])
+    assert shares['half', 'atp'] == shares['half', 'wta'] == 0.5
+    with pytest.raises(ValueError, match='itf'):
+        feature_groups.default_gaps('itf')
+
+
 @pytest.mark.parametrize('missing', [None, np.nan, ''])
 def test_missing_score_is_unknown_not_half(missing):
     """gaps='nan': Ein Match ohne Spielstand ändert die Mittelwerte nicht, zählt aber als gespielt."""
@@ -565,6 +594,11 @@ def test_missing_score_is_unknown_not_half(missing):
     only = _state(builder, 1)
     assert np.isnan([only['game_share'], only['set_share'], only['tiebreak_rate']]).all()
     assert only['score_known_rate'] == 0 and only['win_rate'] == 1
+    # der Gegner (player_b) ebenso, und nach zehn weiteren Matches ist die Lücke aus dem Fenster
+    assert builder.extra.values('atp', 'Z', 'G0', pd.Timestamp('2020-01-02'), 'Hard', 3)[1] == 0
+    for day in range(1, 11):
+        _play(builder, day, '6-2 6-2')
+        assert _state(builder, day + 1)['score_known_rate'] == pytest.approx(1 if day == 10 else day / (day + 1))
 
 
 def test_missing_score_typical_values():
@@ -578,20 +612,22 @@ def test_missing_score_typical_values():
     _play(builder, 1, None, won=False, tour='wta')
     s = _state(builder, 2, tour='wta')
     assert (s['game_share'], s['set_share']) == pytest.approx((0.5, 0.5))  # ein Sieg, eine Niederlage
+    assert all(0.5 < t.game_share < t.set_share < 1 for t in TYPICAL_MATCHES.values())
 
 
+@pytest.mark.parametrize('won', [True, False])
 @pytest.mark.parametrize('gaps', ['nan', 'typical'])
-def test_missing_score_fatigue(gaps):
+def test_missing_score_fatigue(gaps, won):
     """Müdigkeit ohne Spielstand: typische Sätze und Minuten je Tour und Best-of, eine bekannte Spielzeit geht vor."""
     for tour, best_of in TYPICAL_MATCHES:
         builder = FeatureBuilder(gaps=gaps)
-        _play(builder, 0, None, best_of=best_of, tour=tour)
+        _play(builder, 0, None, won=won, best_of=best_of, tour=tour)
         s = _state(builder, 1, tour=tour)
         typical = TYPICAL_MATCHES[tour, best_of]
         assert (s['fatigue_matches_7d'], s['fatigue_sets_7d'], s['fatigue_minutes_7d']) == (
             1, typical.sets, typical.minutes)
     builder = FeatureBuilder(gaps=gaps)
-    _play(builder, 0, None, minutes=71)
+    _play(builder, 0, None, won=won, minutes=71)
     _play(builder, 1, '6-0 6-0')  # Spielstand ohne Spielzeit: weiter aus den Games geschätzt
     assert _state(builder, 2)['fatigue_minutes_7d'] == pytest.approx(71 + 12 * MINUTES_PER_GAME)
 
