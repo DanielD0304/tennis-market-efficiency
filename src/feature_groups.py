@@ -1,7 +1,7 @@
 """
 Zusatzgruppen für gbdt-Varianten ('gbdt.<gruppe>.<gruppe>', siehe models/gbdt.py und evaluation/experiment.py):
 Aufschlag/Return (serve), Form gegen die Elo-Erwartung (form), weitere Elo-Varianten (elox), ein Rating aus
-früheren Marktpreisen (market, gemessen mit #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
+früheren Marktpreisen (market, und marketlag mit dem Preis erst ab Veröffentlichung, #49), Pausen und Comeback (activity) und Elo2 mit Pausen-Abschlag
 (elop), beide aus activity.py (#48), sowie Runde, Turnierkategorie und Turnierverlauf (context) und Setzung, Entry
 und Rang-Punkte (entry, Rohspalten seit #46), beide aus src/context.py (#51). Dazu der Anteil der letzten Matches mit
 bekanntem Spielstand (known, #42).
@@ -17,6 +17,7 @@ Marktpreis und die Stats des Matches selbst werden nur in update() gelesen. test
 
 Die Konstanten sind Startwerte ohne Tuning (Branch claude/gbdt-features, Commit 29c1d82, übernommen mit #47).
 """
+import heapq
 import math
 from collections import defaultdict, deque
 from functools import partial
@@ -50,15 +51,18 @@ SERVE_FEATURES = ['spw', 'rpw', 'ace_rate', 'df_rate', 'first_in', 'first_won', 
 FORM_FEATURES = [f'form_res_{n}' for n in FORM_WINDOWS] + ['form_res_hl', 'game_res_10', 'opp_elo_10']
 ELOX_FEATURES = ['elo_set', 'elo_game', 'elo_fast', 'elo_trend']
 MARKET_FEATURES = ['mkt_elo', 'mkt_n', 'mkt_days']
+# Dasselbe Rating, aber jeder Preis zählt erst ab market_from (predictors.market_release): so, wie er live vorläge
+MARKETLAG_FEATURES = ['mkl_elo', 'mkl_n', 'mkl_days']
 KNOWN_FEATURES = ['score_known_rate']
 GROUP_PLAYER_FEATURES = {'serve': SERVE_FEATURES, 'form': FORM_FEATURES, 'elox': ELOX_FEATURES,
                          'market': MARKET_FEATURES, 'activity': ACTIVITY_FEATURES, 'elop': ELOP_FEATURES,
                          'context': CONTEXT_PLAYER_FEATURES, 'entry': ENTRY_PLAYER_FEATURES,
                          **MATCHUP_PLAYER_FEATURES, **PROFILE_GROUPS, 'recovery': RECOVERY_FEATURES,
-                         'known': KNOWN_FEATURES}
+                         'known': KNOWN_FEATURES, 'marketlag': MARKETLAG_FEATURES}
 # Match-Features: Wahrscheinlichkeiten für A enden auf _a (models.gbdt.swap dreht Spalten auf _a ohne _b-Gegenstück zu
 # 1 - p), alles andere ist für beide Seiten gleich (context, entry: src/context.py, #51)
-GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
+GROUP_MATCH_FEATURES = {'elox': ['elo_set_prob_a'], 'market': ['mkt_prob_a'],
+                        'marketlag': ['mkl_prob_a'], 'context': CONTEXT_MATCH_FEATURES,
                         'entry': ENTRY_MATCH_FEATURES, 'elop': ELOP_MATCH_FEATURES}
 # Werte des Matches, für A und B gleich (bleiben bei swap stehen); Matchup-Gruppen und Sammelnamen aus matchup.py (#54)
 GROUP_SHARED_FEATURES = dict(MATCHUP_SHARED_FEATURES)
@@ -68,7 +72,8 @@ _STAT_KEYS = ('ace', 'df', 'svpt', '1stIn', '1stWon', '2ndWon', 'bpSaved', 'bpFa
 # Spalten, die update()/values() aus dem Match-Dict lesen, zusätzlich zu features.INPUT_COLUMNS. Sie müssen auch in
 # predictors.MODEL_COLUMNS stehen, sonst fallen sie in prepare_matches(columns=...) weg (#80)
 STAT_COLUMNS = [f'{side}_{k}' for k in _STAT_KEYS for side in ('w', 'l')]
-GROUP_INPUT_COLUMNS = list(dict.fromkeys(STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair']
+GROUP_INPUT_COLUMNS = list(dict.fromkeys(STAT_COLUMNS + ['elo2_prob_a', 'elo2_mix_a', 'elo2_mix_b', 'p_market_fair',
+                                                            'market_from']
                                          + CONTEXT_INPUT_COLUMNS + MATCHUP_INPUT_COLUMNS))
 # Rohspalten, die predictors.MODEL_COLUMNS für die Gruppen behalten muss
 RAW_COLUMNS = STAT_COLUMNS + ENTRY_COLUMNS
@@ -272,6 +277,36 @@ def _set_done(gw, gl):
     return {gw, gl} == {0, 1} or _set_finished(gw, gl)  # 1:0 ist der Match-Tiebreak
 
 
+def _market_prob(xa, xb):
+    return expected(xa.mkt, xb.mkt) if xa.mkt_n and xb.mkt_n else _NAN
+
+
+class DelayedMarket:
+    """
+    Markt-Rating, in das ein Schlusskurs erst ab m['market_from'] einfließt (#49). Bis dahin wartet er in einer
+    Schlange. Ohne market_from (Datum unbekannt) zählt der Preis nie.
+    """
+
+    def __init__(self):
+        self.players = defaultdict(_Extra)  # (Tour, Name) -> Stand, nur mkt, mkt_n, mkt_date
+        self.queue = []                     # (market_from, laufende Nummer, Tour, A, B, Preis, Matchdatum)
+        self.count = 0
+
+    def values(self, tour, a, b, date):
+        while self.queue and self.queue[0][0] <= date:
+            _, _, t, pa, pb, price, played = heapq.heappop(self.queue)
+            GroupState._market({'p_market_fair': price}, self.players[(t, pa)], self.players[(t, pb)], played)
+        xa, xb = self.players[(tour, a)], self.players[(tour, b)]
+        return _market_prob(xa, xb), _market_values(xa, date), _market_values(xb, date)
+
+    def update(self, m, tour, a, b, date):
+        price, known_from = _num(m.get('p_market_fair'), _NAN), m.get('market_from')
+        if price != price or known_from is None or known_from != known_from:
+            return
+        heapq.heappush(self.queue, (known_from, self.count, tour, a, b, price, date))
+        self.count += 1
+
+
 class GroupState:
     """
     Stand aller Spieler für die angeforderten Gruppen, pro Tour getrennt.
@@ -291,6 +326,7 @@ class GroupState:
         self.matchup = MatchupState(mu) if mu else None
         self.style = StyleState() if PROFILE_GROUPS.keys() & set(self.groups) else None
         self.recovery = RecoveryState() if 'recovery' in self.groups else None
+        self.delayed = DelayedMarket() if 'marketlag' in self.groups else None
 
     def values(self, tour, a, b, date, surface, best_of, m=None):
         """
@@ -320,8 +356,11 @@ class GroupState:
                               self.context.entry_values(m, int(_num(m.get('label'), 1)) == 1))
                 out += vm
             elif g == 'market':
-                out.append(expected(xa.mkt, xb.mkt) if xa.mkt_n and xb.mkt_n else _NAN)
+                out.append(_market_prob(xa, xb))
                 va, vb = _market_values(xa, date), _market_values(xb, date)
+            elif g == 'marketlag':
+                prob, va, vb = self.delayed.values(tour, a, b, date)
+                out.append(prob)
             elif g == 'activity':
                 va, vb = self.act.activity(tour, a, b, date)
             elif g == 'known':
@@ -345,6 +384,8 @@ class GroupState:
             self._elox(xw, xl, score)
         if 'market' in self.groups:
             self._market(m, xa, xb, date)
+        if self.delayed is not None:
+            self.delayed.update(m, tour, a, b, date)
         if 'known' in self.groups:
             xa.known.append(int(score.valid))
             xb.known.append(int(score.valid))

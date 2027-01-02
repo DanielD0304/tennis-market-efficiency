@@ -237,6 +237,29 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Rating aus früheren Schlusskursen (#49)
+
+**Festlegung vom 02.01.2027, vor der ersten Messung.** Ein Rating, das nach jedem bepreisten Match ein Stück auf den fairen
+Schlusskurs zu rückt, trägt das Wissen des Markts in spätere Matches. Der Preis des vorhergesagten Matches wird nie gelesen.
+
+Zwei Varianten, beide mit `MKT_RATE = 0,3` ohne Abstimmung:
+
+- `gbdt.marketlag`: Ein Preis zählt erst ab dem Montag nach Turnierende (`predictors.market_release`), weil tennis-data
+  erst dann veröffentlicht. Bei Grand Slams frühestens nach der zweiten Woche. **Nur diese Variante kann übernommen werden.**
+- `gbdt.market`: Der Preis zählt sofort nach dem Match. Das ist eine Obergrenze zum Vergleich, im Betrieb fehlt der Preis.
+
+Ein Lauf je Tour mit beiden Varianten gegen `gbdt`, Dev 2021–2024, Quartals-Refit, Vorgeschichte ab 2005, mit Score- und
+Stat-Maske wie im Betrieb (#42): ATP `itf,challenger=quali`, WTA Scores `itf,challenger=quali,main=quali`, Stats
+`itf,challenger,main=quali`. Daten `matches.csv` `ebbbe9b20763`, Vorgeschichte `9d56ec5e4829`.
+
+- **Erwartung:** Haupttour −0,001 bis −0,003 mit Verzögerung, −0,003 bis −0,006 ohne (Hypothese aus #49).
+- **Entscheidung:** Für `marketlag` gilt die Annahmeregel unverändert, je Tour. Die Zahlen gegen den scharfen Markt stehen
+  daneben und entscheiden nicht.
+- **Abbruch:** Besteht `marketlag` nicht, wird es auf dieser Tour verworfen, ohne Schrittweite oder Verzögerung
+  nachzustellen. Besteht auch `market` nicht, steckt in früheren Schlusskursen für dieses Modell nichts Nachweisbares.
+- **Bei Annahme:** Vor der Übernahme braucht der Live-Pfad die früheren Quoten (`predict.py` bricht bis dahin ab). Das Modell
+  kennt dann frühere Marktpreise und wird getrennt ausgewiesen (Entscheidung vom 15.11.2026).
+
 ### Fehlende Spielstände (#42)
 
 **Festlegung vom 27.12.2026, vor der ersten Messung.** Ein Match ohne Spielstand trägt heute Game- und Satz-Anteil 0,5,

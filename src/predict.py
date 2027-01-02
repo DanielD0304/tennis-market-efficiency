@@ -260,9 +260,9 @@ class MatchPredictor:
         # Ein Stand für alle Touren mit den Gruppen aller Touren; jedes Modell liest seine Spalten (siehe _init_gbdt)
         self.features = FeatureBuilder(live_groups()) if self.model_name == 'gbdt' else None
         extra = self.features.extra if self.features is not None else None
-        if extra is not None and 'market' in extra.groups:
+        if extra is not None and {'market', 'marketlag'} & set(extra.groups):
             # p_market_fair (faire Schlussquote) gibt es in diesem Durchlauf nicht; erst nachziehen, dann freischalten
-            raise NotImplementedError("Die Gruppe market läuft live noch nicht (p_market_fair fehlt in _build_history)")
+            raise NotImplementedError("Die Gruppen market und marketlag laufen live noch nicht (p_market_fair fehlt in _build_history)")
         keys = {}  # Name -> player_key; die Kandidaten-Schlüssel stehen dann schon im Index
 
         statuses = match_status(df) if self.features is not None else repeat(None)
