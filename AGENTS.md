@@ -49,8 +49,8 @@ Der allgemeine Ablauf von der Vorprüfung bis zum Abschlussbericht steht in `.cl
 2. Vorher prüfen, ob schon jemand daran arbeitet (`gh pr list`, `git branch -r`, Kommentare im Issue). Je Issue
    und je Dateibereich nur ein Agent. Branch `<agent>/<thema>` von `main`, also `claude/…` oder `codex/…`.
 3. Umsetzen, Tests dazu. `python -m pytest` muss grün sein.
-4. Ohne `data/` (etwa in einer Cloud-Umgebung) nur Issues ohne Messung bearbeiten. Messwerte nie schätzen oder
-   erfinden; was nicht gemessen werden konnte, steht so im PR.
+4. Ohne `data/` (Cloud, Raspberry Pi) auf Kaggle messen (siehe „Messen auf Kaggle“), sonst nur Issues ohne Messung
+   bearbeiten. Messwerte nie schätzen oder erfinden; was nicht gemessen werden konnte, steht so im PR.
 5. Bei allem, was den Log Loss ändern kann: messen nach `docs/EXPERIMENTS.md` und ins Log eintragen, auch bei
    negativem Ergebnis.
 6. Doku nachziehen (`docs/DETAILS.md`, bei Kennzahlen `docs/BASELINE.md`, bei Entscheidungen `docs/ROADMAP.md`).
@@ -59,6 +59,37 @@ Der allgemeine Ablauf von der Vorprüfung bis zum Abschlussbericht steht in `.cl
    miterledigen.
 
 Commit-Nachrichten wie bisher: `add:`, `fix:`, `perf:`, `test:`, `docs:` und ein deutscher Satz.
+
+## Messen auf Kaggle
+
+`src/kaggle_run.py` rechnet den Experiment-Runner auf Kaggle, mit dem committeten Code und den Daten aus dem privaten
+Dataset `tennis-m2-data`. Der eigene Rechner kann danach aus sein. Einzelheiten in `docs/EXPERIMENTS.md`.
+
+```bash
+python -m src.kaggle_run stand                                                 # zuerst: Läuft schon etwas, ist etwas fertig?
+python -m src.kaggle_run start --variants gbdt:seed=1 --issue 52 --tour atp    # je Tour ein Lauf
+python -m src.kaggle_run holen <name>                                          # Protokoll zeigen
+python -m src.kaggle_run eintragen <name>                                      # Zeilen ins Experiment-Log, auf dem Branch des Issues
+```
+
+- Nach dem Start nicht warten: Namen und Befehl in den Draft-PR schreiben, nächstes Issue nehmen. Wer später weitermacht,
+  sieht mit `stand`, was fertig und noch nicht eingetragen ist.
+- Nur CPU, privat, nur Dev-Fenster. Keinen Lauf starten, bevor Varianten und Erwartung im Issue stehen.
+- Hängt das Ergebnis an geänderten Daten (neu gebaute `matches.csv`), zuerst Daniel fragen: Das Dataset wird nur vom Laptop
+  aus aktualisiert.
+
+## Nachtlauf und Verbesserungsrunden
+
+Unbeaufsichtigt läuft der Agent nachts auf dem Raspberry Pi über eine feste Issue-Liste von Daniel. Zusätzlich zum Ablauf oben:
+
+- Auf dem Pi (4 GB) keine Messläufe, kein Training und kein `update_data`, nur Code, Tests und Kaggle. Die Tests brauchen rund
+  0,4 GB.
+- Am Anfang `stand` ansehen und fertige Läufe zu Issues der Liste eintragen und auswerten, bevor neue starten.
+- Braucht ein Issue eine Antwort von Daniel: Frage mit Empfehlung ins Issue schreiben, nächstes Issue nehmen.
+- **Verbesserung am Code:** Nach jedem Issue prüft eine frische Sitzung den Diff gegen die Akzeptanz und behebt echte Fehler im
+  selben PR. Höchstens zwei Runden, Schluss bei einer Runde ohne Fund.
+- **Keine Verbesserungsrunden am Messergebnis:** Fällt eine Variante durch, wird sie eingetragen und verworfen. Weitere
+  Varianten nachzuschieben, bis eine besteht, findet nur Zufall auf dem Dev-Fenster. Neue Ideen kommen als eigenes Issue.
 
 ## Feste Regeln
 
@@ -84,7 +115,7 @@ Commit-Nachrichten wie bisher: `add:`, `fix:`, `perf:`, `test:`, `docs:` und ein
   `TennisNightly` sind deaktiviert und bleiben es, bis der Backtest ein GO liefert; ihre Skripte gibt es nur noch auf
   dem Tag `betting-frozen`. Daten bei Bedarf einmal mit `python -m src.update_data` aktualisieren, die
   Polymarket-/Kalshi-Historie für #64 einmal mit `python -m src.odds.history`. Keine Loops, Collector oder neuen
-  geplanten Aufgaben starten.
+  geplanten Aufgaben starten. Ausgenommen ist der Nachtlauf des Agents über Issues (02.01.2027, siehe oben).
 
 ## Befehle
 
@@ -95,6 +126,7 @@ python -m src.evaluation.backtest --start 2021 --end 2024 --tour atp --models ma
 python -m src.evaluation.backtest --level all ...   # alle Level auswerten (Standard: Haupttour)
 python -m src.evaluation.diagnose --model gbdt         # wo der Gap zum Markt sitzt (data/eval/diagnose.md)
 python -m src.evaluation.experiment --variants gbdt.serve --issue 47   # Experiment nach docs/EXPERIMENTS.md
+python -m src.kaggle_run stand                      # Messläufe auf Kaggle: start, stand, holen, eintragen
 python -m src.models.gbdt --tour atp                # Live-Modell trainieren (auch --tour wta)
 python -m src.odds.history                          # Polymarket-/Kalshi-Historie nachladen (einmalig, für #64)
 python -m src.evaluation.timing                     # Timing-Backtest (nur nach #64)
@@ -112,6 +144,7 @@ die Daten gerade aktuell sind, und für einen Vorlauf `--gbdt-refit year` nehmen
 | Ratings und Features | `src/elo.py`, `src/features.py`, `src/score.py`, `src/chronology.py` |
 | Modelle | `src/models/gbdt.py`, `stack.py`, `calibration.py` |
 | Messung | `src/evaluation/` (`backtest.py`, `diagnose.py`, `experiment.py`, `predictors.py`, `metrics.py`, `betting.py`, `venues.py`, `timing.py`, `sharp.py`, `noise.py`) |
+| Kaggle | `src/kaggle_run.py` (Messläufe starten, verfolgen, eintragen) |
 | Quoten | `src/odds/` (Historie, Matching, Schema, Report); Collector und Paper-Trading auf Tag `betting-frozen` (#94) |
 | Live | `src/predict.py` |
 | Dashboard | `dashboard/` (Django) |

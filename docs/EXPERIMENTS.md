@@ -90,6 +90,28 @@ python -m src.evaluation.experiment --tour wta --variants gbdt.plain --mask-scor
   Die Daten werden nur mit `--refresh` aktualisiert.
 - Fenster und Rauschgrenze stehen als `DEV`, `HOLDOUT` und `NOISE_LL` nur in `src/evaluation/experiment.py`.
 
+### Auf Kaggle rechnen
+
+`src/kaggle_run.py` startet denselben Befehl auf Kaggle, ohne `data/` auf dem eigenen Rechner und ohne dass er an bleibt. Nötig
+sind git, `pip install kaggle` und ein Token in `~/.kaggle/access_token` oder `KAGGLE_API_TOKEN`.
+
+```bash
+python -m src.kaggle_run start --variants gbdt:num_leaves=31 --issue 52 --tour atp   # Argumente wie oben, je Tour ein Lauf
+python -m src.kaggle_run stand                       # alle Läufe: läuft, fertig, schon eingetragen?
+python -m src.kaggle_run holen tennis-52-atp-1a2b3c4d
+python -m src.kaggle_run eintragen tennis-52-atp-1a2b3c4d
+```
+
+- Gerechnet wird der committete Code von HEAD. Ungesicherte Änderungen in `src/` brechen den Start ab.
+- Der Name enthält einen Hash über `src/`, die Argumente und den Datenstand des Datasets. Derselbe Lauf wird deshalb nie zweimal
+  gestartet, auch nicht von einem anderen Rechner. Der Name steht in der Notiz der Log-Zeile, daran erkennt `stand` auf diesem
+  und allen gepushten Branches, was eingetragen ist (vorher `git fetch`).
+- Die Kernel sind privat, ohne Internet und ohne GPU. LightGBM rechnet hier auf der CPU, das wöchentliche GPU-Kontingent bleibt
+  unberührt. Der Holdout ist gesperrt.
+- Die Daten (`matches.csv`, `matches_from2005.csv`) liegen im privaten Dataset `tennis-m2-data`. Es wird von Hand vom Laptop aus
+  aktualisiert. Der Datenstand steht wie lokal in der Spalte `daten`.
+- `KAGGLE_RUN_LIMIT=1` erlaubt einen Start in 20 Stunden, `0` keinen.
+
 So setzt der Befehl die Annahmeregel um (`experiment.decide`): Punkt 1, 2 und 4 auf der Haupttour mit allen Matches
 (nicht nur denen mit scharfem Preis, die stehen als eigene Spalte daneben), die KI in Punkt 1 und 3 aus dem
 Block-Bootstrap, die Quartale in Punkt 2 sind die
