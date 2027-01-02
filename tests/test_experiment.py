@@ -376,7 +376,7 @@ def test_stat_mask_args_and_cache_key():
 def test_log_basis_column(tmp_path, monkeypatch):
     """Die Log-Zeile sagt, was 'gbdt' war (#47): ältere Logs bekommen 'gbdt ohne Gruppen', neue die Standardgruppen."""
     assert experiment.LOG_COLUMNS[-1] == 'basis'
-    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed, Historie ab 2005'
+    assert experiment.basis_label('atp') == 'gbdt + activity + context + speed, Historie ab 2005, gaps=typical'
     assert experiment.basis_label('wta') == 'gbdt + serve + elox + activity, Historie ab 2005'
     assert experiment.basis_label(None) == experiment.BASIS_PLAIN
     monkeypatch.setitem(feature_groups.DEFAULT_GAPS, 'atp', 'half')
@@ -482,10 +482,10 @@ def test_run_tour_other_base(tmp_path, monkeypatch):
 def test_parse_args_base():
     args = experiment.parse_args(['--variants', 'gbdt,gbdt.plain.elox', '--issue', '47', '--base', 'gbdt.plain'])
     assert args.base == 'gbdt.plain' and args.variant_list == ['gbdt', 'gbdt.plain.elox']
-    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN + ', Historie ab 2005'
-    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox, Historie ab 2005'
+    assert experiment.basis_label('atp', 'gbdt.plain') == experiment.BASIS_PLAIN + ', Historie ab 2005, gaps=typical'
+    assert experiment.basis_label('atp', 'gbdt.plain.elox') == 'gbdt + elox, Historie ab 2005, gaps=typical'
     assert experiment.basis_label('atp', 'gbdt.plain:history=2015:num_leaves=31') == (
-        f"{experiment.BASIS_PLAIN}, Historie ab 2015 (num_leaves=31)")
+        f"{experiment.BASIS_PLAIN}, Historie ab 2015, gaps=typical (num_leaves=31)")
     with pytest.raises(SystemExit):
         experiment.parse_args(['--variants', 'gbdt.plain', '--issue', '47', '--base', 'gbdt.plain'])
     with pytest.raises(SystemExit):

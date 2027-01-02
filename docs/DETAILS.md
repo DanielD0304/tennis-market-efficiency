@@ -153,6 +153,11 @@ und `--mask-stats` (#47) entfernen ab Fensterbeginn Scores bzw. Stats je Level m
 steht und Daniel über Punkt 5 entschieden hat, gilt die Übernahme als vorläufig (`ROADMAP.md`, 18.12.2026). Die
 Maskenläufe stehen seit 19.12.2026 im Log, für die Standardmodelle aus der Tabelle oben jeweils bestanden.
 
+Was ein Match ohne Spielstand in Form und Müdigkeit einträgt, steht je Tour in `feature_groups.DEFAULT_GAPS` (#42): auf der
+ATP `typical` (typische Anteile für Sieger und Verlierer, typische Sätze und Minuten), auf der WTA `half` (Anteil 0,5, keine
+Sätze und Minuten). Das gilt im Backtest, im Live-Training und im Live-Stand. Ein Live-Modell, das mit einer anderen Art
+trainiert ist, lehnt `predict.py` ab. Andere Arten misst der Runner mit `gbdt:gaps=half` oder `gbdt:gaps=typical`.
+
 Wer liest `DEFAULT_GROUPS`:
 
 - Backtest und Experiment-Runner: `gbdt` ist das Standardmodell der Tour, die Tour kommt aus den Matches

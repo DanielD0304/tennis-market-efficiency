@@ -299,6 +299,41 @@ Qualifikation, auf der Haupttour ist wenig zu erwarten. Was die Annahmeregel sag
 - Die Maske nimmt nur Spielstand und Spielzeit. Live fehlen bei denselben Matches auch Runde und Aufgabe, bei ATP-ITF
   öfter der Rang. Gemessen wird also der Schaden durch fehlende Spielstände, nicht der ganze Schaden der Lücke.
 
+**Ergebnis vom 02.01.2027: ATP bekommt `typical`, die WTA bleibt bei `half`.** Sieben Läufe auf Kaggle mit dem Code
+`27563a9`, `matches.csv` `ebbbe9b20763` und `matches_from2005.csv` `9d56ec5e4829`, gestartet am 27.12.2026 (A, B, C der
+ATP, A und B der WTA) und am 02.01.2027 (C der WTA, Schlusslauf). `gbdt` heißt hier immer `half`. Seit dieser Änderung ist
+das auf der ATP `gbdt:gaps=half`, eine Wiederholung braucht also `--base gbdt:gaps=half`. Differenzen im Log Loss über alle Level, negativ ist
+besser, 95-%-KI aus dem Block-Bootstrap, zwischen den Läufen mit `python -m src.evaluation.compare_runs`:
+
+| Punkt | ATP | WTA |
+|---|---|---|
+| 1 Schaden, B gegen A | +0,0039 [+0,0034, +0,0044] | +0,0174 [+0,0163, +0,0184] |
+| davon Haupttour | +0,0003 [−0,0002, +0,0010] | +0,0029 [+0,0013, +0,0045] |
+| 2 `typical` in B | **−0,0006 [−0,0008, −0,0003]**, besteht | +0,0020 [+0,0018, +0,0023], fällt durch |
+| 2 `known` mit `nan` in B | +0,0003 [−0,0000, +0,0006], fällt durch | −0,0003 [−0,0006, +0,0001], fällt durch |
+| 3 `typical` in A, größter Verlust auf einem Level | +0,0001 (Challenger), besteht | entfällt |
+| 2021 allein, `typical` in B | −0,0024 [−0,0031, −0,0017], besteht | entfällt |
+| 5 zurückgeholt | 14 %, **nicht erfüllt** (verlangt 50 %) | nichts |
+| 6 C gegen B, gewählte Art, Haupttour | −0,0004 [−0,0009, +0,0001], verworfen | −0,0012 [−0,0026, +0,0002], verworfen |
+| 7 `typical` mit Score- und Stat-Maske | **−0,0006 [−0,0009, −0,0004]**, besteht | entfällt |
+
+- **ATP:** Im Schlusslauf wird kein Level schlechter (Haupttour −0,0004 [−0,0009, +0,0001], Challenger −0,0008
+  [−0,0012, −0,0004], ITF −0,0006 [−0,0010, −0,0003]), in 2021 allein sind es −0,0022 [−0,0029, −0,0016]. Nach Punkt 5 kommt
+  die Korrektur, obwohl der Akzeptanzpunkt des Issues verfehlt ist. Nach der normalen Annahmeregel wäre sie verworfen, so steht
+  es im Log.
+- **Der Nutzen ist klein und nimmt ab.** In B ist er 2021 und 2022 nachweisbar, 2023 nicht, 2024 steht +0,0003
+  [−0,0001, +0,0007]. Je mehr Matches mit Lücke im Training stehen, desto weniger bringt die Korrektur. Auf der Haupttour mit
+  scharfem Preis ist in keinem Lauf über das ganze Fenster ein Unterschied nachweisbar, am Gap zum Markt ändert sich also nichts.
+- **WTA:** `typical` schadet vor allem in der ITF (+0,0023 [+0,0020, +0,0026]). Der Schaden durch die Lücke ist viermal so groß
+  wie auf der ATP und bleibt bestehen. Ein Teil davon dürfte aus Satz- und Game-Elo (`elox`) kommen, getrennt gemessen ist das nicht.
+- **Training mit Lücken auf der WTA** hilft über alle Level (`half`: −0,0033 [−0,0040, −0,0026], ITF −0,0035), verfehlt auf der
+  Haupttour aber Punkt 1 der Annahmeregel (13 von 16 Quartalen besser). Mit `known` und `typical` läge das KI der Haupttour knapp
+  unter 0 (−0,0015 [−0,0030, −0,0000] und −0,0016 [−0,0032, −0,0000]). Beide sind an Punkt 2 gescheitert, danach noch zu ihnen
+  zu wechseln wäre eine Auswahl nach dem Ergebnis. Mit scharfem Preis bringt es in keiner Art etwas Nachweisbares.
+- **Folge:** Ein ATP-Live-Modell von vor dieser Änderung lehnt `predict.py` ab, es muss neu trainiert werden
+  (`python -m src.models.gbdt --tour atp`). Die ATP-Zahlen in `BASELINE.md` sind noch mit `half` gerechnet.
+- **Aufwand:** 496 bis 967 CPU-Minuten je Lauf, Spitze 5,9 bis 7,3 GB.
+
 ### Marktfehler direkt lernen (#162)
 
 22.12.2026, Messcommit `b387fea`, `python -m src.evaluation.market_error` (vier `--build`, dann `--issue 162`),
@@ -1148,4 +1183,17 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 | 22.12.2026 | #162 | b387fea | ATP | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 10.278 | −0,0009 | −0,0009 | −0,0009 | [−0,0018, −0,0000] | 12/16 | Vergleich, keine Entscheidung | 8 min |
 | 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, Live-Lücken: Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0001 | +0,0001 | +0,0001 | [−0,0008, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0001, KI [-0.0008, +0.0009]; 2: Quartale besser 8/16; 4: +0.0001 liegt nicht über der Rauschgrenze 0.0005) | 6 min |
 | 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0000 | +0,0000 | +0,0000 | [−0,0009, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0000, KI [-0.0009, +0.0009]; 2: Quartale besser 8/16; 4: +0.0000 liegt nicht über der Rauschgrenze 0.0005) | 4 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf A, Kaggle (4 Kerne), Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | −0,0001 | −0,0001 | −0,0003 | [−0,0005, +0,0003] | 10/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0003]; 2: Quartale besser 10/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0007) | 801 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf A, Kaggle (4 Kerne), Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | −0,0000 | −0,0001 | −0,0003 | [−0,0005, +0,0002] | 8/16 | verworfen (1: Haupttour -0.0001, KI [-0.0005, +0.0002]; 2: Quartale besser 8/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0007) | 801 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf B, Kaggle (4 Kerne); Maske itf=1,challenger=quali, Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | +0,0003 | +0,0007 | +0,0007 | [+0,0000, +0,0014] | 9/16 | verworfen (1: Haupttour +0.0007, KI [+0.0000, +0.0014]; 2: Quartale besser 9/16; 4: +0.0007 liegt nicht über der Rauschgrenze 0.0007) | 801 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf B, Kaggle (4 Kerne); Maske itf=1,challenger=quali, Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | −0,0006 | −0,0001 | +0,0001 | [−0,0006, +0,0004] | 10/16 | verworfen (1: Haupttour -0.0001, KI [-0.0006, +0.0004]; 2: Quartale besser 10/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0007) | 801 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf C, Kaggle (4 Kerne); Maske itf=1,challenger=quali; Masken ab 2015, Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | +0,0002 | +0,0004 | +0,0007 | [−0,0001, +0,0010] | 8/16 | verworfen (1: Haupttour +0.0004, KI [-0.0001, +0.0010]; 2: Quartale besser 8/16; 3: itf signifikant schlechter (+0.0002); 4: +0.0004 liegt nicht über der Rauschgrenze 0.0007) | 720 min |
+| 27.12.2026 | #42 | 27563a9 | ATP | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf C, Kaggle (4 Kerne); Maske itf=1,challenger=quali; Masken ab 2015, Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | −0,0001 | −0,0003 | +0,0002 | [−0,0009, +0,0003] | 9/16 | verworfen (1: Haupttour -0.0003, KI [-0.0009, +0.0003]; 2: Quartale besser 9/16; 4: -0.0003 liegt nicht über der Rauschgrenze 0.0007) | 720 min |
+| 27.12.2026 | #42 | 27563a9 | WTA | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf A, Kaggle (4 Kerne), Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | +0,0001 | −0,0002 | −0,0004 | [−0,0007, +0,0004] | 10/16 | verworfen (1: Haupttour -0.0002, KI [-0.0007, +0.0004]; 2: Quartale besser 10/16; 4: -0.0002 liegt nicht über der Rauschgrenze 0.0007) | 857 min |
+| 27.12.2026 | #42 | 27563a9 | WTA | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf A, Kaggle (4 Kerne), Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | +0,0000 | −0,0000 | −0,0003 | [−0,0004, +0,0004] | 8/16 | verworfen (1: Haupttour -0.0000, KI [-0.0004, +0.0004]; 2: Quartale besser 8/16; 3: challenger signifikant schlechter (+0.0011); 4: -0.0000 liegt nicht über der Rauschgrenze 0.0007) | 857 min |
+| 27.12.2026 | #42 | 27563a9 | WTA | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf B, Kaggle (4 Kerne); Maske itf=1,challenger=quali,main=quali, Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | −0,0003 | +0,0004 | +0,0005 | [−0,0005, +0,0013] | 6/16 | verworfen (1: Haupttour +0.0004, KI [-0.0005, +0.0013]; 2: Quartale besser 6/16; 4: +0.0004 liegt nicht über der Rauschgrenze 0.0007) | 967 min |
+| 27.12.2026 | #42 | 27563a9 | WTA | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf B, Kaggle (4 Kerne); Maske itf=1,challenger=quali,main=quali, Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | +0,0020 | +0,0003 | +0,0005 | [−0,0004, +0,0010] | 8/16 | verworfen (1: Haupttour +0.0003, KI [-0.0004, +0.0010]; 2: Quartale besser 8/16; 3: itf signifikant schlechter (+0.0023); 4: +0.0003 liegt nicht über der Rauschgrenze 0.0007) | 967 min |
+| 02.01.2027 | #42 | 27563a9 | WTA | `gbdt.known:gaps=nan` | dev 2021–2024, quarter, Lauf C, Kaggle (4 Kerne); Maske itf=1,challenger=quali,main=quali; Masken ab 2015, Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | −0,0000 | +0,0000 | −0,0003 | [−0,0006, +0,0007] | 8/16 | verworfen (1: Haupttour +0.0000, KI [-0.0006, +0.0007]; 2: Quartale besser 8/16; 4: +0.0000 liegt nicht über der Rauschgrenze 0.0007) | 911 min |
+| 02.01.2027 | #42 | 27563a9 | WTA | `gbdt:gaps=typical` | dev 2021–2024, quarter, Lauf C, Kaggle (4 Kerne); Maske itf=1,challenger=quali,main=quali; Masken ab 2015, Basis gbdt + serve + elox + activity, Historie ab 2005 | 16.124 | +0,0000 | −0,0001 | −0,0006 | [−0,0007, +0,0006] | 9/16 | verworfen (1: Haupttour -0.0001, KI [-0.0007, +0.0006]; 2: Quartale besser 9/16; 4: -0.0001 liegt nicht über der Rauschgrenze 0.0007) | 911 min |
+| 02.01.2027 | #42 | 27563a9 | ATP | `gbdt:gaps=typical` | dev 2021–2024, quarter, Schlusslauf Punkt 7, Kaggle (4 Kerne); Maske itf=1,challenger=quali; Stat-Maske itf=1,challenger=quali, Basis gbdt + activity + context + speed, Historie ab 2005 | 16.977 | −0,0006 | −0,0004 | −0,0003 | [−0,0009, +0,0001] | 11/16 | verworfen (1: Haupttour -0.0004, KI [-0.0009, +0.0001]; 4: -0.0004 liegt nicht über der Rauschgrenze 0.0007) | 496 min |
 <!-- experiment-log:end -->

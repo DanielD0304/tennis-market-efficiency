@@ -127,8 +127,8 @@ DEFAULT_GROUPS = {'atp': ('activity', 'context', 'speed'), 'wta': ('serve', 'elo
 # Kombination oben (#68). Der Live-Pfad führt einen Stand für alle Touren, die Jahre müssen deshalb gleich sein.
 DEFAULT_HISTORY = {'atp': 2005, 'wta': 2005}
 # Was ein Match ohne Spielstand in Form und Müdigkeit einträgt, je Tour (features.SCORE_GAPS, #42). Gilt für Backtest,
-# Live-Training und den Live-Stand in predict.py
-DEFAULT_GAPS = {'atp': 'half', 'wta': 'half'}
+# Live-Training und den Live-Stand in predict.py. Gemessen am 27.12.2026 und 02.01.2027 (docs/EXPERIMENTS.md)
+DEFAULT_GAPS = {'atp': 'typical', 'wta': 'half'}
 
 
 def default_groups(tour):
