@@ -237,6 +237,39 @@ Unterschied, bei langer Historie einen kleinen Nachteil in allen Welten. Die Sim
 genau die vom Modell angenommene Struktur, konstante Stärken und dichte Spielpläne.
 Kein Beleg für einen Effekt im Tennis, keine Änderung des Standardmodells.
 
+### Marktfehler auf Challenger und ITF (#195)
+
+02.01.2027, Messcommit `7aaa4f3`, `python -m src.evaluation.market_error --setup unterbau` (zwei `--build live`, dann
+`--issue 195`), rund 20 CPU-Minuten, 3,5 GB Spitze. Datenstand in den Log-Zeilen.
+[Vorabprotokoll](https://github.com/DanielD0304/tennis-market-efficiency/issues/195#issuecomment-8305629383),
+[Methode](DETAILS.md#challenger-und-itf-195), [alle Schnitte](experiments/market-error-195.csv).
+Auswertung 2023–2024 auf Matches mit Schlusskurs von Valuebetennis, ATP und WTA zusammen, Block-Bootstrap über Turnierwochen.
+
+| Test | Matches | Vergleich | Δ Log Loss | 95-%-KI | Bessere Quartale | p nach Holm | Urteil |
+|---|---:|---|---:|---|---:|---:|---|
+| Challenger | 16.455 | Preis | −0,00044 | [−0,00119, +0,00033] | 6/8 | 0,238 | **unklar** |
+| Challenger | 16.455 | Preis mit Schieflage-Korrektur | −0,00050 | [−0,00124, +0,00026] | 6/8 | 0,238 | |
+| ITF | 30.205 | Preis | −0,00075 | [−0,00125, −0,00027] | 7/8 | 0,016 | **unklar** |
+| ITF | 30.205 | Preis mit Schieflage-Korrektur | −0,00064 | [−0,00112, −0,00017] | 6/8 | 0,016 | |
+
+**Kein Test besteht.** ITF verfehlt nur die Schwelle von 0,0007 gegen den korrigierten Preis, das KI schließt die Null aus.
+Trotzdem ist das kein fast bestandener Vorteil:
+
+- **Rund 80 % des ITF-Gewinns kommen aus 1.133 abgebrochenen Matches** (4 % der Stichprobe). Nur mit beendeten Matches
+  bleiben −0,00016 [−0,00067, +0,00033] gegen den Preis und −0,00013 gegen den korrigierten. Denkbar ist, dass die Merkmale
+  Aufgaben etwas vorhersagen. Geprüft ist das nicht. Je nach Anbieterregel wird eine Wette bei Aufgabe annulliert, der
+  Preis muss Aufgaben dann gar nicht enthalten.
+- 2024 allein ist mit −0,00033 (gegen den korrigierten Preis −0,00016) nicht von null zu unterscheiden.
+- Bericht ohne Einfluss: ITF 2025 −0,00023, 2026 −0,00084 [−0,00127, −0,00041]. Der Log Loss des Preises fällt dort von
+  0,593 auf 0,536. Die Stichprobe oder die Preise sind 2026 also anders, die Ursache ist nicht untersucht.
+- Die Schieflage allein bringt auf ITF −0,00011 [−0,00018, −0,00004], auf Challenger nichts.
+- Auf Challenger ist ATP −0,00070 [−0,00147, +0,00007], WTA +0,00147 bei nur 1.905 Matches.
+- Auf ITF fielen vor der Messung 11 % der Matches als verdächtig weg, auf Challenger 0,4 %. Dort kennen wir meist nur den
+  Turnierstart.
+
+Nach dem Protokoll wird an L2, Merkmalen, Fenster und Filtern nichts nachgestellt. Ein geschlagener Schlusskurs wäre auch
+bei „gut“ noch kein Wettgewinn (#49, #64).
+
 ### Marktfehler direkt lernen (#162)
 
 22.12.2026, Messcommit `b387fea`, `python -m src.evaluation.market_error` (vier `--build`, dann `--issue 162`),
@@ -1086,4 +1119,8 @@ Zeilen bis zum 11.12.2026 (#37) haben ein naives KI (jedes Match einzeln), danac
 | 22.12.2026 | #162 | b387fea | ATP | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 10.278 | −0,0009 | −0,0009 | −0,0009 | [−0,0018, −0,0000] | 12/16 | Vergleich, keine Entscheidung | 8 min |
 | 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, Live-Lücken: Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0001 | +0,0001 | +0,0001 | [−0,0008, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0001, KI [-0.0008, +0.0009]; 2: Quartale besser 8/16; 4: +0.0001 liegt nicht über der Rauschgrenze 0.0005) | 6 min |
 | 22.12.2026 | #162 | b387fea | WTA | `marktfehler` | dev 2021–2024, quarter, ohne Live-Lücken, Basis Markt (Pinnacle fair, Schlusskurs) | 9.519 | +0,0000 | +0,0000 | +0,0000 | [−0,0009, +0,0009] | 8/16 | Vergleich, keine Entscheidung (1: Haupttour +0.0000, KI [-0.0009, +0.0009]; 2: Quartale besser 8/16; 4: +0.0000 liegt nicht über der Rauschgrenze 0.0005) | 4 min |
+| 02.01.2027 | #195 | 7aaa4f3 | ATP+WTA | `marktfehler.challenger` | dev 2023–2024, quarter, nur challenger, 16455 Matches, 95-%-KI [-0.001191, +0.000332], p nach Holm 0.2380; Live-Lücken: atp Scores itf=1,challenger=0.37, Stats itf=1,challenger=0.37,main=0.14; wta Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Schlusskurs Valuebetennis, fair |  | −0,0004 |  |  |  | 6/8 | unklar (Preis: -0.00044 erreicht -0.0007 nicht; Preis: KI [-0.00119, +0.00033]; Schieflage: -0.00050 erreicht -0.0007 nicht; Schieflage: KI [-0.00124, +0.00026]; p nach Holm 0.238) | 20 min |
+| 02.01.2027 | #195 | 7aaa4f3 | ATP+WTA | `marktfehler.challenger` | dev 2023–2024, quarter, nur challenger, 16455 Matches, 95-%-KI [-0.001239, +0.000261], p nach Holm 0.2380; Live-Lücken: atp Scores itf=1,challenger=0.37, Stats itf=1,challenger=0.37,main=0.14; wta Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Schlusskurs mit Schieflage-Korrektur |  | −0,0005 |  |  |  | 6/8 | unklar (Preis: -0.00044 erreicht -0.0007 nicht; Preis: KI [-0.00119, +0.00033]; Schieflage: -0.00050 erreicht -0.0007 nicht; Schieflage: KI [-0.00124, +0.00026]; p nach Holm 0.238) | 20 min |
+| 02.01.2027 | #195 | 7aaa4f3 | ATP+WTA | `marktfehler.itf` | dev 2023–2024, quarter, nur itf, 30205 Matches, 95-%-KI [-0.001248, -0.000271], p nach Holm 0.0160; Live-Lücken: atp Scores itf=1,challenger=0.37, Stats itf=1,challenger=0.37,main=0.14; wta Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Schlusskurs Valuebetennis, fair |  | −0,0007 |  |  |  | 7/8 | unklar (Schieflage: -0.00064 erreicht -0.0007 nicht) | 20 min |
+| 02.01.2027 | #195 | 7aaa4f3 | ATP+WTA | `marktfehler.itf` | dev 2023–2024, quarter, nur itf, 30205 Matches, 95-%-KI [-0.001122, -0.000172], p nach Holm 0.0160; Live-Lücken: atp Scores itf=1,challenger=0.37, Stats itf=1,challenger=0.37,main=0.14; wta Scores itf=1,main=0.42, Stats itf=1,main=0.42, Platz unbekannt, Basis Schlusskurs mit Schieflage-Korrektur |  | −0,0006 |  |  |  | 6/8 | unklar (Schieflage: -0.00064 erreicht -0.0007 nicht) | 20 min |
 <!-- experiment-log:end -->

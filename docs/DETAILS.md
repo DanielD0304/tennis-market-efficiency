@@ -284,6 +284,23 @@ python -m src.evaluation.market_error --issue 162                # wertet alle v
 
 Die Auswertung bricht ab, wenn eine Tabelle aus einem anderen Commit stammt oder `src/` ungesicherte Änderungen hat.
 
+#### Challenger und ITF (#195)
+
+Preisquelle, Level und Zeitraum stehen in einem `Setup`. `HAUPTTOUR` ist der Lauf aus #162, `UNTERBAU` der aus #195. Dort
+kommt der Preis von Valuebetennis (`vbt_prices.py`, verknüpft vor den Live-Lücken über die Suche aus `sources/build.py`),
+Training ab 03/2022, ein Modell je Level über beide Touren: `p = sigmoid(logit(p_Preis) + b·z·|z| + Z·w)` mit z = Logit des
+Preises. b läuft ohne L2-Strafe. Der zweite Vergleich fittet nur b, also die Schieflage ohne Spielerwissen.
+
+Bis Ende 2022 fallen Trainingszeilen weg, deren Preis sich um mehr als 10 Punkte bewegt hat (einzelne Preise aus laufenden
+Matches, #188). Das Training endet 14 Tage vor dem Quartal, weil meist nur der Turnierstart bekannt ist. Urteil, Holm-Korrektur
+und Pflichtprüfungen stehen in `market_error_lower.py`.
+
+```bash
+python -m src.evaluation.vbt_audit --download                                     # einmal, rund 80 MB
+python -m src.evaluation.market_error --setup unterbau --build live --tour atp    # ebenso wta, je bis 3,5 GB RAM
+python -m src.evaluation.market_error --setup unterbau --issue 195
+```
+
 ### Historische Schlagprofile (#149, #151)
 
 Nur nichtkommerzielle Vorstudie mit dem [Tennis Abstract Match Charting Project von Jeff Sackmann und den Chartisten](https://github.com/JeffSackmann/tennis_MatchChartingProject)
