@@ -145,14 +145,109 @@ kommen für eine Anbindung infrage. Daniel entscheidet über die Quelle. Keine H
 
 ### Nachtrag vom 02.01.2027: freie Quoten und Zeitstempel
 
-Recherche zu #187. Alle Angaben stammen von den Anbietern, **keine Datei wurde geladen oder geprüft**.
+Recherche zu #187. Alle Angaben stammen von den Anbietern. Geprüft ist bisher nur Valuebetennis, siehe den nächsten Abschnitt.
 
 | Quelle | Angebot laut Anbieter | Grenze | Issue |
 |---|---|---|---|
-| [Valuebetennis](https://www.valuebetennis.com/en/donnees.htm) | 517.969 Matches 2021 bis 2026, ATP und WTA bis ITF, mit Score, Startzeit, Eröffnungsquote und ab März 2022 letzter Quote vor dem Match. CC BY 4.0 mit Namensnennung | Anteil der Matches mit Quote unbekannt, Uhrzeit teils unbekannt, Eröffnung nicht immer gesichert, sieben Tage Verzug, Herkunftsrechte der Quoten offen. Datei 2027 nicht laden (Holdout) | #188, #194 |
+| [Valuebetennis](https://www.valuebetennis.com/en/donnees.htm) | 517.969 Matches 2021 bis 2026, ATP und WTA bis ITF, mit Score, Startzeit, Eröffnungsquote und ab März 2022 letzter Quote vor dem Match. CC BY 4.0 mit Namensnennung | Gemessen, siehe [unten](#valuebetennis-geprüft-188). Sieben Tage Verzug, Herkunftsrechte der Quoten offen. Datei 2027 nicht laden (Holdout) | #188, #194 |
 | [OddsPapi](https://oddspapi.io/pricing) | 250 freie Abrufe im Monat, historische Pinnacle-Stände mit Zeitstempel | Abdeckung unbekannt, Konto nötig, nur für Stichproben | #200 |
 | [Betfair Historical Data, BASIC](https://betfair-datascientists.github.io/data/usingHistoricDataSite) | kostenlos, letzter gehandelter Preis je Minute | Betfair-Konto nötig, Zugang aus Deutschland ungeklärt | noch keins |
 | [TennisSharp](https://github.com/TennisSharp/tennis-stats-odds-sample) | vollständiger Datensatz mit Schlussquoten für Januar 2027 angekündigt | noch nicht erschienen, keine Weitergabe erlaubt | noch keins |
+
+### Valuebetennis geprüft (#188)
+
+Stand 02.01.2027. Messung mit `src/evaluation/vbt_audit.py` gegen `data/matches.csv` vom 27.11.2026
+(SHA-256-Präfix `ec05a37a3d94`). Die Schwellen standen vorher im Issue. Keine Modellwirkung, nichts ist eingebaut.
+
+```powershell
+python -m src.evaluation.vbt_audit --download     # etwa 80 MB nach data/raw/vbt/<Ladetag>/, prüft SHA-256 und Kopfzeile
+python -m src.evaluation.vbt_audit                # alle Tabellen, --tour atp|wta für eine Tour (je rund 2 Minuten)
+python -m src.evaluation.vbt_audit --stability    # ältesten gegen neuesten Ladetag vergleichen
+```
+
+Der Uhrzeitvergleich braucht das ESPN-Archiv aus #137 unter `data/raw/match_times/`. Die Datei 2027 ist Holdout und
+wird vom Skript nicht geladen.
+
+| Teil | Schwelle für „gut“ | Gemessen | Urteil |
+|---|---|---|---|
+| Zuordnung Haupttour | ≥ 90 % gefunden, ≤ 0,5 % anderer Sieger | ATP 94,4 %, WTA 93,2 %, anderer Sieger höchstens 0,03 % je Jahr | **benutzen**, Lücken 2024 beachten |
+| Schlusskurs | Median ≤ 1 Punkt, 95 % unter 3, Log Loss −0,002 bis +0,003 | Median ATP 0,32, WTA 0,25, 95. Perzentil 2,28 und 2,45, Log Loss −0,0003 und −0,0001 | **benutzen**, März bis September 2022 mit Filter |
+| Preise Challenger und ITF | ≥ 20.000 Matches von 03/2022 bis 12/2024 | 76.322 gespielte Matches mit Eröffnung und Schluss | **benutzen** (#195) |
+| Scores ITF seit 06/2026 | ≥ 90 % | ATP 96,3 %, WTA 96,6 % unserer ITF-Matches | **benutzen** (#44) |
+| Uhrzeiten | ≥ 80 % der Haupttour bekannt | 93 bis 97 % je Jahr | Schwelle erfüllt, aber nur **angesetzte** Zeiten. **nicht benutzen** (Daniel, 02.01.2027) |
+| Stabilität | keine Schwelle | offen, zweiter Ladetag frühestens 09.01.2027 | offen |
+
+**Zuordnung** (Anteil unserer Matches, zu denen der Anbieter eine Zeile hat, in Prozent):
+
+| Tour | Level | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| ATP | Haupttour | 98,8 | 98,1 | 98,2 | 79,2 | 96,6 | 96,8 |
+| ATP | Challenger | 99,6 | 99,7 | 99,2 | 85,7 | 99,5 | 98,5 |
+| ATP | ITF | 98,1 | 98,6 | 98,4 | 85,9 | 98,4 | 96,8 |
+| WTA | Haupttour | 97,6 | 93,6 | 92,9 | 80,0 | 97,8 | 98,1 |
+| WTA | Challenger | 98,0 | 93,6 | 95,9 | 86,5 | 97,1 | 97,6 |
+| WTA | ITF | 90,7 | 93,1 | 93,5 | 76,5 | 96,7 | 96,7 |
+
+Alle gefundenen Zeilen haben einen Score. Anderer Sieger höchstens 0,2 % in jeder Zelle.
+
+**Schlusskurs je Level** (Anteil der Zeilen des Anbieters in Prozent, 2021 gibt es keinen):
+
+| Tour | Level | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---:|---:|---:|---:|---:|
+| ATP | Haupttour | 68,6 | 92,2 | 88,5 | 91,9 | 91,5 |
+| ATP | Challenger | 52,4 | 79,8 | 82,7 | 87,6 | 87,8 |
+| ATP | ITF | 31,5 | 29,8 | 13,9 | 28,1 | 36,2 |
+| WTA | Haupttour | 72,0 | 92,1 | 92,0 | 92,3 | 90,0 |
+| WTA | Challenger | 87,5 | 85,2 | 92,8 | 91,3 | 89,7 |
+| WTA | ITF | 39,4 | 36,6 | 23,7 | 33,5 | 43,5 |
+
+**Gegen Pinnacle aus tennis-data**, Haupttour, beide ohne Marge (`power_fair`). Abstand in Prozentpunkten von 03/2022 bis
+01/2026, Log Loss nur bis 12/2024 mit Block-Bootstrap über Turnier und Woche. Negativ: Valuebetennis besser.
+
+| Tour | Preis | Matches | Median | 95. Perzentil | über 3 Punkte | Log Loss (Matches) | Differenz | 95-%-KI |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| ATP | Eröffnung | 8.953 | 2,22 | 7,58 | 37,9 % | 0,5826 (6.535) | +0,0025 | [+0,0004, +0,0045] |
+| ATP | Schluss | 8.815 | 0,32 | 2,28 | 2,1 % | 0,5785 (6.399) | −0,0003 | [−0,0012, +0,0005] |
+| WTA | Eröffnung | 8.244 | 2,24 | 7,69 | 38,0 % | 0,5877 (5.948) | +0,0043 | [+0,0025, +0,0060] |
+| WTA | Schluss | 8.182 | 0,25 | 2,45 | 3,0 % | 0,5829 (5.890) | −0,0001 | [−0,0011, +0,0008] |
+
+Der Schlusskurs verhält sich wie Pinnacle, 27 % (ATP) und 35 % (WTA) der Paare sind auf zwei Stellen gleich.
+
+**Fallen für alle, die die Daten benutzen:**
+
+1. **Zwei Löcher in 2024.** Vom 24.01. bis 09.03. und vom 12. bis 22.10.2024 fehlen fast alle Matches auf allen Leveln.
+   Auch Januar 2021 ist lückenhaft. Merkmale aus der Historie dürfen dort nicht „keine Matches“ lesen.
+2. **Einzelne Preise aus dem laufenden Match.** Zwischen März und September 2022 steht bei zehn Haupttour-Matches der
+   Schlusskurs mehr als 10 Punkte näher am späteren Sieger als Pinnacle, bei zweien weiter weg. Das Extrem ist Martin gegen
+   Kokkinakis in Atlanta 2022 (Pinnacle 5,88, Valuebetennis rund 1,0 auf den Sieger). Seit Oktober 2022 ist das Verhältnis
+   unauffällig. Für Challenger und ITF fehlt der Vergleich mit Pinnacle. Auf ITF-Level sind Sprünge über 15 Punkte zum
+   späteren Sieger von April bis Dezember 2022 fast doppelt so häufig wie von ihm weg (89 zu 48). Für #195 deshalb vorab
+   festlegen, ob 2022 weggelassen wird.
+3. **Die Spielerreihenfolge verrät den Sieger.** Ohne Schlusskurs gewinnt Spieler 1 in 63 bis 75 % der Zeilen, mit
+   Schlusskurs in rund 51 %. Nie `joueur1` als Seite A übernehmen.
+4. **Fehlende Quoten sind nicht zufällig.** Bei ITF hat nur ein Siebtel bis gut zwei Fünftel der Zeilen einen Schlusskurs.
+5. **Level anders benannt.** W25 bis W100 heißen beim Anbieter „Challenger“, bei uns ITF. `vbt_audit.levels` rechnet um.
+
+**Uhrzeit.** Der Anbieter nennt das Feld selbst „Scheduled match date and time, UTC“. 95 % (ATP) und 96 % (WTA) der Zeiten
+liegen auf einer vollen oder halben Stunde, bei ESPN 29 % und 19 %. Der Anbieter liegt im Median 120 und 115 Minuten vor ESPN,
+nur 36 % und 33 % weichen höchstens eine Stunde ab. Auch ESPN ist kein verifizierter Beginn. Auf der Haupttour stimmt der Tag
+nur bei 67 % (ATP) und 68 % (WTA) mit unserem Matchdatum überein, bei einem Viertel liegt er einen Tag davor. Das passt zu einem
+Ansetzungstag je Runde, der nicht nachgeführt wird, ist aber nicht bewiesen. Bei Challenger und ITF stimmen 96 bis 98 %,
+geprüft aber fast nur an Matches aus 2026. Für #73 taugt der Tag unterhalb der Haupttour als Kandidat, für Erholung in
+Stunden (#137) taugt die Uhrzeit nicht.
+
+**Grenzen der Messung.** Die ITF-Scores seit Juni 2026 sind an unseren Zeilen gemessen, also an Matches mit einem
+Prediction Market. Vollständigkeit für alle ITF-Matches belegt das nicht, für 2021 bis 2023 fand sich aber auch von Sackmanns
+ITF-Liste 91 bis 99 %. Ob alte Zeilen später geändert werden, zeigt erst der zweite Ladetag.
+
+**Prüfsummen** (SHA-256-Präfix, identisch mit der Angabe auf der Anbieterseite): 2021 `3d7ed43f92a4`, 2022 `759d63db398f`,
+2023 `776e46f61f3a`, 2024 `586211e9b18a`, 2025 `4731e63083ec`, 2026 `87dfb4b89927`. 517.969 Zeilen, keine doppelte `match_id`.
+
+**Rechte**, gelesen am 02.01.2027. Die freien CSV-Dateien stehen laut Anbieter unter
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), auch kommerziell, mit dieser Namensnennung: *Valuebetennis, Tennis
+results and odds since 2021, https://www.valuebetennis.com/en/donnees.htm*. Offen bleibt, ob er alles davon lizenzieren darf:
+Seine [Methodik](https://www.valuebetennis.com/en/methodologie.htm) nennt Pinnacle als Referenz für die Quoten und Jeff
+Sackmann (CC BY-NC-SA 4.0) als Quelle. Deshalb nur private, nichtkommerzielle Forschung und keine Weitergabe der Rohdaten.
 
 ## Was offen bleibt
 
