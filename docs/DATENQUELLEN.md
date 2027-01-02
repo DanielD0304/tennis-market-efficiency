@@ -143,6 +143,17 @@ kommen für eine Anbindung infrage. Daniel entscheidet über die Quelle. Keine H
 | Platzgeschwindigkeit | [Tennis Abstract](https://www.tennisabstract.com/cgi-bin/surface-speed.cgi?year=2024) verwendet gegnerbereinigte Assraten. Ähnliche Information ist im ATP-Modell über `speed` enthalten. Keine fertigen Turnierwerte für frühere Runden einsetzen. |
 | Zeitlich definierter Markt | [The Odds API](https://the-odds-api.com/sports/tennis-odds.html) bietet kostenpflichtige historische Momentaufnahmen ab 2020 für einzelne Grand Slams, andere Turniere teils erst ab 2024. [Betfair Historical Data](https://historicdata.betfair.com/) bietet verschiedene Datenpakete. Beide könnten die Referenz verbessern. Weder ein zusätzlicher Leistungssensor noch eine Freigabe für Timing-Tests. #83, #64 und die M4-Sperre beachten. |
 
+### Nachtrag vom 02.01.2027: freie Quoten und Zeitstempel
+
+Recherche zu #187. Alle Angaben stammen von den Anbietern, **keine Datei wurde geladen oder geprüft**.
+
+| Quelle | Angebot laut Anbieter | Grenze | Issue |
+|---|---|---|---|
+| [Valuebetennis](https://www.valuebetennis.com/en/donnees.htm) | 517.969 Matches 2021 bis 2026, ATP und WTA bis ITF, mit Score, Startzeit, Eröffnungsquote und ab März 2022 letzter Quote vor dem Match. CC BY 4.0 mit Namensnennung | Anteil der Matches mit Quote unbekannt, Uhrzeit teils unbekannt, Eröffnung nicht immer gesichert, sieben Tage Verzug, Herkunftsrechte der Quoten offen. Datei 2027 nicht laden (Holdout) | #188, #194 |
+| [OddsPapi](https://oddspapi.io/pricing) | 250 freie Abrufe im Monat, historische Pinnacle-Stände mit Zeitstempel | Abdeckung unbekannt, Konto nötig, nur für Stichproben | #200 |
+| [Betfair Historical Data, BASIC](https://betfair-datascientists.github.io/data/usingHistoricDataSite) | kostenlos, letzter gehandelter Preis je Minute | Betfair-Konto nötig, Zugang aus Deutschland ungeklärt | noch keins |
+| [TennisSharp](https://github.com/TennisSharp/tennis-stats-odds-sample) | vollständiger Datensatz mit Schlussquoten für Januar 2027 angekündigt | noch nicht erschienen, keine Weitergabe erlaubt | noch keins |
+
 ## Was offen bleibt
 
 Ein höherer Datenumfang garantiert keinen Informationsvorsprung gegenüber dem Markt. Erst
