@@ -27,7 +27,7 @@ class FakeKaggle:
         if head == ('datasets', 'files'):
             return self.files
         if head == ('kernels', 'list'):
-            rows = [f"jemand/{s},{s},JEMAND,{t:%Y-%m-%d %H:%M:%S.%f},0" for s, t in self.kernels.items()]
+            rows = [f"jemand/{s},{s},JEMAND,{f'{t:%Y-%m-%d %H:%M:%S.%f}' if t else ''},0" for s, t in self.kernels.items()]
             return '\n'.join(['ref,title,author,lastRunTime,totalVotes', *rows])
         if head == ('kernels', 'status'):
             return f'{args[2]} has status "KernelWorkerStatus.{self.state}"'
@@ -117,6 +117,13 @@ def test_limit_counts_recent_starts_only(fake, monkeypatch):
     with pytest.raises(kr.KaggleError, match='Grenze'):
         kr.start(ARGS + ['--gbdt-refit', 'year'])
     assert len(fake.pushed) == 1
+
+
+def test_limit_counts_queued_runs_without_start_time(fake, monkeypatch):
+    monkeypatch.setenv('KAGGLE_RUN_LIMIT', '1')
+    fake.kernels['tennis-1-atp-00000000'] = None
+    with pytest.raises(kr.KaggleError, match='Grenze'):
+        kr.start(ARGS)
 
 
 def test_limit_zero_forbids_starts(fake, monkeypatch):

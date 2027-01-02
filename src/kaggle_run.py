@@ -123,8 +123,10 @@ def runs(owner):
     for r in table(kaggle('kernels', 'list', '--mine', '--sort-by', 'dateRun', '--page-size', '100', '--csv')):
         slug = r['ref'].split('/')[-1]
         if r['ref'] == f'{owner}/{slug}' and SLUG.fullmatch(slug):
-            when = datetime.fromisoformat(r['lastRunTime']) if r['lastRunTime'] else datetime.min
-            found.append((slug, when.replace(tzinfo=timezone.utc)))
+            # Ohne Startzeit wartet der Lauf noch: als eben gestartet zählen, sonst umginge er KAGGLE_RUN_LIMIT
+            when = (datetime.fromisoformat(r['lastRunTime']).replace(tzinfo=timezone.utc) if r['lastRunTime']
+                    else datetime.now(timezone.utc))
+            found.append((slug, when))
     return found
 
 
