@@ -141,7 +141,7 @@ def test_swap_into_same_as_swap(full):
 
 def test_memprofile_meter_measures_step():
     pytest.importorskip('psutil')
-    from src.evaluation.memprofile import Meter
+    from src.evaluation.memprofile import MB, Meter, process_peak
     meter = Meter(log=lambda *a: None)
     with meter.step('Array'):
         a = np.ones(20_000_000)  # 160 MB
@@ -152,7 +152,22 @@ def test_memprofile_meter_measures_step():
     row = table.iloc[0]
     assert row['schritt'] == 'Array' and row['cpu_s'] >= 0
     assert row['peak_mb'] - row['vorher_mb'] > 100
-    assert table.iloc[-1]['schritt'] == 'Prozess gesamt' and table.iloc[-1]['peak_mb'] >= row['peak_mb'] - 1
+    assert table.iloc[-1]['schritt'] == 'Prozess gesamt' and table.iloc[-1]['peak_mb'] >= row['peak_mb']
+    # Der Wert des Betriebssystems selbst muss das Array auch gesehen haben, bis auf dessen Zählungenauigkeit
+    assert process_peak(meter.proc.memory_info()) / MB > row['peak_mb'] - 16
+
+
+@pytest.mark.parametrize('system_peak', [None, 1, 10 ** 15])
+def test_memprofile_process_peak_is_never_below_a_step(monkeypatch, system_peak):
+    """Meldet das System weniger als abgetastet (Raspberry Pi 5: 447 statt 449 MB) oder nichts, zählt die Abtastung."""
+    pytest.importorskip('psutil')
+    from src.evaluation import memprofile
+    monkeypatch.setattr(memprofile, 'process_peak', lambda info: system_peak)
+    meter = memprofile.Meter(log=lambda *a: None)
+    with meter.step('leer'):
+        pass
+    step, total = meter.table()['peak_mb']
+    assert total == max((system_peak or 0) / memprofile.MB, step)
 
 
 def test_float32_option_stays_symmetric(full, monkeypatch):

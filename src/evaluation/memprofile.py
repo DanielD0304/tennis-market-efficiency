@@ -107,9 +107,11 @@ class Meter:
         out = pd.DataFrame(self.rows)
         info = self.proc.memory_info()
         cpu = self.proc.cpu_times()
-        peak = process_peak(info)
+        # Linux zählt den Speicher je CPU-Kern vor und meldet den Prozess-Peak deshalb ungenau, mit 16-KB-Seiten (Raspberry
+        # Pi 5) um einige MB. Der Peak des Prozesses ist nie kleiner als der höchste abgetastete Wert.
+        peak = max((process_peak(info) or 0) / MB, out['peak_mb'].max())
         total = {'schritt': 'Prozess gesamt', 'cpu_s': cpu.user + cpu.system, 'uhr_s': out['uhr_s'].sum(),
-                 'vorher_mb': np.nan, 'peak_mb': (peak / MB) if peak else out['peak_mb'].max(),
+                 'vorher_mb': np.nan, 'peak_mb': peak,
                  'nachher_mb': private_bytes(info) / MB}
         return pd.concat([out, pd.DataFrame([total])], ignore_index=True)
 
